@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 import httpx
@@ -119,6 +120,7 @@ SERVICE_ADD_ITEM = "add_item"
 SERVICE_BREAKDOWN_ITEM = "breakdown_item"
 SERVICE_COMPILE_BRAINDUMP = "compile_braindump"
 SERVICE_FIND_LISTS = "find_lists"
+SERVICE_UNDO = "undo"
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
@@ -160,6 +162,15 @@ _COMPILE_SCHEMA = vol.Schema(
 )
 
 _FIND_LISTS_SCHEMA = vol.Schema({})
+
+_UNDO_SCHEMA = vol.Schema(
+    {
+        vol.Exclusive("item_id", "what"): vol.Coerce(int),
+        vol.Exclusive("list_id", "what"): vol.Coerce(int),
+    }
+)
+
+UNDO_WINDOW = timedelta(hours=1)
 
 
 # ── HTTP glue ──────────────────────────────────────────────────────────────
@@ -211,6 +222,15 @@ async def _fetch_lists(coord: ListsCoordinator) -> list[dict]:
     return await _get_json(coord, "/api/lists/")
 
 
+def is_recent(created_at: str | None, now) -> bool:
+    """Whether a SQLite CURRENT_TIMESTAMP (UTC, naive) is within UNDO_WINDOW of `now`."""
+    try:
+        created = datetime.fromisoformat(str(created_at)).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    return now - created <= UNDO_WINDOW
+
+
 # ── Registration ──────────────────────────────────────────────────────────
 
 
@@ -228,9 +248,12 @@ def async_register_services(hass: HomeAssistant) -> None:
             if any(str(l.get("name", "")).strip().lower() == wanted for l in await _fetch_lists(coord)):
                 status = "already_exists"
                 continue
-            await _post_json(coord, "/api/lists/", payload)
+            created = await _post_json(coord, "/api/lists/", payload)
             await coord.async_request_refresh()
-        return {"status": status, "name": call.data["name"]}
+        result = {"status": status, "name": call.data["name"]}
+        if status == "created":
+            result["list_id"] = created.get("id")
+        return result
 
     async def handle_add_item(call: ServiceCall) -> dict:
         list_name = call.data["list"]
@@ -246,9 +269,29 @@ def async_register_services(hass: HomeAssistant) -> None:
             except ValueError as err:
                 # Only a HomeAssistantError reaches a voice assistant as text.
                 raise ServiceValidationError(str(err)) from err
-            await _post_json(coord, "/api/items/", payload)
+            item = await _post_json(coord, "/api/items/", payload)
             await coord.async_request_refresh()
-        return {"status": "added", "list": list_name, "title": call.data["title"]}
+        return {"status": "added", "list": list_name, "title": call.data["title"], "item_id": item.get("id")}
+
+    async def handle_undo(call: ServiceCall) -> dict:
+        """Delete an item or list made in the last hour (a list takes its items with it)."""
+        kind, ident = (
+            ("items", call.data["item_id"]) if "item_id" in call.data
+            else ("lists", call.data.get("list_id"))
+        )
+        if ident is None:
+            raise ServiceValidationError("Say which item_id or list_id to undo.")
+        coord = _require_coordinators(hass)[0]
+        row = await _get_json(coord, f"/api/{kind}/{ident}")
+        if not is_recent(row.get("created_at"), datetime.now(timezone.utc)):
+            raise ServiceValidationError("Only things added in the last hour can be undone.")
+        try:
+            async with httpx.AsyncClient(verify=get_default_context(), timeout=15) as client:
+                (await client.delete(f"{coord.addon_url}/api/{kind}/{ident}")).raise_for_status()
+        except (httpx.HTTPError, OSError) as err:
+            raise _failure(err) from err
+        await coord.async_request_refresh()
+        return {"removed": row.get("title") or row.get("name"), "kind": kind[:-1]}
 
     async def handle_breakdown(call: ServiceCall) -> dict:
         coords = _coordinators(hass)
@@ -355,6 +398,13 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        SERVICE_UNDO,
+        handle_undo,
+        schema=_UNDO_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
         SERVICE_FIND_LISTS,
         handle_find_lists,
         schema=_FIND_LISTS_SCHEMA,
@@ -369,6 +419,7 @@ def async_unregister_services(hass: HomeAssistant) -> None:
         SERVICE_BREAKDOWN_ITEM,
         SERVICE_COMPILE_BRAINDUMP,
         SERVICE_FIND_LISTS,
+        SERVICE_UNDO,
     ):
         if hass.services.has_service(DOMAIN, svc):
             hass.services.async_remove(DOMAIN, svc)

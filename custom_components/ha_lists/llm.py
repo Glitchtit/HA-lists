@@ -16,7 +16,7 @@ from .const import DOMAIN
 from .once import once
 
 # The AI breakdown and brain-dump jobs are left out: up to 45 s is too long for a spoken reply.
-ACTIONS = ("find_lists", "add_item", "create_list")
+ACTIONS = ("find_lists", "add_item", "create_list", "undo")
 
 # Some agents load tools on demand (tool search): this line is how they
 # learn the tools exist.
@@ -24,6 +24,8 @@ PROMPT = (
     "Task lists live in Lists: ha_lists__find_lists names them,"
     " ha_lists__add_item adds a task to one and ha_lists__create_list makes a new"
     " list. Groceries to buy go on the Storage shopping list instead."
+    " Before adding or creating, say back the exact task and list name and wait"
+    " for a yes; ha_lists__undo with the returned item_id or list_id takes it back."
 )
 
 

@@ -197,3 +197,14 @@ def test_a_refusal_carries_the_add_on_reason():
     response = httpx.Response(422, json={"detail": "due_at is not a date"}, request=request)
     err = httpx.HTTPStatusError("422", request=request, response=response)
     assert "due_at is not a date" in str(_svc._failure(err))
+
+
+def test_is_recent_reads_sqlite_utc_timestamps():
+    from datetime import datetime, timezone
+
+    from services import is_recent
+
+    now = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
+    assert is_recent("2026-11-21 11:30:00", now)
+    assert not is_recent("2026-11-21 10:30:00", now)
+    assert not is_recent(None, now)

@@ -169,3 +169,27 @@ find_lists:
     Return all lists with their ids and names. Use this to look up the exact
     list name before calling add_item, breakdown_item, or compile_braindump.
   fields: {}
+
+undo:
+  name: Undo
+  description: >-
+    Delete a task or list added in the last hour, when the user says it was
+    wrong, misheard or to undo it. A list takes its tasks with it. To fix a
+    task's wording or list, undo and then add it again correctly.
+  fields:
+    item_id:
+      name: Item ID
+      description: The item_id from the add_item result.
+      required: false
+      example: 42
+      selector:
+        number:
+          mode: box
+    list_id:
+      name: List ID
+      description: The list_id from the create_list result.
+      required: false
+      example: 7
+      selector:
+        number:
+          mode: box
