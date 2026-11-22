@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import json
 
+import voluptuous as vol
+
 from homeassistant.components.llm import LLMTools
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.llm import LLM_API_ASSIST, ActionTool, LLMContext
+from homeassistant.helpers.llm import LLM_API_ASSIST, ActionTool, LLMContext, ToolResult
 
 from .const import DOMAIN
+from . import confirm
 from .once import once
 
 # The AI breakdown and brain-dump jobs are left out: up to 45 s is too long for a spoken reply.
@@ -24,20 +27,43 @@ PROMPT = (
     "Task lists live in Lists: ha_lists__find_lists names them,"
     " ha_lists__add_item adds a task to one and ha_lists__create_list makes a new"
     " list. Groceries to buy go on the Storage shopping list instead."
-    " Before adding or creating, say back the exact task and list name and wait"
-    " for a yes; ha_lists__undo with the returned item_id or list_id takes it back."
+    " Adding and creating need the user's yes: call without confirmed, read"
+    " back what it returns, and after a yes call again with confirmed=true;"
+    " ha_lists__undo with the returned item_id or list_id takes it back."
 )
 
+
+# These act only after the user said yes to a read-back (confirm.py).
+CONFIRM = ('add_item', 'create_list')
 
 # Everything else changes something, and must not do it twice on a replay.
 READ_ONLY = ('find_lists',)
 
 
 class OnceTool(ActionTool):
-    """An action that changes something: a replayed call gets the first result."""
+    """An action that changes something: a replayed call gets the first result,
+    and a gated one acts only after the user's yes (confirm.py)."""
+
+    def __init__(self, hass, domain, action):
+        super().__init__(hass, domain, action)
+        self._gated = action in CONFIRM
+        if self._gated:
+            self.description = f"{self.description or ''} {confirm.DESCRIPTION}".strip()
+            self.parameters = self.parameters.extend(
+                {vol.Optional("confirmed", description=confirm.FIELD): bool}
+            )
 
     async def async_call(self, hass, tool_input, llm_context):
-        key = f"{self.name} {json.dumps(tool_input.tool_args, sort_keys=True, default=str)}"
+        confirmed = bool(tool_input.tool_args.pop("confirmed", False))
+        args = json.dumps(tool_input.tool_args, sort_keys=True, default=str)
+
+        key = f"{self.name} {args}"
+        if self._gated and (
+            ask := confirm.check(
+                key, confirmed, confirm.summarize(self._action, tool_input.tool_args)
+            )
+        ):
+            return ToolResult(data=ask)
         return await once(
             key, lambda: ActionTool.async_call(self, hass, tool_input, llm_context)
         )
