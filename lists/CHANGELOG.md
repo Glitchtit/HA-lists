@@ -1,3 +1,7 @@
+## 1.4.19
+
+- Family members stay in the "Assign to" menu, and their to-do lists and open-items sensors stay in Home Assistant, when Lists can't reach Home Assistant while it refreshes them. Before, a failed refresh (for example during a Home Assistant restart) marked everyone inactive until the next refresh worked
+
 ## 1.4.18
 
 - A second brain dump into the same list, sent while the first is still being compiled, gets its own items. Before, it joined the running one and its text was never compiled. Sending the same text twice still runs once

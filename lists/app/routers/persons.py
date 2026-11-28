@@ -109,5 +109,10 @@ async def get_person(entity_id: str):
 @router.post("/sync", response_model=list[Person])
 async def sync_persons():
     """Force a re-sync from Home Assistant."""
-    await sync_persons_from_ha()
+    try:
+        await sync_persons_from_ha()
+    except Exception as e:
+        raise HTTPException(
+            502, f"Could not reach Home Assistant: {e}"
+        ) from e
     return await list_persons()

@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import ha_client
+
+# The `client` fixture stubs ha_client.get_persons; keep the real one for
+# the HA-outage test.
+_REAL_GET_PERSONS = ha_client.get_persons
+
 
 class TestHealth:
     def test_health_returns_ok(self, client):
@@ -231,6 +237,43 @@ class TestPersons:
         assert len(all_p) == 2
         inactive = [p for p in all_p if not p["active"]]
         assert len(inactive) == 1 and inactive[0]["entity_id"] == "person.bob"
+
+    def test_ha_outage_keeps_persons(self, client, monkeypatch):
+        import httpx
+
+        async def _two():
+            return [
+                {"entity_id": "person.a", "name": "A", "avatar_url": "", "user_id": "u1"},
+                {"entity_id": "person.b", "name": "B", "avatar_url": "", "user_id": "u2"},
+            ]
+        monkeypatch.setattr("ha_client.get_persons", _two)
+        r = client.post("/api/persons/sync")
+        assert r.status_code == 200
+        assert len(client.get("/api/persons/").json()) == 2
+
+        # Now exercise the REAL get_persons with HA refusing connections
+        # (e.g. mid-restart): a failed refresh must NOT deactivate everyone.
+        monkeypatch.setattr("ha_client.get_persons", _REAL_GET_PERSONS)
+
+        class Boom(httpx.AsyncClient):
+            async def get(self, *a, **k):
+                raise httpx.ConnectError("HA restarting")
+        monkeypatch.setattr(ha_client.httpx, "AsyncClient", Boom)
+
+        r = client.post("/api/persons/sync")
+        assert r.status_code == 502
+        # Persons must survive the outage — still present and still active.
+        persons = client.get("/api/persons/").json()
+        assert len(persons) == 2
+        assert all(p["active"] for p in persons)
+
+    def test_sync_ha_error_returns_502(self, client, monkeypatch):
+        async def _boom():
+            raise RuntimeError("boom")
+        monkeypatch.setattr("ha_client.get_persons", _boom)
+        r = client.post("/api/persons/sync")
+        assert r.status_code == 502
+        assert "Home Assistant" in r.json()["detail"]
 
     def test_whoami_without_header(self, client):
         r = client.get("/api/persons/me")
