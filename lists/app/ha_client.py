@@ -37,7 +37,11 @@ async def get_ha_timezone() -> str | None:
 
 
 async def get_persons() -> list[dict]:
-    """Fetch person entities from Home Assistant."""
+    """Fetch person entities from Home Assistant.
+
+    Raises if Home Assistant cannot be reached, so callers can distinguish
+    "HA is down" from "HA genuinely has no persons".
+    """
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(
@@ -59,4 +63,4 @@ async def get_persons() -> list[dict]:
             return persons
     except Exception as e:
         logger.error("Failed to fetch persons from HA: %s", e)
-        return []
+        raise
