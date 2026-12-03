@@ -17,6 +17,46 @@ import Wikilink from './Wikilink';
 import DataviewBlock from './DataviewBlock';
 import { parseFrontmatter } from './frontmatter';
 
+function findCheckboxInput(el) {
+  const isCheckbox = (n) =>
+    n && n.type === 'element' && n.tagName === 'input' &&
+    n.properties && n.properties.type === 'checkbox';
+  const children = el.children || [];
+  for (const child of children) {
+    if (isCheckbox(child)) return child;
+    if (child && child.type === 'element' && child.tagName === 'p') {
+      const inner = findCheckboxInput(child);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+function rehypeTaskOffsets(options = {}) {
+  const shift = options.shift || 0;
+  return (tree) => {
+    const walk = (node) => {
+      if (!node || !Array.isArray(node.children)) return;
+      for (const child of node.children) {
+        if (
+          child && child.type === 'element' && child.tagName === 'li' &&
+          Array.isArray(child.properties && child.properties.className) &&
+          child.properties.className.includes('task-list-item') &&
+          child.position && child.position.start != null
+        ) {
+          const input = findCheckboxInput(child);
+          if (input) {
+            if (!input.properties) input.properties = {};
+            input.properties.dataOffset = child.position.start.offset + shift;
+          }
+        }
+        walk(child);
+      }
+    };
+    walk(tree);
+  };
+}
+
 function slugify(text) {
   return String(text || '')
     .toLowerCase()
@@ -62,7 +102,7 @@ function extractSection(body, anchor) {
   return lines.slice(startLine, endLine).join('\n');
 }
 
-function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, onToggleChecklist, visitedEmbeds }) {
+function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, visitedEmbeds }) {
   const [state, setState] = useState({ loading: true, note: null });
   useEffect(() => {
     let cancelled = false;
@@ -127,7 +167,6 @@ function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, onToggleCheckli
         body={sectionBody}
         onWikilinkClick={onWikilinkClick}
         onEmbedResolve={onEmbedResolve}
-        onToggleChecklist={onToggleChecklist}
         visitedEmbeds={nextVisited}
         isEmbed
       />
@@ -148,11 +187,17 @@ export default function NotePreview({
   simplified = false,
   lightBg = false,
 }) {
+  const { props, body: cleanBody } = useMemo(() => parseFrontmatter(body || ''), [body]);
+  const shift = (body || '').length - cleanBody.length;
+
   const remarkPlugins = useMemo(
     () => [remarkGfm, remarkBreaks, remarkMath, remarkEmbed, remarkWikilink, remarkCallout],
     [],
   );
-  const rehypePlugins = useMemo(() => [rehypeKatex, rehypeHighlight], []);
+  const rehypePlugins = useMemo(
+    () => [[rehypeTaskOffsets, { shift }], rehypeKatex, rehypeHighlight],
+    [shift],
+  );
 
   const components = useMemo(() => ({
     a({ node, href, children, ...props }) {
@@ -206,18 +251,16 @@ export default function NotePreview({
     },
     input({ node, ...props }) {
       if (props.type !== 'checkbox') return <input {...props} />;
-      const { checked, ...inputProps } = props;
-      const offset = node?.position?.start?.offset;
+      const { checked, disabled, ...inputProps } = props;
+      const raw = props['data-offset'] ?? node?.properties?.dataOffset;
+      const offset = raw === undefined ? NaN : Number(raw);
+      const canToggle = !!onToggleChecklist && Number.isFinite(offset);
       return (
         <input
           {...inputProps}
-          disabled={false}
-          readOnly={false}
-          onChange={(e) => {
-            if (onToggleChecklist && typeof offset === 'number') {
-              onToggleChecklist(offset);
-            }
-          }}
+          checked={!!checked}
+          disabled={!canToggle}
+          onChange={() => { if (canToggle) onToggleChecklist(offset); }}
         />
       );
     },
@@ -231,7 +274,6 @@ export default function NotePreview({
             anchor={embedAnchor}
             onEmbedResolve={onEmbedResolve}
             onWikilinkClick={onWikilinkClick}
-            onToggleChecklist={onToggleChecklist}
             visitedEmbeds={visitedEmbeds}
           />
         );
@@ -249,8 +291,6 @@ export default function NotePreview({
     h5: makeHeading('h5'),
     h6: makeHeading('h6'),
   }), [onWikilinkClick, onWikilinkOpenInBackground, onNoteSelect, onEmbedResolve, onToggleChecklist, visitedEmbeds]);
-
-  const { props, body: cleanBody } = useMemo(() => parseFrontmatter(body || ''), [body]);
 
   return (
     <div className={`note-preview ${lightBg ? 'prose-neutral' : 'prose prose-invert'} max-w-none text-ink-1 ${isEmbed ? 'note-preview-embed' : ''}`}>

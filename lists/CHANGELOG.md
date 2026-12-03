@@ -1,3 +1,7 @@
+## 1.4.20
+
+- Ticking a checkbox in a note or a board card saves the tick, and ticked items show as ticked when you open the note again. Before, a tick only changed the screen and was lost. Checkboxes inside an embedded note can't be ticked
+
 ## 1.4.19
 
 - Family members stay in the "Assign to" menu, and their to-do lists and open-items sensors stay in Home Assistant, when Lists can't reach Home Assistant while it refreshes them. Before, a failed refresh (for example during a Home Assistant restart) marked everyone inactive until the next refresh worked
