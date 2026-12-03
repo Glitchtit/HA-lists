@@ -1,3 +1,8 @@
+## 1.4.21
+
+- Duplicating a board keeps each card's size setting: cards that grow with their text still do in the copy. Before, every copied card got a fixed height
+- Updated mermaid, dompurify, axios and a few other frontend packages that had published security advisories
+
 ## 1.4.20
 
 - Ticking a checkbox in a note or a board card saves the tick, and ticked items show as ticked when you open the note again. Before, a tick only changed the screen and was lost. Checkboxes inside an embedded note can't be ticked
