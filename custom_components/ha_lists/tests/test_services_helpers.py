@@ -208,3 +208,51 @@ def test_is_recent_reads_sqlite_utc_timestamps():
     assert is_recent("2026-11-21 11:30:00", now)
     assert not is_recent("2026-11-21 10:30:00", now)
     assert not is_recent(None, now)
+
+
+# ── Reading and ticking off tasks by voice ──────────────────────────────────
+
+_ITEMS = [
+    {"id": 7, "title": "Buy stamps", "status": "open", "assigned_to": None, "notes": ""},
+    {"id": 8, "title": "Old thing", "status": "archived"},
+]
+
+
+def _item_handlers(monkeypatch, gets, posts):
+    async def get(coord, path, params=None):
+        gets.append(params)
+        return [i for i in _ITEMS if params.get("status") in (None, i["status"])]
+
+    monkeypatch.setattr(_svc, "_get_json", get)
+    return _handlers(monkeypatch, coords=1, lists=[{"id": 3, "name": "Thomas"}], posts=posts)
+
+
+def test_complete_item_ticks_off_the_open_task_by_title(monkeypatch):
+    gets, posts = [], []
+    handlers = _item_handlers(monkeypatch, gets, posts)
+    call = SimpleNamespace(data={"list": "thomas", "item": "buy STAMPS"})
+    result = asyncio.run(handlers["complete_item"](call))
+    assert gets == [{"list_id": 3, "status": "open"}]
+    assert posts == [("/api/items/7/complete", {})]
+    assert result["status"] == "completed"
+
+
+def test_complete_item_unknown_title_names_the_tasks(monkeypatch):
+    posts = []
+    handlers = _item_handlers(monkeypatch, [], posts)
+    call = SimpleNamespace(data={"list": "Thomas", "item": "stamps"})
+    with pytest.raises(_svc.ServiceValidationError, match="Buy stamps"):
+        asyncio.run(handlers["complete_item"](call))
+    assert posts == []
+
+
+def test_get_items_reads_open_tasks_and_never_archived(monkeypatch):
+    gets = []
+    handlers = _item_handlers(monkeypatch, gets, [])
+    assert asyncio.run(handlers["get_items"](SimpleNamespace(data={"list": "Thomas"})))["items"] == [
+        {"title": "Buy stamps", "status": "open"}
+    ]
+    everything = asyncio.run(handlers["get_items"](
+        SimpleNamespace(data={"list": "Thomas", "include_completed": True})))
+    assert gets[-1] == {"list_id": 3}
+    assert [i["title"] for i in everything["items"]] == ["Buy stamps"]

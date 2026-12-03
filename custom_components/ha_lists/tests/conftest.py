@@ -52,7 +52,7 @@ _ha_core = _stub(
 )
 
 # homeassistant.helpers.config_validation stub
-_ha_cv = _stub("homeassistant.helpers.config_validation", string=str)
+_ha_cv = _stub("homeassistant.helpers.config_validation", string=str, boolean=bool)
 
 # homeassistant.helpers stub
 _ha_helpers = _stub("homeassistant.helpers", config_validation=_ha_cv)

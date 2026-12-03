@@ -7,6 +7,9 @@ Five services let an LLM/voice agent drive the Lists add-on:
   - ha_lists.breakdown_item    (response: ONLY)     POST /api/ai/breakdown → poll → subtasks
   - ha_lists.compile_braindump (response: ONLY)     POST /api/ai/compile   → poll → items
   - ha_lists.find_lists        (response: ONLY)     GET  /api/lists/
+  - ha_lists.get_items         (response: ONLY)     GET  /api/items/?list_id=
+  - ha_lists.complete_item     (write)              POST /api/items/{id}/complete
+  - ha_lists.reopen_item       (write)              POST /api/items/{id}/reopen
 
 Pure helpers (resolve_*/job parsing/poll loop) are unit-tested; handlers are
 thin HTTP glue over the existing ListsCoordinator.addon_url, mirroring the
@@ -121,6 +124,9 @@ SERVICE_BREAKDOWN_ITEM = "breakdown_item"
 SERVICE_COMPILE_BRAINDUMP = "compile_braindump"
 SERVICE_FIND_LISTS = "find_lists"
 SERVICE_UNDO = "undo"
+SERVICE_GET_ITEMS = "get_items"
+SERVICE_COMPLETE_ITEM = "complete_item"
+SERVICE_REOPEN_ITEM = "reopen_item"
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
@@ -162,6 +168,15 @@ _COMPILE_SCHEMA = vol.Schema(
 )
 
 _FIND_LISTS_SCHEMA = vol.Schema({})
+
+_GET_ITEMS_SCHEMA = vol.Schema(
+    {
+        vol.Required("list"): cv.string,
+        vol.Optional("include_completed", default=False): cv.boolean,
+    }
+)
+
+_ITEM_SCHEMA = vol.Schema({vol.Required("list"): cv.string, vol.Required("item"): cv.string})
 
 _UNDO_SCHEMA = vol.Schema(
     {
@@ -360,6 +375,41 @@ def async_register_services(hass: HomeAssistant) -> None:
             "items": [{"id": i["id"], "title": i["title"]} for i in items],
         }
 
+    async def _list_items(call: ServiceCall, status: str | None) -> tuple[ListsCoordinator, list[dict]]:
+        """The named list's items (one status, or all but archived)."""
+        coord = _require_coordinators(hass)[0]
+        try:
+            list_id = resolve_list_id(call.data["list"], await _fetch_lists(coord))
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        params = {"list_id": list_id} | ({"status": status} if status else {})
+        items = await _get_json(coord, "/api/items/", params)
+        return coord, [i for i in items if i.get("status") != "archived"]
+
+    async def handle_get_items(call: ServiceCall) -> dict:
+        _, items = await _list_items(call, None if call.data.get("include_completed") else "open")
+        fields = ("title", "status", "assigned_to", "due_at", "notes")
+        return {
+            "list": call.data["list"],
+            "items": [{k: i[k] for k in fields if i.get(k)} for i in items],
+        }
+
+    async def _set_status(call: ServiceCall, find: str, action: str, done: str) -> dict:
+        coord, items = await _list_items(call, find)
+        try:
+            item_id = resolve_item_id(call.data["item"], items)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        await _post_json(coord, f"/api/items/{item_id}/{action}", {})
+        await coord.async_request_refresh()
+        return {"status": done, "list": call.data["list"], "item": call.data["item"]}
+
+    async def handle_complete_item(call: ServiceCall) -> dict:
+        return await _set_status(call, "open", "complete", "completed")
+
+    async def handle_reopen_item(call: ServiceCall) -> dict:
+        return await _set_status(call, "completed", "reopen", "reopened")
+
     async def handle_find_lists(call: ServiceCall) -> dict:
         coords = _coordinators(hass)
         if not coords:
@@ -410,6 +460,18 @@ def async_register_services(hass: HomeAssistant) -> None:
         schema=_FIND_LISTS_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    hass.services.async_register(
+        DOMAIN, SERVICE_GET_ITEMS, handle_get_items,
+        schema=_GET_ITEMS_SCHEMA, supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_COMPLETE_ITEM, handle_complete_item,
+        schema=_ITEM_SCHEMA, supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_REOPEN_ITEM, handle_reopen_item,
+        schema=_ITEM_SCHEMA, supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 def async_unregister_services(hass: HomeAssistant) -> None:
@@ -420,6 +482,9 @@ def async_unregister_services(hass: HomeAssistant) -> None:
         SERVICE_COMPILE_BRAINDUMP,
         SERVICE_FIND_LISTS,
         SERVICE_UNDO,
+        SERVICE_GET_ITEMS,
+        SERVICE_COMPLETE_ITEM,
+        SERVICE_REOPEN_ITEM,
     ):
         if hass.services.has_service(DOMAIN, svc):
             hass.services.async_remove(DOMAIN, svc)

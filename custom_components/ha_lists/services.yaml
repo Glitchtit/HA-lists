@@ -193,3 +193,67 @@ undo:
       selector:
         number:
           mode: box
+
+get_items:
+  name: Get items
+  description: >-
+    Read what is on a list: open tasks by default, with their assignee, due
+    date and notes. Use it to answer "what's on my list?" and to get the exact
+    item title before complete_item.
+  fields:
+    list:
+      name: List
+      description: The list's name, as find_lists returns it.
+      required: true
+      example: Thomas
+      selector:
+        text:
+    include_completed:
+      name: Include completed
+      description: Also return completed tasks.
+      required: false
+      default: false
+      selector:
+        boolean:
+
+complete_item:
+  name: Complete item
+  description: >-
+    Tick off an open task on a list, when the user says it is done, finished
+    or can be crossed off. reopen_item undoes it.
+  fields:
+    list:
+      name: List
+      description: The list's name, as find_lists returns it.
+      required: true
+      example: Thomas
+      selector:
+        text:
+    item:
+      name: Item
+      description: The task's exact title, as get_items returns it.
+      required: true
+      example: Buy stamps
+      selector:
+        text:
+
+reopen_item:
+  name: Reopen item
+  description: >-
+    Put a completed task back on the list as open, when it was ticked off by
+    mistake or is not done after all.
+  fields:
+    list:
+      name: List
+      description: The list's name, as find_lists returns it.
+      required: true
+      example: Thomas
+      selector:
+        text:
+    item:
+      name: Item
+      description: The task's exact title, as get_items returns it with include_completed.
+      required: true
+      example: Buy stamps
+      selector:
+        text:

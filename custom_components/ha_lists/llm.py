@@ -20,25 +20,29 @@ from . import confirm
 from .once import once
 
 # The AI breakdown and brain-dump jobs are left out: up to 45 s is too long for a spoken reply.
-ACTIONS = ("find_lists", "add_item", "create_list", "undo")
+ACTIONS = ("find_lists", "get_items", "add_item", "complete_item", "reopen_item", "create_list", "undo")
 
 # Some agents load tools on demand (tool search): this line is how they
 # learn the tools exist.
 PROMPT = (
-    "Task lists live in Lists: ha_lists__find_lists names them,"
-    " ha_lists__add_item adds a task to one and ha_lists__create_list makes a new"
-    " list. Groceries to buy go on the Storage shopping list instead."
-    " Adding and creating need the user's yes: call without confirmed, read"
-    " back what it returns, and after a yes call again with confirmed=true;"
-    " ha_lists__undo with the returned item_id or list_id takes it back."
+    "Task lists live in Lists, and every question or change about a task list"
+    " goes through these tools: ha_lists__find_lists names the lists,"
+    " ha_lists__get_items reads what is on one, ha_lists__add_item adds a task,"
+    " ha_lists__complete_item ticks one off (take the exact title from"
+    " get_items) and ha_lists__create_list makes a new list. Groceries to buy go"
+    " on the Storage shopping list instead."
+    " Adding, completing and creating need the user's yes: call without"
+    " confirmed, read back what it returns, and after a yes call again with"
+    " confirmed=true. ha_lists__undo with the returned item_id or list_id takes"
+    " back an add or a new list; ha_lists__reopen_item takes back a completion."
 )
 
 
 # These act only after the user said yes to a read-back (confirm.py).
-CONFIRM = ('add_item', 'create_list')
+CONFIRM = ('add_item', 'complete_item', 'create_list')
 
 # Everything else changes something, and must not do it twice on a replay.
-READ_ONLY = ('find_lists',)
+READ_ONLY = ('find_lists', 'get_items')
 
 
 class OnceTool(ActionTool):
