@@ -36,6 +36,7 @@ No tests or linter are configured.
 
 ```bash
 cd HA-lists
+pip install pytest pytest-asyncio voluptuous httpx
 python -m pytest custom_components/ha_lists/tests/ -v   # run from the submodule root
 ```
 
