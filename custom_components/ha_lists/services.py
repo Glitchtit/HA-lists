@@ -74,6 +74,11 @@ def resolve_item_id(title: str, items: list[dict]) -> int:
     return int(matches[0]["id"])
 
 
+def person_id(who: str) -> str:
+    """'Thomas' or 'person.thomas' → 'person.thomas' (items store the entity_id)."""
+    return who if "." in who else "person." + who.strip().lower().replace(" ", "_")
+
+
 def job_is_done(job: dict) -> bool:
     """True when the AI job finished successfully."""
     return job.get("status") == "done"
@@ -171,7 +176,8 @@ _FIND_LISTS_SCHEMA = vol.Schema({})
 
 _GET_ITEMS_SCHEMA = vol.Schema(
     {
-        vol.Required("list"): cv.string,
+        vol.Optional("list"): cv.string,
+        vol.Optional("assigned_to"): cv.string,
         vol.Optional("include_completed", default=False): cv.boolean,
     }
 )
@@ -277,6 +283,8 @@ def async_register_services(hass: HomeAssistant) -> None:
             for k, v in call.data.items()
             if k != "list" and v is not None
         }
+        if "assigned_to" in payload:
+            payload["assigned_to"] = person_id(payload["assigned_to"])
         for coord in _require_coordinators(hass):
             lists = await _fetch_lists(coord)
             try:
@@ -376,23 +384,31 @@ def async_register_services(hass: HomeAssistant) -> None:
         }
 
     async def _list_items(call: ServiceCall, status: str | None) -> tuple[ListsCoordinator, list[dict]]:
-        """The named list's items (one status, or all but archived)."""
+        """Items of the named list and/or assigned to a person (one status, or all
+        but archived), each with its list's name."""
         coord = _require_coordinators(hass)[0]
-        try:
-            list_id = resolve_list_id(call.data["list"], await _fetch_lists(coord))
-        except ValueError as err:
-            raise ServiceValidationError(str(err)) from err
-        params = {"list_id": list_id} | ({"status": status} if status else {})
+        lists = await _fetch_lists(coord)
+        params = {"status": status} if status else {}
+        if call.data.get("list"):
+            try:
+                params["list_id"] = resolve_list_id(call.data["list"], lists)
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        if who := call.data.get("assigned_to"):
+            # The person views ("Lists Thomas") are items assigned to person.thomas.
+            params["assigned_to"] = person_id(who)
+        if "list_id" not in params and "assigned_to" not in params:
+            raise ServiceValidationError("Say which list, or whose tasks (assigned_to).")
         items = await _get_json(coord, "/api/items/", params)
-        return coord, [i for i in items if i.get("status") != "archived"]
+        names = {l["id"]: l["name"] for l in lists}
+        return coord, [
+            i | {"list": names.get(i.get("list_id"), "")} for i in items if i.get("status") != "archived"
+        ]
 
     async def handle_get_items(call: ServiceCall) -> dict:
         _, items = await _list_items(call, None if call.data.get("include_completed") else "open")
-        fields = ("title", "status", "assigned_to", "due_at", "notes")
-        return {
-            "list": call.data["list"],
-            "items": [{k: i[k] for k in fields if i.get(k)} for i in items],
-        }
+        fields = ("title", "list", "status", "assigned_to", "due_at", "notes")
+        return {"items": [{k: i[k] for k in fields if i.get(k)} for i in items]}
 
     async def _set_status(call: ServiceCall, find: str, action: str, done: str) -> dict:
         coord, items = await _list_items(call, find)

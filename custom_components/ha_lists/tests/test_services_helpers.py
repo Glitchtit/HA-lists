@@ -213,7 +213,7 @@ def test_is_recent_reads_sqlite_utc_timestamps():
 # ── Reading and ticking off tasks by voice ──────────────────────────────────
 
 _ITEMS = [
-    {"id": 7, "title": "Buy stamps", "status": "open", "assigned_to": None, "notes": ""},
+    {"id": 7, "list_id": 3, "title": "Buy stamps", "status": "open", "assigned_to": None, "notes": ""},
     {"id": 8, "title": "Old thing", "status": "archived"},
 ]
 
@@ -250,9 +250,28 @@ def test_get_items_reads_open_tasks_and_never_archived(monkeypatch):
     gets = []
     handlers = _item_handlers(monkeypatch, gets, [])
     assert asyncio.run(handlers["get_items"](SimpleNamespace(data={"list": "Thomas"})))["items"] == [
-        {"title": "Buy stamps", "status": "open"}
+        {"title": "Buy stamps", "list": "Thomas", "status": "open"}
     ]
     everything = asyncio.run(handlers["get_items"](
         SimpleNamespace(data={"list": "Thomas", "include_completed": True})))
     assert gets[-1] == {"list_id": 3}
     assert [i["title"] for i in everything["items"]] == ["Buy stamps"]
+
+
+def test_a_persons_list_is_their_assigned_tasks_across_lists(monkeypatch):
+    gets = []
+    handlers = _item_handlers(monkeypatch, gets, [])
+    result = asyncio.run(handlers["get_items"](SimpleNamespace(data={"assigned_to": "Thomas"})))
+    assert gets == [{"assigned_to": "person.thomas", "status": "open"}]
+    assert result["items"][0]["list"] == "Thomas"
+
+
+def test_get_items_needs_a_list_or_a_person(monkeypatch):
+    handlers = _item_handlers(monkeypatch, [], [])
+    with pytest.raises(_svc.ServiceValidationError, match="assigned_to"):
+        asyncio.run(handlers["get_items"](SimpleNamespace(data={})))
+
+
+def test_person_id_takes_a_name_or_an_entity_id():
+    assert _svc.person_id("Thomas") == "person.thomas"
+    assert _svc.person_id("person.anniina") == "person.anniina"

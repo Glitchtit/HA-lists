@@ -42,8 +42,8 @@ add_item:
     person, set a due date, priority, or spiciness. This is a generic
     task/checklist list, NOT the grocery shopping list backed by stock — for
     groceries you want to buy, use ha_storage.add_to_shopping_list_by_name.
-    Note: assigned_to must be a Home Assistant person entity_id (e.g.
-    person.alice), not a bare first name.
+    A task for a person ("add X to my list") goes on one of the lists with
+    assigned_to set to that person; ask which list when it is not clear.
   fields:
     list:
       name: List
@@ -70,10 +70,10 @@ add_item:
     assigned_to:
       name: Assigned to
       description: >-
-        Home Assistant person entity_id to assign the item to (e.g.
-        person.alice). Must match a known person.
+        Who the task is for: a person's name or person entity_id (e.g.
+        Thomas or person.thomas).
       required: false
-      example: person.alice
+      example: Thomas
       selector:
         text:
     due_at:
@@ -197,14 +197,22 @@ undo:
 get_items:
   name: Get items
   description: >-
-    Read what is on a list: open tasks by default, with their assignee, due
-    date and notes. Use it to answer "what's on my list?" and to get the exact
-    item title before complete_item.
+    Read tasks: those on one list, those assigned to a person across every
+    list ("what's on my list?", "what does Anniina have to do?"), or both.
+    Open tasks by default, each with its list, assignee, due date and notes.
+    Also gives the exact title and list for complete_item.
   fields:
     list:
       name: List
       description: The list's name, as find_lists returns it.
-      required: true
+      required: false
+      example: Stock bugs
+      selector:
+        text:
+    assigned_to:
+      name: Assigned to
+      description: Whose tasks, a person's name or person entity_id. A person's own list is this.
+      required: false
       example: Thomas
       selector:
         text:
