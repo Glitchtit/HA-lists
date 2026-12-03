@@ -1051,6 +1051,23 @@ class TestBoards:
             assert e["source_node_id"] not in n_ids
             assert e["target_node_id"] not in n_ids
 
+    def test_duplicate_keeps_card_auto_height(self, client):
+        bid = client.post("/api/boards/", json={"name": "B"}).json()["id"]
+        card = client.post(
+            f"/api/boards/{bid}/nodes", json={"kind": "card", "title": "A"}
+        ).json()
+        r = client.patch(
+            f"/api/boards/{bid}/nodes/{card['id']}",
+            json={"width": 320, "height": 200, "auto_height": False},
+        )
+        assert r.status_code == 200
+        new_id = client.post(f"/api/boards/{bid}/duplicate").json()["id"]
+        detail = client.get(f"/api/boards/{new_id}").json()
+        assert len(detail["nodes"]) == 1
+        node = detail["nodes"][0]
+        assert node["auto_height"] is False
+        assert node["height"] == 200
+
     def test_viewport_roundtrip(self, client):
         bid = client.post("/api/boards/", json={"name": "B"}).json()["id"]
         r = client.patch(
