@@ -68,8 +68,12 @@ The integration polls the add-on every minute and creates:
 | `ha_lists.breakdown_item` | Break an item into subtasks with AI at a chosen spiciness |
 | `ha_lists.compile_braindump` | Turn freeform text into items appended to a list |
 | `ha_lists.find_lists` | Return every list with its id and name |
+| `ha_lists.undo` | Delete a task or list added in the last hour, by the `item_id` or `list_id` that `add_item` or `create_list` returned; a list takes its tasks with it |
+| `ha_lists.get_items` | Return the tasks on a list, those assigned to a person across every list, or both; open tasks unless `include_completed` is set |
+| `ha_lists.complete_item` | Tick off an open task, given its list and exact title |
+| `ha_lists.reopen_item` | Put a completed task back on its list as open, given its list and exact title |
 
-`breakdown_item`, `compile_braindump` and `find_lists` return data: the new subtasks or items as `{id, title}`, or the lists. The AI actions wait up to about 45 s and return a `timeout` status if the job is still running.
+`breakdown_item`, `compile_braindump`, `find_lists` and `get_items` return data: the new subtasks or items as `{id, title}`, the lists, or the tasks. `create_list`, `add_item`, `undo`, `complete_item` and `reopen_item` return what they did when the caller asks for a response. The AI actions wait up to about 45 s and return a `timeout` status if the job is still running.
 
 ## 🧩 The family
 
