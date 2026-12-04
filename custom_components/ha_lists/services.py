@@ -74,9 +74,21 @@ def resolve_item_id(title: str, items: list[dict]) -> int:
     return int(matches[0]["id"])
 
 
-def person_id(who: str) -> str:
-    """'Thomas' or 'person.thomas' → 'person.thomas' (items store the entity_id)."""
-    return who if "." in who else "person." + who.strip().lower().replace(" ", "_")
+def resolve_person(who: str, persons: list[dict]) -> str:
+    """'Thomas' or 'person.thomas' → the matching person's entity_id (items store the entity_id).
+
+    Case- and whitespace-insensitive, matches a person's name or entity_id.
+    Raises ValueError (agent-friendly) on no match, listing the known people.
+    """
+    needle = (who or "").strip().lower()
+    for person in persons:
+        if needle in (
+            str(person.get("entity_id", "")).strip().lower(),
+            str(person.get("name", "")).strip().lower(),
+        ):
+            return str(person["entity_id"])
+    names = ", ".join(str(p.get("name", "")) for p in persons) or "(none)"
+    raise ValueError(f"No person called '{who}'. People in Lists: {names}")
 
 
 def job_is_done(job: dict) -> bool:
@@ -283,9 +295,15 @@ def async_register_services(hass: HomeAssistant) -> None:
             for k, v in call.data.items()
             if k != "list" and v is not None
         }
+        coords = _require_coordinators(hass)
         if "assigned_to" in payload:
-            payload["assigned_to"] = person_id(payload["assigned_to"])
-        for coord in _require_coordinators(hass):
+            try:
+                payload["assigned_to"] = resolve_person(
+                    payload["assigned_to"], (coords[0].data or {}).get("persons", [])
+                )
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        for coord in coords:
             lists = await _fetch_lists(coord)
             try:
                 payload["list_id"] = resolve_list_id(list_name, lists)
@@ -396,7 +414,10 @@ def async_register_services(hass: HomeAssistant) -> None:
                 raise ServiceValidationError(str(err)) from err
         if who := call.data.get("assigned_to"):
             # The person views ("Lists Thomas") are items assigned to person.thomas.
-            params["assigned_to"] = person_id(who)
+            try:
+                params["assigned_to"] = resolve_person(who, (coord.data or {}).get("persons", []))
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
         if "list_id" not in params and "assigned_to" not in params:
             raise ServiceValidationError("Say which list, or whose tasks (assigned_to).")
         items = await _get_json(coord, "/api/items/", params)

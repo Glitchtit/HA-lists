@@ -20,6 +20,11 @@ ITEMS = [
     {"id": 12, "title": "Eggs"},
 ]
 
+PERSONS = [
+    {"entity_id": "person.thomas", "name": "Thomas", "active": True},
+    {"entity_id": "person.anniina", "name": "Anniina", "active": True},
+]
+
 
 def test_resolve_list_id_exact():
     assert resolve_list_id("Groceries", LISTS) == 1
@@ -169,7 +174,8 @@ def _handlers(monkeypatch, coords, lists=(), posts=None):
         return {"id": 1}
 
     monkeypatch.setattr(_svc, "_coordinators",
-                        lambda hass: [SimpleNamespace(async_request_refresh=refresh)] * coords)
+                        lambda hass: [SimpleNamespace(
+                            data={"persons": PERSONS}, async_request_refresh=refresh)] * coords)
     monkeypatch.setattr(_svc, "_fetch_lists", fetch)
     monkeypatch.setattr(_svc, "_post_json", post)
     _svc.async_register_services(hass)
@@ -272,6 +278,37 @@ def test_get_items_needs_a_list_or_a_person(monkeypatch):
         asyncio.run(handlers["get_items"](SimpleNamespace(data={})))
 
 
-def test_person_id_takes_a_name_or_an_entity_id():
-    assert _svc.person_id("Thomas") == "person.thomas"
-    assert _svc.person_id("person.anniina") == "person.anniina"
+def test_get_items_unknown_person_names_the_people_and_makes_no_request(monkeypatch):
+    gets = []
+    handlers = _item_handlers(monkeypatch, gets, [])
+    with pytest.raises(_svc.ServiceValidationError, match="Thomas"):
+        asyncio.run(handlers["get_items"](SimpleNamespace(data={"assigned_to": "Mum"})))
+    assert gets == []
+
+
+# ── resolve_person (replaces the old person_id guess) ────────────────────────
+
+
+def test_resolve_person_by_name():
+    assert _svc.resolve_person("Thomas", PERSONS) == "person.thomas"
+
+
+def test_resolve_person_by_entity_id():
+    assert _svc.resolve_person("person.anniina", PERSONS) == "person.anniina"
+
+
+def test_resolve_person_ignores_case_and_whitespace():
+    assert _svc.resolve_person(" THOMAS ", PERSONS) == "person.thomas"
+
+
+def test_resolve_person_unknown_name_lists_the_people():
+    with pytest.raises(ValueError) as exc:
+        _svc.resolve_person("Mum", PERSONS)
+    msg = str(exc.value)
+    assert "Thomas" in msg
+    assert "Anniina" in msg
+
+
+def test_resolve_person_unknown_entity_id_is_unknown_too():
+    with pytest.raises(ValueError):
+        _svc.resolve_person("person.bob", PERSONS)
