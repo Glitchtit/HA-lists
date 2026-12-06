@@ -14,7 +14,14 @@ const COMMANDS = [
   { id: 'table', label: 'Table', hint: '|…|', snippet: '| Col 1 | Col 2 |\n|-------|-------|\n|       |       |\n' },
   { id: 'wikilink', label: 'Wikilink', hint: '[[', snippet: '[[]]', cursorOffset: 2 },
   { id: 'embed', label: 'Embed', hint: '![[', snippet: '![[]]', cursorOffset: 3 },
-  { id: 'today', label: 'Today date', hint: 'YYYY-MM-DD', snippet: () => new Date().toISOString().slice(0, 10) },
+  { id: 'today', label: 'Today date', hint: 'YYYY-MM-DD', snippet: () => {
+    const d = new Date();
+    return [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, '0'),
+      String(d.getDate()).padStart(2, '0'),
+    ].join('-');
+  } },
   { id: 'now', label: 'Time now', hint: 'HH:MM', snippet: () => new Date().toTimeString().slice(0, 5) },
 ];
 

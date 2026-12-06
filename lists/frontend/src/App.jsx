@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
@@ -36,6 +36,7 @@ export default function App() {
   const [rewriteConfirm, setRewriteConfirm] = useState(null)
   const [editorMode, setEditorMode] = useState('preview') // 'split'|'source'|'preview'
   const [noteBodyVersion, setNoteBodyVersion] = useState(0)
+  const noteDraftRef = useRef(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [recent, setRecent] = useState(() => {
     try { return JSON.parse(localStorage.getItem('lists_recent') || '[]') } catch { return [] }
@@ -47,6 +48,9 @@ export default function App() {
   const [cssOpen, setCssOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [showArchived, setShowArchived] = useState(() => {
+    try { return localStorage.getItem('lists_show_archived') === '1' } catch { return false }
+  })
 
   // Apply user CSS once on mount; survives across sessions.
   useEffect(() => { applyStoredCSS() }, [])
@@ -72,10 +76,10 @@ export default function App() {
   async function loadTopLevel() {
     try {
       const [f, l, n, b, p] = await Promise.all([
-        api.getFolders(false),
-        api.getLists(),
-        api.getNotes({ archived: false }),
-        api.listBoards({ archived: false }),
+        api.getFolders(showArchived),
+        api.getLists({ include_archived: showArchived }),
+        api.getNotes({ archived: showArchived }),
+        api.listBoards({ archived: showArchived }),
         api.getPersons(),
       ])
       setFolders(f)
@@ -107,7 +111,31 @@ export default function App() {
     }
   }
 
-  useEffect(() => { loadTopLevel() }, [])
+  // After a note or tag rename, the open note's body/title may have changed on
+  // the server. Reload it so the editor does not save the stale text back.
+  async function reloadActiveNote() {
+    if (!(activeEntity?.kind === 'note' && activeNote)) return
+    try {
+      const fresh = await api.getNote(activeNote.id)
+      if (fresh.body !== activeNote.body || fresh.title !== activeNote.title) {
+        setActiveNote(fresh)
+        setNoteBodyVersion((v) => v + 1)
+      }
+    } catch (e) {
+      setError(e.message || 'Failed to load note')
+    }
+  }
+
+  useEffect(() => { loadTopLevel() }, [showArchived])
+
+  function toggleShowArchived() {
+    setShowArchived((v) => {
+      try { localStorage.setItem('lists_show_archived', v ? '0' : '1') } catch {}
+      return !v
+    })
+  }
+  // Archived lists stay out of "move to" / "extract to" pickers.
+  const liveLists = lists.filter((l) => !l.archived)
 
   useEffect(() => {
     if (!activeEntity) { setItems([]); setActiveNote(null); return }
@@ -157,8 +185,7 @@ export default function App() {
       const updated = await api.updateNote(activeNote.id, partial)
       setActiveNote(updated)
       if ('title' in partial || 'pinned' in partial || 'archived' in partial || 'folder_id' in partial || 'icon' in partial) {
-        const n = await api.getNotes({ archived: false })
-        setNotes(n)
+        await loadTopLevel()
       }
     } catch (e) {
       setError(e.message || 'Failed to save note')
@@ -224,16 +251,20 @@ export default function App() {
 
   async function handleNoteAction(kind, args) {
     if (!activeNote) return
+    const currentBody = () => {
+      const d = noteDraftRef.current
+      return d && d.id === activeNote.id ? (d.body || '') : (activeNote.body || '')
+    }
     try {
       if (kind === 'summarize') {
         const { summary } = await api.aiNoteSummarize(activeNote.id)
         const callout = `> [!info] Summary\n> ${String(summary || '').split('\n').join('\n> ')}`
-        const body = callout + '\n\n' + (activeNote.body || '')
+        const body = callout + '\n\n' + currentBody()
         await handleNoteChange({ body })
         setNoteBodyVersion((v) => v + 1)
       } else if (kind === 'continue') {
         const { continuation } = await api.aiNoteContinue(activeNote.id, args?.prompt || '')
-        const body = (activeNote.body || '') + '\n\n' + (continuation || '')
+        const body = currentBody() + '\n\n' + (continuation || '')
         await handleNoteChange({ body })
         setNoteBodyVersion((v) => v + 1)
       } else if (kind === 'rewrite') {
@@ -268,7 +299,7 @@ export default function App() {
         }
       } else if (kind === 'outline') {
         const { outline } = await api.aiNoteOutline(activeNote.id)
-        const body = (activeNote.body || '') + '\n\n## Outline\n' + (outline || '')
+        const body = currentBody() + '\n\n## Outline\n' + (outline || '')
         await handleNoteChange({ body })
         setNoteBodyVersion((v) => v + 1)
       }
@@ -387,6 +418,7 @@ export default function App() {
         activeEntity={activeEntity}
         onSelect={onSelect}
         onRefresh={loadTopLevel}
+        onNoteRenamed={reloadActiveNote}
         onOpenDailyNote={openDailyNote}
         onOpenRandomNote={openRandomNote}
         onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
@@ -395,6 +427,8 @@ export default function App() {
         onOpenStats={() => setStatsOpen(true)}
         onOpenCalendar={() => setCalendarOpen(true)}
         recent={recent}
+        showArchived={showArchived}
+        onToggleArchived={toggleShowArchived}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -421,11 +455,11 @@ export default function App() {
         </div>
       ) : activeEntity?.kind === 'board' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} />
+          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} onToast={flashToast} />
         </div>
       ) : activeEntity?.kind === 'note' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <NoteToolbar note={activeNote} onAction={handleNoteAction} lists={lists} />
+          <NoteToolbar note={activeNote} onAction={handleNoteAction} lists={liveLists} />
           <div className="flex-1 min-h-0">
             <NoteEditor
               key={`${activeNote?.id}-${noteBodyVersion}`}
@@ -438,6 +472,7 @@ export default function App() {
               onNoteSelect={(id) => setActiveEntity({ kind: 'note', id })}
               onEmbedFetch={handleEmbedFetch}
               onExtracted={() => { loadTopLevel(); flashToast('Extracted to new note') }}
+              onDraftChange={(id, body) => { noteDraftRef.current = { id, body } }}
             />
           </div>
         </div>
@@ -445,7 +480,7 @@ export default function App() {
         <ItemList
           list={activeList}
           items={items}
-          lists={lists}
+          lists={liveLists}
           persons={persons}
           activeItemId={activeItemId}
           onSelectItem={setActiveItemId}
@@ -458,6 +493,7 @@ export default function App() {
         <NotesRightPane
           note={activeNote}
           onSelect={(id) => setActiveEntity({ kind: 'note', id })}
+          onTagRenamed={reloadActiveNote}
         />
       ) : (
         <ItemDetail

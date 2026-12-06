@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as api from '../../api';
 
-export default function TagsPane({ onSelect }) {
+export default function TagsPane({ onSelect, onRenamed }) {
   const [tags, setTags] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -72,6 +72,7 @@ export default function TagsPane({ onSelect }) {
                     if (!next || next.trim() === entry.tag) return
                     try {
                       await api.renameNoteTag(entry.tag, next.trim())
+                      onRenamed && onRenamed()
                       const fresh = await api.getNoteTags()
                       setTags(fresh)
                       setNotesById({})

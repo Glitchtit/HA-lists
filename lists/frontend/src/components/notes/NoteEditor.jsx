@@ -48,6 +48,7 @@ export default function NoteEditor({
   mode: modeProp,
   onModeChange,
   onExtracted,
+  onDraftChange,
 }) {
   const sourceRef = useRef(null);
   const [linkTrigger, setLinkTrigger] = useState(null);
@@ -66,6 +67,8 @@ export default function NoteEditor({
     setDraftTitle(note?.title || '');
     setDraftBody(note?.body || '');
   }, [note?.id]);
+
+  useEffect(() => { onDraftChange && onDraftChange(note?.id, draftBody); }, [note?.id, draftBody]);
 
   const commitTitle = () => {
     if (!note) return;

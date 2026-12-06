@@ -1155,6 +1155,32 @@ class TestBoardNodes:
         assert data["title"] == "t2"
         assert data["x"] == 99.0
 
+    def test_patch_color_null_clears_to_empty(self, client):
+        bid = self._board(client)
+        nid = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "t", "color": "red"},
+        ).json()["id"]
+        r = client.patch(f"/api/boards/{bid}/nodes/{nid}", json={"color": None})
+        assert r.status_code == 200
+        assert r.json()["color"] == ""
+        data = client.get(f"/api/boards/{bid}").json()
+        node = next(n for n in data["nodes"] if n["id"] == nid)
+        assert node["color"] == ""
+
+    def test_get_board_with_null_color_in_db(self, client, tmp_db):
+        bid = self._board(client)
+        nid = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "t", "color": "red"},
+        ).json()["id"]
+        tmp_db.execute("UPDATE board_nodes SET color = NULL WHERE id = ?", (nid,))
+        tmp_db.commit()
+        r = client.get(f"/api/boards/{bid}")
+        assert r.status_code == 200
+        node = next(n for n in r.json()["nodes"] if n["id"] == nid)
+        assert node["color"] == ""
+
     def test_bulk_positions(self, client):
         bid = self._board(client)
         ids = [
@@ -1316,6 +1342,32 @@ class TestBoardEdges:
         assert r.status_code == 200
         assert r.json()["label"] == "LBL"
         assert r.json()["style"] == "bold"
+
+    def test_patch_label_null_clears_to_empty(self, client):
+        bid, n1, n2 = self._board_with_two_nodes(client)
+        eid = client.post(
+            f"/api/boards/{bid}/edges",
+            json={"source_node_id": n1, "target_node_id": n2, "label": "hi"},
+        ).json()["id"]
+        r = client.patch(f"/api/boards/{bid}/edges/{eid}", json={"label": None})
+        assert r.status_code == 200
+        assert r.json()["label"] == ""
+        data = client.get(f"/api/boards/{bid}").json()
+        edge = next(e for e in data["edges"] if e["id"] == eid)
+        assert edge["label"] == ""
+
+    def test_get_board_with_null_label_in_db(self, client, tmp_db):
+        bid, n1, n2 = self._board_with_two_nodes(client)
+        eid = client.post(
+            f"/api/boards/{bid}/edges",
+            json={"source_node_id": n1, "target_node_id": n2, "label": "hi"},
+        ).json()["id"]
+        tmp_db.execute("UPDATE board_edges SET label = NULL WHERE id = ?", (eid,))
+        tmp_db.commit()
+        r = client.get(f"/api/boards/{bid}")
+        assert r.status_code == 200
+        edge = next(e for e in r.json()["edges"] if e["id"] == eid)
+        assert edge["label"] == ""
 
     def test_delete_edge(self, client):
         bid, n1, n2 = self._board_with_two_nodes(client)

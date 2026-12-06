@@ -5,7 +5,7 @@ import Aliases from './Aliases';
 import TagsPane from './TagsPane';
 import OutgoingLinks from './OutgoingLinks';
 
-export default function NotesRightPane({ note, onSelect }) {
+export default function NotesRightPane({ note, onSelect, onTagRenamed }) {
   const [tab, setTab] = useState('outline');
   const [visible, setVisible] = useState(false);
 
@@ -74,11 +74,11 @@ export default function NotesRightPane({ note, onSelect }) {
         ) : tab === 'backlinks' ? (
           <Backlinks noteId={note.id} onSelect={onSelect} />
         ) : tab === 'outgoing' ? (
-          <OutgoingLinks noteId={note.id} onSelect={(id) => onSelect && onSelect({ kind: 'note', id })} />
+          <OutgoingLinks noteId={note.id} onSelect={onSelect} />
         ) : tab === 'aliases' ? (
           <Aliases noteId={note.id} />
         ) : (
-          <TagsPane onSelect={onSelect} />
+          <TagsPane onSelect={onSelect} onRenamed={onTagRenamed} />
         )}
       </div>
     </aside>

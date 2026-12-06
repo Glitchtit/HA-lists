@@ -72,12 +72,17 @@ def _row_to_board(row: sqlite3.Row) -> dict:
 
 def _row_to_node(row: sqlite3.Row, ref_summary: dict | None = None) -> dict:
     data = {k: row[k] for k in row.keys()}
+    if data.get("color") is None:
+        data["color"] = ""
     data["ref_summary"] = ref_summary
     return data
 
 
 def _row_to_edge(row: sqlite3.Row) -> dict:
-    return {k: row[k] for k in row.keys()}
+    data = {k: row[k] for k in row.keys()}
+    if data.get("label") is None:
+        data["label"] = ""
+    return data
 
 
 def _require_board(conn: sqlite3.Connection, board_id: int) -> sqlite3.Row:
@@ -448,6 +453,8 @@ async def update_node(board_id: int, node_id: int, body: BoardNodeUpdate):
     conn = get_connection()
     _require_node(conn, board_id, node_id)
     updates = body.model_dump(exclude_unset=True)
+    if "color" in updates and updates["color"] is None:
+        updates["color"] = ""
     if "parent_group_id" in updates:
         _validate_parent_group(
             conn, board_id, updates["parent_group_id"], child_node_id=node_id
@@ -594,6 +601,8 @@ async def update_edge(board_id: int, edge_id: int, body: BoardEdgeUpdate):
     if not row:
         raise HTTPException(404, "Edge not found")
     updates = body.model_dump(exclude_unset=True)
+    if "label" in updates and updates["label"] is None:
+        updates["label"] = ""
     if updates:
         set_clause = ", ".join(f"{k} = ?" for k in updates)
         values = list(updates.values()) + [edge_id]

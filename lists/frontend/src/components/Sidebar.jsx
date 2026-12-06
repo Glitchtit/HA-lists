@@ -27,7 +27,7 @@ function buildIconChildren(choices, apply) {
   ]
 }
 
-export default function Sidebar({ folders, lists, notes = [], boards = [], activeEntity, onSelect, onRefresh, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [] }) {
+export default function Sidebar({ folders, lists, notes = [], boards = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
   const [newListName, setNewListName] = useState('')
   const [newFolderName, setNewFolderName] = useState('')
   const [newNoteTitle, setNewNoteTitle] = useState('')
@@ -110,7 +110,6 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
     (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
     String(a.title || '').localeCompare(String(b.title || ''))
   for (const n of notes) {
-    if (n.archived) continue
     if (n.folder_id == null) looseNotes.push(n)
     else (notesByFolder[n.folder_id] ||= []).push(n)
   }
@@ -120,7 +119,6 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
   const boardsByFolder = {}
   const looseBoards = []
   for (const b of boards) {
-    if (b.archived) continue
     if (b.folder_id == null) looseBoards.push(b)
     else (boardsByFolder[b.folder_id] ||= []).push(b)
   }
@@ -467,6 +465,17 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
           >
             🕸️
           </button>
+          {onToggleArchived && (
+            <button
+              onClick={() => onToggleArchived()}
+              className={`text-sm hover:text-ink-1 ${showArchived ? 'text-brand-cobalt-300' : 'text-ink-3'}`}
+              title={showArchived ? 'Hide archived' : 'Show archived'}
+              aria-label={showArchived ? 'Hide archived' : 'Show archived'}
+              aria-pressed={showArchived}
+            >
+              🗄️
+            </button>
+          )}
           <button
             onClick={() => setAdding('folder')}
             className="text-sm text-ink-3 hover:text-ink-1"
@@ -579,6 +588,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
           editing={editing}
           setEditing={setEditing}
           onRefresh={onRefresh}
+          onNoteRenamed={onNoteRenamed}
           {...makeDrop(folder.id)}
         />
       ))}
@@ -665,7 +675,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
             onClick={() => onSelect && onSelect({ kind: 'note', id: note.id })}
             onContextMenu={(e) => openMenu(e, 'note', note.id)}
             editing={editing?.kind === 'note' && editing.id === note.id}
-            onCommitRename={async (title) => { await api.updateNote(note.id, { title }); setEditing(null); onRefresh() }}
+            onCommitRename={async (title) => { await api.updateNote(note.id, { title }); setEditing(null); onRefresh(); onNoteRenamed && onNoteRenamed() }}
             onCancelRename={() => setEditing(null)}
           />
         ))}
@@ -726,7 +736,7 @@ function FolderSection({
   collapsed, onToggleCollapse,
   newListName, setNewListName, newNoteTitle, setNewNoteTitle, newBoardName, setNewBoardName,
   addList, addNote, addBoard,
-  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, editing, setEditing, onRefresh,
+  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, editing, setEditing, onRefresh, onNoteRenamed,
   isDragOver, onDragOver, onDragLeave, onDrop,
 }) {
   const listKey = `folder-${folder.id}`
@@ -743,7 +753,8 @@ function FolderSection({
       onDrop={onDrop}
     >
       <div
-        className="flex items-center justify-between text-sm font-medium text-ink-2 mb-1 rounded px-1 py-0.5 hover:bg-surface-3"
+        className={`flex items-center justify-between text-sm font-medium text-ink-2 mb-1 rounded px-1 py-0.5 hover:bg-surface-3 ${folder.archived ? 'opacity-50' : ''}`}
+        title={folder.archived ? 'Archived' : undefined}
         onContextMenu={onFolderMenu}
       >
         <span
@@ -845,7 +856,7 @@ function FolderSection({
           onClick={() => onSelect && onSelect({ kind: 'note', id: n.id })}
           onContextMenu={(e) => onNoteMenu(e, n.id)}
           editing={editing?.kind === 'note' && editing.id === n.id}
-          onCommitRename={async (title) => { await api.updateNote(n.id, { title }); setEditing(null); onRefresh() }}
+          onCommitRename={async (title) => { await api.updateNote(n.id, { title }); setEditing(null); onRefresh(); onNoteRenamed && onNoteRenamed() }}
           onCancelRename={() => setEditing(null)}
         />
       ))}
@@ -900,8 +911,9 @@ function ListRow({ list, active, onClick, onContextMenu, editing, onCommitRename
       onDragStart={onDragStart}
       className={`w-full flex items-center gap-1 px-2 py-1.5 rounded text-sm ${
         active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'
-      } ${editing ? '' : 'cursor-pointer'}`}
+      } ${editing ? '' : 'cursor-pointer'} ${list.archived ? 'opacity-50' : ''}`}
       onClick={editing ? undefined : onClick}
+      title={list.archived ? 'Archived' : undefined}
     >
       <span>{list.icon || '📋'}</span>
       {editing ? (
@@ -938,8 +950,9 @@ function NoteRow({ note, active, onClick, onContextMenu, editing, onCommitRename
       onDragStart={onDragStart}
       className={`w-full flex items-center gap-1 px-2 py-1.5 rounded text-sm ${
         active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'
-      } ${editing ? '' : 'cursor-pointer'}`}
+      } ${editing ? '' : 'cursor-pointer'} ${note.archived ? 'opacity-50' : ''}`}
       onClick={editing ? undefined : onClick}
+      title={note.archived ? 'Archived' : undefined}
     >
       <span>{note.icon || '📝'}</span>
       {editing ? (
@@ -988,8 +1001,9 @@ function BoardRow({ board, active, onClick, onContextMenu, editing, onCommitRena
       onDragStart={onDragStart}
       className={`w-full flex items-center gap-1 px-2 py-1.5 rounded text-sm ${
         active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'
-      } ${editing ? '' : 'cursor-pointer'}`}
+      } ${editing ? '' : 'cursor-pointer'} ${board.archived ? 'opacity-50' : ''}`}
       onClick={editing ? undefined : onClick}
+      title={board.archived ? 'Archived' : undefined}
     >
       <span>{board.icon || '🧩'}</span>
       {editing ? (
