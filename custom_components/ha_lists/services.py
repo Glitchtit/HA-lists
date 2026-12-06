@@ -10,6 +10,7 @@ Five services let an LLM/voice agent drive the Lists add-on:
   - ha_lists.get_items         (response: ONLY)     GET  /api/items/?list_id=
   - ha_lists.complete_item     (write)              POST /api/items/{id}/complete
   - ha_lists.reopen_item       (write)              POST /api/items/{id}/reopen
+  - ha_lists.search_boards     (response: ONLY)     GET  /api/boards/ + /api/boards/{id}
 
 Pure helpers (resolve_*/job parsing/poll loop) are unit-tested; handlers are
 thin HTTP glue over the existing ListsCoordinator.addon_url, mirroring the
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
@@ -58,6 +60,34 @@ def resolve_list_id(name: str, lists: list[dict]) -> int:
             f"List name '{name}' matches {len(matches)} lists; rename one or use its id."
         )
     return int(matches[0]["id"])
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", (text or "").lower())
+
+
+def match_board_cards(query: str, boards: list[dict]) -> list[dict]:
+    """Cards whose title, text, group or board name hold every word of the query
+    (each as a word start, so "box 6" is Box 6 and not Box 5). `boards` are
+    /api/boards/{id} details."""
+    needles = _words(query)
+    cards = []
+    for detail in boards:
+        nodes = {n["id"]: n for n in detail.get("nodes", [])}
+        for n in nodes.values():
+            if n.get("kind") != "card":
+                continue
+            group = (nodes.get(n.get("parent_group_id")) or {}).get("title")
+            card = {
+                "board": detail.get("board", {}).get("name"),
+                "group": group,
+                "title": n.get("title"),
+                "text": n.get("body"),
+            }
+            words = _words(" ".join(str(v) for v in card.values() if v))
+            if needles and all(any(w.startswith(x) for w in words) for x in needles):
+                cards.append({k: v for k, v in card.items() if v})
+    return cards
 
 
 def resolve_item_id(title: str, items: list[dict]) -> int:
@@ -144,6 +174,7 @@ SERVICE_UNDO = "undo"
 SERVICE_GET_ITEMS = "get_items"
 SERVICE_COMPLETE_ITEM = "complete_item"
 SERVICE_REOPEN_ITEM = "reopen_item"
+SERVICE_SEARCH_BOARDS = "search_boards"
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
@@ -193,6 +224,8 @@ _GET_ITEMS_SCHEMA = vol.Schema(
         vol.Optional("include_completed", default=False): cv.boolean,
     }
 )
+
+_SEARCH_BOARDS_SCHEMA = vol.Schema({vol.Required("query"): cv.string})
 
 _ITEM_SCHEMA = vol.Schema({vol.Required("list"): cv.string, vol.Required("item"): cv.string})
 
@@ -454,6 +487,19 @@ def async_register_services(hass: HomeAssistant) -> None:
         lists = await _fetch_lists(coords[0])
         return {"lists": [{"id": l["id"], "name": l["name"]} for l in lists]}
 
+    async def handle_search_boards(call: ServiceCall) -> dict:
+        coord = _require_coordinators(hass)[0]
+        # shortcut: reads every board on each call; fine for a household's handful, page it if boards reach dozens.
+        boards = [
+            await _get_json(coord, f"/api/boards/{b['id']}")
+            for b in await _get_json(coord, "/api/boards/")
+            if not b.get("archived")
+        ]
+        cards = match_board_cards(call.data["query"], boards)
+        if cards:
+            return {"cards": cards}
+        return {"cards": [], "boards": [b["board"]["name"] for b in boards]}
+
     # Both answer with what they did: an Assist tool call always asks for a response.
     hass.services.async_register(
         DOMAIN,
@@ -509,6 +555,10 @@ def async_register_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_REOPEN_ITEM, handle_reopen_item,
         schema=_ITEM_SCHEMA, supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SEARCH_BOARDS, handle_search_boards,
+        schema=_SEARCH_BOARDS_SCHEMA, supports_response=SupportsResponse.ONLY,
+    )
 
 
 def async_unregister_services(hass: HomeAssistant) -> None:
@@ -522,6 +572,7 @@ def async_unregister_services(hass: HomeAssistant) -> None:
         SERVICE_GET_ITEMS,
         SERVICE_COMPLETE_ITEM,
         SERVICE_REOPEN_ITEM,
+        SERVICE_SEARCH_BOARDS,
     ):
         if hass.services.has_service(DOMAIN, svc):
             hass.services.async_remove(DOMAIN, svc)

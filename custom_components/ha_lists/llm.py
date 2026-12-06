@@ -20,7 +20,7 @@ from . import confirm
 from .once import once
 
 # The AI breakdown and brain-dump jobs are left out: up to 45 s is too long for a spoken reply.
-ACTIONS = ("find_lists", "get_items", "add_item", "complete_item", "reopen_item", "create_list", "undo")
+ACTIONS = ("find_lists", "get_items", "add_item", "complete_item", "reopen_item", "create_list", "undo", "search_boards")
 
 # Some agents load tools on demand (tool search): this line is how they
 # learn the tools exist.
@@ -37,6 +37,9 @@ PROMPT = (
     " confirmed, read back what it returns, and after a yes call again with"
     " confirmed=true. ha_lists__undo with the returned item_id or list_id takes"
     " back an add or a new list; ha_lists__reopen_item takes back a completion."
+    " Boards (cards on a canvas, such as the storage boxes and what is in each)"
+    " are not lists: ha_lists__search_boards reads them by a card's name or a"
+    " word in it (\"box 6\", \"coffee brewer\")."
 )
 
 
@@ -44,7 +47,7 @@ PROMPT = (
 CONFIRM = ('add_item', 'complete_item', 'create_list')
 
 # Everything else changes something, and must not do it twice on a replay.
-READ_ONLY = ('find_lists', 'get_items')
+READ_ONLY = ('find_lists', 'get_items', 'search_boards')
 
 
 class OnceTool(ActionTool):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import pytest
 
-from services import resolve_list_id, resolve_item_id
+from services import match_board_cards, resolve_list_id, resolve_item_id
 
 
 LISTS = [
@@ -312,3 +312,33 @@ def test_resolve_person_unknown_name_lists_the_people():
 def test_resolve_person_unknown_entity_id_is_unknown_too():
     with pytest.raises(ValueError):
         _svc.resolve_person("person.bob", PERSONS)
+
+
+BOXES = {
+    "board": {"id": 3, "name": "Boxes"},
+    "nodes": [
+        {"id": 26, "kind": "group", "title": "Storage Unit", "body": "", "parent_group_id": None},
+        {"id": 27, "kind": "card", "title": "Box 5", "body": "Gingerbread shapes", "parent_group_id": 26},
+        {"id": 29, "kind": "card", "title": "Box 6", "body": "Coffee brewer, candles", "parent_group_id": 26},
+        {"id": 32, "kind": "image", "title": "box 6.jpg", "body": "", "parent_group_id": None},
+    ],
+}
+
+
+def test_board_card_by_name_ignores_punctuation_and_other_numbers():
+    assert match_board_cards("box #6", [BOXES]) == [
+        {"board": "Boxes", "group": "Storage Unit", "title": "Box 6", "text": "Coffee brewer, candles"}
+    ]
+
+
+def test_board_card_by_a_word_in_its_text():
+    assert [c["title"] for c in match_board_cards("coffee", [BOXES])] == ["Box 6"]
+
+
+def test_board_or_group_name_returns_all_its_cards():
+    assert len(match_board_cards("storage unit", [BOXES])) == 2
+    assert len(match_board_cards("Boxes", [BOXES])) == 2
+
+
+def test_board_search_with_no_words_matches_nothing():
+    assert match_board_cards("#", [BOXES]) == []

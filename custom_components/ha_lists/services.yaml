@@ -265,3 +265,20 @@ reopen_item:
       example: Buy stamps
       selector:
         text:
+
+search_boards:
+  name: Search boards
+  description: >-
+    Read cards on the Lists boards (canvases of notes, such as storage boxes
+    and what is packed in each). Returns every card whose title, text, group
+    or board name holds all the words of the query, with that text. Use it
+    for "what is in box 6" or "where is the coffee brewer". A board's or
+    group's name returns all its cards. With no match it names the boards.
+  fields:
+    query:
+      name: Query
+      description: Words to look for, such as a card's name or a thing in it.
+      required: true
+      example: box 6
+      selector:
+        text:
