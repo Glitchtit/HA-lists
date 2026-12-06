@@ -783,7 +783,7 @@ function BoardCanvas({ boardId, onOpenEntity }) {
   const changeColor = useCallback(async (node) => {
     // eslint-disable-next-line no-alert
     const next = window.prompt('Colour (CSS value or preset name)', node.data?.color || '');
-    if (next != null) await handleNodeUpdate(node.id, { color: next || null });
+    if (next != null) await handleNodeUpdate(node.id, { color: next });
   }, [handleNodeUpdate]);
 
   const renameEdgeLabel = useCallback(async (edge) => {
@@ -792,7 +792,7 @@ function BoardCanvas({ boardId, onOpenEntity }) {
     const next = window.prompt('Edge label', current);
     if (next == null) return;
     setEdges((es) => es.map((e) => (e.id === edge.id ? { ...e, label: next || undefined, data: { ...e.data, label: next } } : e)));
-    try { await import('../../api').then((m) => m.updateBoardEdge(boardId, edge.id, { label: next || null })); }
+    try { await import('../../api').then((m) => m.updateBoardEdge(boardId, edge.id, { label: next })); }
     catch (err) { /* ignore */ }
   }, [boardId]);
 
