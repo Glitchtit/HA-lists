@@ -75,7 +75,8 @@ export default function CompileDialog({ listId, listName, onClose, onRefresh }) 
           taskId={taskId}
           label="Compiling brain-dump"
           onDone={() => { onRefresh?.(); onClose() }}
-          onDismiss={() => setTaskId(null)}
+          onError={() => setBusy(false)}
+          onDismiss={() => { setTaskId(null); setBusy(false) }}
         />
       )}
     </>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 
 /** Poll an AI job by task_id; returns { status, logs, result, error }. */
-export default function AiJobToast({ taskId, label, onDone, onDismiss }) {
+export default function AiJobToast({ taskId, label, onDone, onError, onDismiss }) {
   const [job, setJob] = useState({ status: 'running', logs: [] })
   const intervalRef = useRef(null)
 
@@ -15,12 +15,14 @@ export default function AiJobToast({ taskId, label, onDone, onDismiss }) {
         if (!alive) return
         setJob(j)
         if (j.status === 'done' && onDone) onDone(j)
+        if (j.status === 'error' && onError) onError(j)
         if (j.status === 'done' || j.status === 'error') {
           clearInterval(intervalRef.current)
         }
       } catch (e) {
         if (!alive) return
         setJob(prev => ({ ...prev, status: 'error', error: e.message }))
+        onError?.({ status: 'error', error: e.message })
         clearInterval(intervalRef.current)
       }
     }
