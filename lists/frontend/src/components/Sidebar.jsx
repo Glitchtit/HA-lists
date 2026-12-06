@@ -27,7 +27,7 @@ function buildIconChildren(choices, apply) {
   ]
 }
 
-export default function Sidebar({ folders, lists, notes = [], boards = [], activeEntity, onSelect, onRefresh, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [] }) {
+export default function Sidebar({ folders, lists, notes = [], boards = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [] }) {
   const [newListName, setNewListName] = useState('')
   const [newFolderName, setNewFolderName] = useState('')
   const [newNoteTitle, setNewNoteTitle] = useState('')
@@ -579,6 +579,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
           editing={editing}
           setEditing={setEditing}
           onRefresh={onRefresh}
+          onNoteRenamed={onNoteRenamed}
           {...makeDrop(folder.id)}
         />
       ))}
@@ -665,7 +666,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
             onClick={() => onSelect && onSelect({ kind: 'note', id: note.id })}
             onContextMenu={(e) => openMenu(e, 'note', note.id)}
             editing={editing?.kind === 'note' && editing.id === note.id}
-            onCommitRename={async (title) => { await api.updateNote(note.id, { title }); setEditing(null); onRefresh() }}
+            onCommitRename={async (title) => { await api.updateNote(note.id, { title }); setEditing(null); onRefresh(); onNoteRenamed && onNoteRenamed() }}
             onCancelRename={() => setEditing(null)}
           />
         ))}
@@ -726,7 +727,7 @@ function FolderSection({
   collapsed, onToggleCollapse,
   newListName, setNewListName, newNoteTitle, setNewNoteTitle, newBoardName, setNewBoardName,
   addList, addNote, addBoard,
-  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, editing, setEditing, onRefresh,
+  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, editing, setEditing, onRefresh, onNoteRenamed,
   isDragOver, onDragOver, onDragLeave, onDrop,
 }) {
   const listKey = `folder-${folder.id}`
@@ -845,7 +846,7 @@ function FolderSection({
           onClick={() => onSelect && onSelect({ kind: 'note', id: n.id })}
           onContextMenu={(e) => onNoteMenu(e, n.id)}
           editing={editing?.kind === 'note' && editing.id === n.id}
-          onCommitRename={async (title) => { await api.updateNote(n.id, { title }); setEditing(null); onRefresh() }}
+          onCommitRename={async (title) => { await api.updateNote(n.id, { title }); setEditing(null); onRefresh(); onNoteRenamed && onNoteRenamed() }}
           onCancelRename={() => setEditing(null)}
         />
       ))}

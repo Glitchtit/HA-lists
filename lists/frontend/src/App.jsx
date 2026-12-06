@@ -107,6 +107,21 @@ export default function App() {
     }
   }
 
+  // After a note or tag rename, the open note's body/title may have changed on
+  // the server. Reload it so the editor does not save the stale text back.
+  async function reloadActiveNote() {
+    if (!(activeEntity?.kind === 'note' && activeNote)) return
+    try {
+      const fresh = await api.getNote(activeNote.id)
+      if (fresh.body !== activeNote.body || fresh.title !== activeNote.title) {
+        setActiveNote(fresh)
+        setNoteBodyVersion((v) => v + 1)
+      }
+    } catch (e) {
+      setError(e.message || 'Failed to load note')
+    }
+  }
+
   useEffect(() => { loadTopLevel() }, [])
 
   useEffect(() => {
@@ -387,6 +402,7 @@ export default function App() {
         activeEntity={activeEntity}
         onSelect={onSelect}
         onRefresh={loadTopLevel}
+        onNoteRenamed={reloadActiveNote}
         onOpenDailyNote={openDailyNote}
         onOpenRandomNote={openRandomNote}
         onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
@@ -458,6 +474,7 @@ export default function App() {
         <NotesRightPane
           note={activeNote}
           onSelect={(id) => setActiveEntity({ kind: 'note', id })}
+          onTagRenamed={reloadActiveNote}
         />
       ) : (
         <ItemDetail
