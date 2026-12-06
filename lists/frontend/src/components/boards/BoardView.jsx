@@ -94,7 +94,12 @@ function toFlowEdge(be) {
   };
 }
 
-function BoardCanvas({ boardId, onOpenEntity }) {
+function errorText(e) {
+  const d = e?.response?.data?.detail;
+  return typeof d === 'string' && d ? d : (e?.message || 'unknown error');
+}
+
+function BoardCanvas({ boardId, onOpenEntity, onToast }) {
   const [nodes, setNodes] = useState([]);
   const [edges, setEdges] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -106,6 +111,10 @@ function BoardCanvas({ boardId, onOpenEntity }) {
   const [helperLineH, setHelperLineH] = useState(undefined); // alignment guide (flow y)
   const [helperLineV, setHelperLineV] = useState(undefined); // alignment guide (flow x)
   const cursorRef = useRef({ clientX: null, clientY: null });
+
+  // Safe toast caller — onToast may be undefined when BoardCanvas is used
+  // without App wiring it up.
+  const toast = useCallback((m) => { if (onToast) onToast(m); }, [onToast]);
 
   const rf = useReactFlow();
   const wrapperRef = useRef(null);
@@ -149,6 +158,12 @@ function BoardCanvas({ boardId, onOpenEntity }) {
   }, [flushPositions]);
 
   // ─ Update helpers injected into node data ────────────────
+  const handleNodeDelete = useCallback(async (nodeId) => {
+    setNodes((ns) => ns.filter((n) => n.id !== String(nodeId)));
+    setEdges((es) => es.filter((e) => e.source !== String(nodeId) && e.target !== String(nodeId)));
+    try { await deleteBoardNode(boardId, nodeId); } catch (e) { /* ignore */ }
+  }, [boardId]);
+
   const handleNodeUpdate = useCallback(async (nodeId, patch) => {
     setNodes((ns) => ns.map((n) => n.id === String(nodeId)
       ? { ...n, data: { ...n.data, ...patch } }
@@ -156,15 +171,31 @@ function BoardCanvas({ boardId, onOpenEntity }) {
     try {
       await updateBoardNode(boardId, nodeId, patch);
     } catch (e) {
-      // best-effort rollback: refetch node data
+      toast(`Could not save the card: ${errorText(e)}`);
+      // Roll back: refetch the board and restore the server's copy of this
+      // node's data, keeping its current position/size.
+      try {
+        const data = await getBoard(boardId);
+        const serverNode = (data.nodes || []).find((n) => String(n.id) === String(nodeId));
+        if (serverNode) {
+          const fn = toFlowNode(serverNode, {});
+          setNodes((ns) => ns.map((n) => n.id === String(nodeId)
+            ? {
+                ...n,
+                data: {
+                  ...fn.data,
+                  onOpenEntity,
+                  onUpdate: (p) => handleNodeUpdate(nodeId, p),
+                  onDelete: () => handleNodeDelete(nodeId),
+                },
+              }
+            : n));
+        }
+      } catch (err) {
+        // refetch failed; the toast above is the user-facing error
+      }
     }
-  }, [boardId]);
-
-  const handleNodeDelete = useCallback(async (nodeId) => {
-    setNodes((ns) => ns.filter((n) => n.id !== String(nodeId)));
-    setEdges((es) => es.filter((e) => e.source !== String(nodeId) && e.target !== String(nodeId)));
-    try { await deleteBoardNode(boardId, nodeId); } catch (e) { /* ignore */ }
-  }, [boardId]);
+  }, [boardId, onOpenEntity, handleNodeDelete, toast]);
 
   const nodeHandlers = useMemo(() => ({
     onOpenEntity,
@@ -437,9 +468,10 @@ function BoardCanvas({ boardId, onOpenEntity }) {
       setNodes((ns) => [...ns, fn]);
       return created;
     } catch (e) {
+      toast(`Could not add the card: ${errorText(e)}`);
       return null;
     }
-  }, [boardId, onOpenEntity, handleNodeUpdate, handleNodeDelete]);
+  }, [boardId, onOpenEntity, handleNodeUpdate, handleNodeDelete, toast]);
 
   const onAddCard = useCallback(() => {
     const { x, y } = viewportCenter();
@@ -529,10 +561,10 @@ function BoardCanvas({ boardId, onOpenEntity }) {
         });
         offset += 24;
       } catch (err) {
-        // best-effort; skip failed files
+        toast(`Could not upload "${file.name}": ${errorText(err)}`);
       }
     }
-  }, [boardId, insertNode]);
+  }, [boardId, insertNode, toast]);
 
   const onToolbarUpload = useCallback((files) => {
     const { x, y } = viewportCenter();
@@ -793,8 +825,12 @@ function BoardCanvas({ boardId, onOpenEntity }) {
     if (next == null) return;
     setEdges((es) => es.map((e) => (e.id === edge.id ? { ...e, label: next || undefined, data: { ...e.data, label: next } } : e)));
     try { await import('../../api').then((m) => m.updateBoardEdge(boardId, edge.id, { label: next })); }
-    catch (err) { /* ignore */ }
-  }, [boardId]);
+    catch (err) {
+      toast(`Could not save the link label: ${errorText(err)}`);
+      // revert the optimistic label back to what the server has
+      setEdges((es) => es.map((e) => (e.id === edge.id ? { ...e, label: current || undefined, data: { ...e.data, label: current } } : e)));
+    }
+  }, [boardId, toast]);
 
   const deleteEdgeNow = useCallback(async (edge) => {
     setEdges((es) => es.filter((e) => e.id !== edge.id));
@@ -967,10 +1003,10 @@ function BoardCanvas({ boardId, onOpenEntity }) {
   );
 }
 
-export default function BoardView({ boardId, onOpenEntity }) {
+export default function BoardView({ boardId, onOpenEntity, onToast }) {
   return (
     <ReactFlowProvider>
-      <BoardCanvas boardId={boardId} onOpenEntity={onOpenEntity} />
+      <BoardCanvas boardId={boardId} onOpenEntity={onOpenEntity} onToast={onToast} />
     </ReactFlowProvider>
   );
 }

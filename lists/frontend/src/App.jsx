@@ -442,7 +442,7 @@ export default function App() {
         </div>
       ) : activeEntity?.kind === 'board' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} />
+          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} onToast={flashToast} />
         </div>
       ) : activeEntity?.kind === 'note' ? (
         <div className="flex-1 min-w-0 flex flex-col">
