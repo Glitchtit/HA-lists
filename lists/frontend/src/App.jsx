@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
@@ -36,6 +36,7 @@ export default function App() {
   const [rewriteConfirm, setRewriteConfirm] = useState(null)
   const [editorMode, setEditorMode] = useState('preview') // 'split'|'source'|'preview'
   const [noteBodyVersion, setNoteBodyVersion] = useState(0)
+  const noteDraftRef = useRef(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [recent, setRecent] = useState(() => {
     try { return JSON.parse(localStorage.getItem('lists_recent') || '[]') } catch { return [] }
@@ -239,16 +240,20 @@ export default function App() {
 
   async function handleNoteAction(kind, args) {
     if (!activeNote) return
+    const currentBody = () => {
+      const d = noteDraftRef.current
+      return d && d.id === activeNote.id ? (d.body || '') : (activeNote.body || '')
+    }
     try {
       if (kind === 'summarize') {
         const { summary } = await api.aiNoteSummarize(activeNote.id)
         const callout = `> [!info] Summary\n> ${String(summary || '').split('\n').join('\n> ')}`
-        const body = callout + '\n\n' + (activeNote.body || '')
+        const body = callout + '\n\n' + currentBody()
         await handleNoteChange({ body })
         setNoteBodyVersion((v) => v + 1)
       } else if (kind === 'continue') {
         const { continuation } = await api.aiNoteContinue(activeNote.id, args?.prompt || '')
-        const body = (activeNote.body || '') + '\n\n' + (continuation || '')
+        const body = currentBody() + '\n\n' + (continuation || '')
         await handleNoteChange({ body })
         setNoteBodyVersion((v) => v + 1)
       } else if (kind === 'rewrite') {
@@ -283,7 +288,7 @@ export default function App() {
         }
       } else if (kind === 'outline') {
         const { outline } = await api.aiNoteOutline(activeNote.id)
-        const body = (activeNote.body || '') + '\n\n## Outline\n' + (outline || '')
+        const body = currentBody() + '\n\n## Outline\n' + (outline || '')
         await handleNoteChange({ body })
         setNoteBodyVersion((v) => v + 1)
       }
@@ -454,6 +459,7 @@ export default function App() {
               onNoteSelect={(id) => setActiveEntity({ kind: 'note', id })}
               onEmbedFetch={handleEmbedFetch}
               onExtracted={() => { loadTopLevel(); flashToast('Extracted to new note') }}
+              onDraftChange={(id, body) => { noteDraftRef.current = { id, body } }}
             />
           </div>
         </div>
