@@ -1,3 +1,14 @@
+## 1.4.22
+
+- Archived folders, lists, notes and boards can be found and unarchived again: the 🗄️ button at the top of the sidebar shows them, dimmed, and their menu has Unarchive. Before, archiving hid them for good, along with everything inside an archived folder
+- Clearing a board card's colour or a link's label no longer breaks the board. Before, the board showed "Request failed with status code 500" from then on; boards already stuck like that open again after this update
+- Clicking a link in a note's Outgoing side pane opens that note again
+- Renaming a note or a tag is no longer undone by the next save of the open note
+- Summarize, Continue and Outline keep the text you type while they run
+- The brain-dump Compile dialog can be used again after the AI job fails, and the text you typed is kept
+- Board changes that fail (a card edit, a new card, an upload that is too large, a link label) show an error instead of failing silently, and a failed card edit puts the card back as it was saved
+- The /today snippet in notes inserts today's date after midnight too, no longer yesterday's
+
 ## 1.4.21
 
 - Duplicating a board keeps each card's size setting: cards that grow with their text still do in the copy. Before, every copied card got a fixed height
