@@ -74,7 +74,7 @@ export default function NotesRightPane({ note, onSelect }) {
         ) : tab === 'backlinks' ? (
           <Backlinks noteId={note.id} onSelect={onSelect} />
         ) : tab === 'outgoing' ? (
-          <OutgoingLinks noteId={note.id} onSelect={(id) => onSelect && onSelect({ kind: 'note', id })} />
+          <OutgoingLinks noteId={note.id} onSelect={onSelect} />
         ) : tab === 'aliases' ? (
           <Aliases noteId={note.id} />
         ) : (
