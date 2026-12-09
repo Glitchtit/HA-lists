@@ -1,3 +1,8 @@
+## 1.4.23
+
+- The What's new popup appears again after an update. Before, the installed add-on never showed it
+- Integration 0.9.19: ticking, editing, deleting or adding a Lists item in Home Assistant says why it failed when Lists can't be reached or refuses the change. Before, Home Assistant showed only "Unknown error"
+
 ## 1.4.22
 
 - Archived folders, lists, notes and boards can be found and unarchived again: the 🗄️ button at the top of the sidebar shows them, dimmed, and their menu has Unarchive. Before, archiving hid them for good, along with everything inside an archived folder
