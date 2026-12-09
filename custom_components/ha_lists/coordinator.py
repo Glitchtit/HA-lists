@@ -60,9 +60,12 @@ class ListsCoordinator(DataUpdateCoordinator):
                 health_resp, persons_resp, lists_resp, items_resp = results
 
                 health = health_resp.json() if health_resp.status_code == 200 else {}
-                persons = persons_resp.json() if persons_resp.status_code == 200 else []
-                lists = lists_resp.json() if lists_resp.status_code == 200 else []
-                items = items_resp.json() if items_resp.status_code == 200 else []
+                persons_resp.raise_for_status()
+                lists_resp.raise_for_status()
+                items_resp.raise_for_status()
+                persons = persons_resp.json()
+                lists = lists_resp.json()
+                items = items_resp.json()
 
                 now = dt_util.now()
                 overdue = [it for it in items if _is_overdue(_parse_due(it.get("due_at")), now)]
