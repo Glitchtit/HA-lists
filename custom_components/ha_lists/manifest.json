@@ -1,10 +1,13 @@
 {
   "domain": "ha_lists",
   "name": "Lists",
-  "version": "0.9.20",
+  "version": "0.9.21",
   "documentation": "https://github.com/Glitchtit/HA-lists",
   "requirements": [
     "httpx>=0.28.0"
+  ],
+  "after_dependencies": [
+    "hassio"
   ],
   "dependencies": [
     "http"
