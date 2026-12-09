@@ -78,9 +78,12 @@ add_item:
         text:
     due_at:
       name: Due at
-      description: Optional ISO-8601 due timestamp.
+      description: >-
+        Optional due date (2026-06-01) or local date and time
+        (2026-06-01T17:00). A time with an offset (Z, +02:00) is converted
+        to local time.
       required: false
-      example: "2026-06-01T17:00:00Z"
+      example: "2026-06-01T17:00"
       selector:
         text:
     priority:

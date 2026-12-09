@@ -1,9 +1,11 @@
 """HA-lists — Pydantic request/response models."""
 
 from __future__ import annotations
-from typing import Literal
+import re
+from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 
 # ── Health ────────────────────────────────────────────────────────────────────
@@ -84,13 +86,41 @@ class List_(BaseModel):
 
 ItemStatus = Literal["open", "completed", "archived"]
 
+_DUE_SHAPE = re.compile(r"\d{4}-\d{2}-\d{2}([T ].+)?")
+
+
+def _normalise_due_at(value: str) -> str | None:
+    """Store due_at in the two shapes the UI and the HA integration read: a date
+    ("2026-06-01") or a naive local datetime to the minute ("2026-06-01T17:00").
+    A datetime with an offset ("...Z", "...+00:00") is converted to the add-on's
+    local time (TZ is set at startup in main.py)."""
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        if not _DUE_SHAPE.fullmatch(value):
+            raise ValueError
+        if len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError(
+            "due_at must be a date (YYYY-MM-DD) or an ISO datetime (YYYY-MM-DDTHH:MM)"
+        ) from None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed.strftime("%Y-%m-%dT%H:%M")
+
+
+DueAt = Annotated[str, AfterValidator(_normalise_due_at)]
+
 
 class ItemCreate(BaseModel):
     list_id: int
     title: str
     notes: str = ""
     assigned_to: str | None = None
-    due_at: str | None = None
+    due_at: DueAt | None = None
     priority: int = 0
     estimate_min: int | None = None
     estimate_max: int | None = None
@@ -104,7 +134,7 @@ class ItemUpdate(BaseModel):
     notes: str | None = None
     status: ItemStatus | None = None
     assigned_to: str | None = None
-    due_at: str | None = None
+    due_at: DueAt | None = None
     priority: int | None = None
     estimate_min: int | None = None
     estimate_max: int | None = None

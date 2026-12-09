@@ -252,7 +252,7 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
           <span className="text-xs uppercase text-ink-3">Due</span>
           <input
             type="datetime-local"
-            value={item.due_at ? item.due_at.slice(0, 16) : ''}
+            value={!item.due_at ? '' : item.due_at.length === 10 ? `${item.due_at}T00:00` : item.due_at.slice(0, 16)}
             onChange={e => patch({ due_at: e.target.value || null })}
             className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
           />
