@@ -1,3 +1,9 @@
+## 1.4.24
+
+- Re-running Break down keeps steps you ticked off or renamed; an empty AI answer no longer wipes the steps
+- Due dates are always saved as a date or a local time. Before, a time sent from Home Assistant in UTC showed 2-3 hours off, and text like "tomorrow" was saved and the item dropped out of the calendar; now it is refused. A due date without a time shows in the item's Due field instead of an empty field
+- Integration 0.9.20: a Lists add-on error marks the entities unavailable instead of showing 0 open and empty to-do lists. The add_item service's due_at example is local time
+
 ## 1.4.23
 
 - The What's new popup appears again after an update. Before, the installed add-on never showed it
