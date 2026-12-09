@@ -465,6 +465,57 @@ def test_note_extract_tasks_bad_list(client, ai_env):
     assert r.status_code == 400
 
 
+# ── Breakdown re-run tests ──────────────────────────────────────────────────
+
+
+def _breakdown_run(client, ai_env, item_id, subtasks):
+    """Run a breakdown for item_id with a fixed AI answer, return the finished job."""
+    from ai import provider
+    ai_env.setattr(provider, "call_ai_json", lambda *a, **k: {"subtasks": subtasks})
+    resp = client.post("/api/ai/breakdown", json={"item_id": item_id})
+    return _poll(client, resp.json()["task_id"])
+
+
+def test_breakdown_rerun_keeps_ticked_and_renamed_steps(client, ai_env):
+    lst = client.post("/api/lists/", json={"name": "P"}).json()
+    item = client.post("/api/items/", json={"list_id": lst["id"], "title": "Move house"}).json()
+    _breakdown_run(client, ai_env, item["id"], ["Book van", "Pack books", "Change address"])
+
+    subs = client.get(f"/api/subtasks/?item_id={item['id']}").json()
+    assert [s["title"] for s in subs] == ["Book van", "Pack books", "Change address"]
+    # The user ticked the first off and renamed the second.
+    client.post(f"/api/subtasks/{subs[0]['id']}/toggle")
+    client.patch(f"/api/subtasks/{subs[1]['id']}", json={"title": "Pack books (box 6)"})
+
+    _breakdown_run(client, ai_env, item["id"], ["Rent van", "Pack"])
+
+    after = [
+        (s["title"], s["status"])
+        for s in sorted(
+            client.get(f"/api/subtasks/?item_id={item['id']}").json(),
+            key=lambda s: s["sort_order"],
+        )
+    ]
+    assert after == [
+        ("Book van", "completed"),
+        ("Pack books (box 6)", "open"),
+        ("Rent van", "open"),
+        ("Pack", "open"),
+    ]
+
+
+def test_breakdown_empty_answer_keeps_existing_steps(client, ai_env):
+    lst = client.post("/api/lists/", json={"name": "P"}).json()
+    item = client.post("/api/items/", json={"list_id": lst["id"], "title": "Move house"}).json()
+    _breakdown_run(client, ai_env, item["id"], ["Book van", "Pack books"])
+
+    job = _breakdown_run(client, ai_env, item["id"], [])
+    assert job["status"] == "error"
+
+    subs = client.get(f"/api/subtasks/?item_id={item['id']}").json()
+    assert [s["title"] for s in subs] == ["Book van", "Pack books"]
+
+
 def test_notes_ai_503_when_storage_down(client, monkeypatch):
     from ai import storage_client
 

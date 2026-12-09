@@ -109,18 +109,27 @@ def start_breakdown(body: BreakdownBody):
             raise ValueError(f"Unexpected AI response shape: {result!r}")
         # Only real text is a subtask: str() of a dict or null is not a title.
         subtasks = [t.strip() for t in subtasks if isinstance(t, str) and t.strip()]
+        # An empty answer is not an instruction to wipe the list: leave the DB alone.
+        if not subtasks:
+            raise ValueError("AI returned no subtasks")
 
         conn = get_connection()
-        # Remove any previous AI-generated subtasks so re-running replaces them.
+        # Drop AI-generated subtasks the user has not touched (still open). Ticked-off
+        # ones and ones the user renamed (PATCH sets ai_generated=0) survive a re-run.
         conn.execute(
-            "DELETE FROM subtasks WHERE item_id = ? AND ai_generated = 1",
+            "DELETE FROM subtasks WHERE item_id = ? AND ai_generated = 1 AND status = 'open'",
             (body.item_id,),
         )
+        # New steps go after whatever the user kept, not over their sort_order.
+        start = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM subtasks WHERE item_id = ?",
+            (body.item_id,),
+        ).fetchone()[0]
         for order, title in enumerate(subtasks):
             conn.execute(
                 """INSERT INTO subtasks (item_id, title, sort_order, ai_generated)
                    VALUES (?, ?, ?, 1)""",
-                (body.item_id, title[:500], order),
+                (body.item_id, title[:500], start + 1 + order),
             )
         conn.commit()
         jobs.append_log(task_id, f"Created {len(subtasks)} subtasks")

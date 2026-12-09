@@ -54,9 +54,13 @@ async def create_subtask(body: SubtaskCreate):
 @router.patch("/{subtask_id}", response_model=Subtask)
 async def update_subtask(subtask_id: int, body: SubtaskUpdate):
     conn = get_connection()
-    if not conn.execute("SELECT 1 FROM subtasks WHERE id = ?", (subtask_id,)).fetchone():
+    row = conn.execute("SELECT title FROM subtasks WHERE id = ?", (subtask_id,)).fetchone()
+    if not row:
         raise HTTPException(404, "Subtask not found")
     updates = body.model_dump(exclude_unset=True)
+    # A renamed subtask is no longer the AI's: keep it when the breakdown is re-run.
+    if "title" in updates and updates["title"] != row["title"]:
+        updates["ai_generated"] = 0
     # If status flips to completed, stamp completed_at; if back to open, clear it.
     if "status" in updates:
         if updates["status"] == "completed":
