@@ -117,22 +117,29 @@ class _BaseListsTodo(CoordinatorEntity, TodoListEntity):
         if current is None:
             raise HomeAssistantError(f"Lists item {item.uid} not found")
         base = f"{self.coordinator.addon_url}/api/items/{item.uid}"
-        async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
-            payload = _edit_payload(current, item)
-            if payload:
-                (await client.patch(base, json=payload)).raise_for_status()
-            was_done = current.get("status") == "completed"
-            now_done = item.status == TodoItemStatus.COMPLETED
-            if item.status is not None and now_done != was_done:
-                endpoint = "complete" if now_done else "reopen"
-                (await client.post(f"{base}/{endpoint}")).raise_for_status()
+        try:
+            async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
+                payload = _edit_payload(current, item)
+                if payload:
+                    (await client.patch(base, json=payload)).raise_for_status()
+                was_done = current.get("status") == "completed"
+                now_done = item.status == TodoItemStatus.COMPLETED
+                if item.status is not None and now_done != was_done:
+                    endpoint = "complete" if now_done else "reopen"
+                    (await client.post(f"{base}/{endpoint}")).raise_for_status()
+        except (httpx.HTTPError, OSError) as exc:
+            name = item.summary or current.get("title") or item.uid
+            raise HomeAssistantError(f"Failed to update '{name}' in Lists: {exc}") from exc
         await self.coordinator.async_refresh()
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         """Delete items when removed from the HA todo list."""
-        async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
-            for uid in uids:
-                (await client.delete(f"{self.coordinator.addon_url}/api/items/{uid}")).raise_for_status()
+        try:
+            async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
+                for uid in uids:
+                    (await client.delete(f"{self.coordinator.addon_url}/api/items/{uid}")).raise_for_status()
+        except (httpx.HTTPError, OSError) as exc:
+            raise HomeAssistantError(f"Failed to delete items from Lists: {exc}") from exc
         await self.coordinator.async_refresh()
 
 
@@ -159,8 +166,13 @@ class ListsListTodo(_BaseListsTodo):
             "notes": item.description or "",
             "due_at": _due_to_api(item.due),
         }
-        async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
-            (await client.post(f"{self.coordinator.addon_url}/api/items/", json=body)).raise_for_status()
+        try:
+            async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
+                (await client.post(f"{self.coordinator.addon_url}/api/items/", json=body)).raise_for_status()
+        except (httpx.HTTPError, OSError) as exc:
+            raise HomeAssistantError(
+                f"Failed to add '{item.summary}' to Lists {self._list_name}: {exc}"
+            ) from exc
         await self.coordinator.async_refresh()
 
 
