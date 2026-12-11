@@ -462,6 +462,47 @@ class TestDuplicate:
         ]
         assert len(new_lists) == 2
 
+    def test_duplicate_folder_copies_notes_and_boards(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "F"}).json()["id"]
+        client.post("/api/lists/", json={"name": "L", "folder_id": folder_id})
+        nid = client.post(
+            "/api/notes/",
+            json={"title": "Itinerary", "body": "day 1", "folder_id": folder_id},
+        ).json()["id"]
+        bid = client.post(
+            "/api/boards/", json={"name": "Plan", "folder_id": folder_id}
+        ).json()["id"]
+        client.post(f"/api/boards/{bid}/nodes", json={"kind": "card", "title": "A"})
+
+        r = client.post(f"/api/folders/{folder_id}/duplicate")
+        assert r.status_code == 201
+        new_folder_id = r.json()["id"]
+
+        new_lists = [
+            l for l in client.get("/api/lists/").json() if l["folder_id"] == new_folder_id
+        ]
+        assert len(new_lists) == 1
+        new_notes = [
+            n for n in client.get("/api/notes/").json() if n["folder_id"] == new_folder_id
+        ]
+        assert len(new_notes) == 1
+        assert new_notes[0]["title"] == "Itinerary"
+        assert new_notes[0]["body"] == "day 1"
+        new_boards = [
+            b for b in client.get("/api/boards/").json() if b["folder_id"] == new_folder_id
+        ]
+        assert len(new_boards) == 1
+        detail = client.get(f"/api/boards/{new_boards[0]['id']}").json()
+        assert len(detail["nodes"]) == 1
+
+        # Originals are untouched in the original folder.
+        assert len(
+            [n for n in client.get("/api/notes/").json() if n["folder_id"] == folder_id]
+        ) == 1
+        assert len(
+            [b for b in client.get("/api/boards/").json() if b["folder_id"] == folder_id]
+        ) == 1
+
 
 class TestTagRenameCollision:
     def test_rename_to_existing_name_returns_409(self, client):
