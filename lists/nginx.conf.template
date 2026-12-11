@@ -10,7 +10,7 @@ http {
     include       /etc/nginx/mime.types;
     default_type  application/octet-stream;
     sendfile      on;
-    client_max_body_size 10M;
+    client_max_body_size 26M;
 
     # ── Conditional logging ──────────────────────────────────────────────
     map $status $is_error {

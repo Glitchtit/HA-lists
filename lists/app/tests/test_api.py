@@ -145,6 +145,44 @@ class TestItems:
         client.delete(f"/api/lists/{list_id}")
         assert client.get(f"/api/items/{item_id}").status_code == 404
 
+    def test_explicit_sort_order_is_stored(self, client):
+        list_id = self._fresh_list(client)
+        r = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "Pinned", "sort_order": 42}
+        )
+        assert r.status_code == 201
+        assert r.json()["sort_order"] == 42
+
+    def test_item_added_after_extract_tasks_lands_at_end(self, client, monkeypatch):
+        from ai import jobs, provider, storage_client
+        jobs.reset_for_tests()
+        monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {
+            "provider": "gemini", "gemini_api_key": "t", "gemini_model": "m",
+            "ollama_url": "", "ollama_model": "", "claude_api_key": "", "claude_model": ""})
+        monkeypatch.setattr(provider, "call_ai_json", lambda *a, **k: {"tasks": ["Buy milk", "Call bank"]})
+        list_id = self._fresh_list(client)
+        client.post("/api/items/", json={"list_id": list_id, "title": "Existing"})
+        note_id = client.post("/api/notes/", json={"title": "N", "body": "x"}).json()["id"]
+        r = client.post(
+            "/api/ai/notes/extract-tasks",
+            json={"note_id": note_id, "target_list_id": list_id},
+        )
+        assert r.status_code == 200
+        client.post("/api/items/", json={"list_id": list_id, "title": "Added later"})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
+        assert titles[-1] == "Added later"
+
+    def test_item_added_after_duplicate_lands_at_end(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "A"}
+        ).json()["id"]
+        client.post("/api/items/", json={"list_id": list_id, "title": "B"})
+        client.post(f"/api/items/{item_id}/duplicate")
+        client.post("/api/items/", json={"list_id": list_id, "title": "C (added last)"})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
+        assert titles[-1] == "C (added last)"
+
 
 class TestSubtasks:
     def test_toggle(self, client):
@@ -184,6 +222,23 @@ class TestSubtasks:
         client.post("/api/subtasks/", json={"item_id": i2, "title": "c"})
         assert len(client.get(f"/api/subtasks/?item_id={i1}").json()) == 2
         assert len(client.get(f"/api/subtasks/?item_id={i2}").json()) == 1
+
+    def test_subtask_added_after_breakdown_lands_at_end(self, client, tmp_db):
+        list_id = client.post("/api/lists/", json={"name": "L"}).json()["id"]
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "Clean"}
+        ).json()["id"]
+        # What POST /api/ai/breakdown writes (routers/ai.py): sort_order start+1+i
+        for i, title in enumerate(["Step 1", "Step 2", "Step 3"]):
+            tmp_db.execute(
+                "INSERT INTO subtasks (item_id, title, sort_order, ai_generated)"
+                " VALUES (?, ?, ?, 1)",
+                (item_id, title, i),
+            )
+        tmp_db.commit()
+        client.post("/api/subtasks/", json={"item_id": item_id, "title": "My extra step"})
+        titles = [s["title"] for s in client.get("/api/subtasks/", params={"item_id": item_id}).json()]
+        assert titles[-1] == "My extra step"
 
 
 class TestTags:
@@ -406,6 +461,47 @@ class TestDuplicate:
             l for l in client.get("/api/lists/").json() if l["folder_id"] == new_folder["id"]
         ]
         assert len(new_lists) == 2
+
+    def test_duplicate_folder_copies_notes_and_boards(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "F"}).json()["id"]
+        client.post("/api/lists/", json={"name": "L", "folder_id": folder_id})
+        nid = client.post(
+            "/api/notes/",
+            json={"title": "Itinerary", "body": "day 1", "folder_id": folder_id},
+        ).json()["id"]
+        bid = client.post(
+            "/api/boards/", json={"name": "Plan", "folder_id": folder_id}
+        ).json()["id"]
+        client.post(f"/api/boards/{bid}/nodes", json={"kind": "card", "title": "A"})
+
+        r = client.post(f"/api/folders/{folder_id}/duplicate")
+        assert r.status_code == 201
+        new_folder_id = r.json()["id"]
+
+        new_lists = [
+            l for l in client.get("/api/lists/").json() if l["folder_id"] == new_folder_id
+        ]
+        assert len(new_lists) == 1
+        new_notes = [
+            n for n in client.get("/api/notes/").json() if n["folder_id"] == new_folder_id
+        ]
+        assert len(new_notes) == 1
+        assert new_notes[0]["title"] == "Itinerary"
+        assert new_notes[0]["body"] == "day 1"
+        new_boards = [
+            b for b in client.get("/api/boards/").json() if b["folder_id"] == new_folder_id
+        ]
+        assert len(new_boards) == 1
+        detail = client.get(f"/api/boards/{new_boards[0]['id']}").json()
+        assert len(detail["nodes"]) == 1
+
+        # Originals are untouched in the original folder.
+        assert len(
+            [n for n in client.get("/api/notes/").json() if n["folder_id"] == folder_id]
+        ) == 1
+        assert len(
+            [b for b in client.get("/api/boards/").json() if b["folder_id"] == folder_id]
+        ) == 1
 
 
 class TestTagRenameCollision:
@@ -1445,6 +1541,39 @@ class TestBoardAttachments:
         r = client.get(f"/api/boards/{bid}/attachments/{meta['filename']}")
         assert r.status_code == 200
         assert r.content == b"hello"
+
+    def _serve(self, client, name: str, mime: str, content: bytes, kind: str):
+        bid = self._board(client)
+        meta = self._upload(client, bid, content=content, name=name, mime=mime)
+        client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": kind, "media_filename": meta["filename"],
+                  "media_mime": meta["mime"]},
+        )
+        r = client.get(f"/api/boards/{bid}/attachments/{meta['filename']}")
+        assert r.status_code == 200
+        return r
+
+    def test_html_attachment_not_served_inline_as_html(self, client):
+        # Ingress is HA's origin: an uploaded page must never run there.
+        r = self._serve(client, "x.html", "text/html",
+                        b"<script>alert(1)</script>", "file")
+        assert r.headers["content-disposition"].startswith("attachment")
+        assert r.headers["content-security-policy"] == "sandbox"
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+    def test_svg_attachment_is_a_download(self, client):
+        r = self._serve(client, "x.svg", "image/svg+xml",
+                        b'<svg xmlns="http://www.w3.org/2000/svg"/>', "image")
+        assert r.headers["content-disposition"].startswith("attachment")
+        assert r.headers["content-security-policy"] == "sandbox"
+
+    def test_png_attachment_stays_inline(self, client):
+        r = self._serve(client, "pic.png", "image/png", b"hello", "image")
+        assert r.headers["content-type"] == "image/png"
+        assert "content-disposition" not in r.headers
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["content-security-policy"] == "sandbox"
 
     def test_delete_node_purges_orphan_media(self, client, tmp_path):
         bid = self._board(client)

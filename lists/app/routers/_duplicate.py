@@ -138,7 +138,8 @@ def duplicate_folder(
     *,
     name_suffix: str = " (copy)",
 ) -> int:
-    """Deep-copy a folder and all lists within it (which in turn copy items etc)."""
+    """Deep-copy a folder and everything in it: all lists (which in turn copy
+    items etc), its notes and its boards."""
     src = conn.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
     if not src:
         raise ValueError(f"folder_id {folder_id} not found")
@@ -163,6 +164,24 @@ def duplicate_folder(
     ]
     for lid in list_ids:
         duplicate_list(conn, lid, target_folder_id=new_folder_id, name_suffix="")
+
+    note_ids = [
+        r["id"] for r in conn.execute(
+            "SELECT id FROM notes WHERE folder_id = ? ORDER BY sort_order, id",
+            (folder_id,),
+        ).fetchall()
+    ]
+    for nid in note_ids:
+        duplicate_note(conn, nid, target_folder_id=new_folder_id, name_suffix="")
+
+    board_ids = [
+        r["id"] for r in conn.execute(
+            "SELECT id FROM boards WHERE folder_id = ? ORDER BY sort_order, id",
+            (folder_id,),
+        ).fetchall()
+    ]
+    for bid in board_ids:
+        duplicate_board(conn, bid, target_folder_id=new_folder_id, name_suffix="")
 
     conn.commit()
     return new_folder_id
@@ -290,3 +309,53 @@ def duplicate_board(
 
     conn.commit()
     return new_board_id
+
+
+def duplicate_note(
+    conn: sqlite3.Connection,
+    note_id: int,
+    *,
+    target_folder_id: int | None = -1,  # sentinel: -1 means "same folder"
+    name_suffix: str = " (copy)",
+) -> int:
+    """Copy a note (row + wikilinks) into `target_folder_id`. Returns the new
+    note's id.
+
+    ``target_folder_id=None`` places the copy in "Unfiled"; leave as sentinel
+    to keep the source folder. The caller is responsible for validating that
+    ``target_folder_id`` actually exists.
+    """
+    src = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+    if not src:
+        raise ValueError(f"note_id {note_id} not found")
+    folder_id = src["folder_id"] if target_folder_id == -1 else target_folder_id
+
+    if folder_id is None:
+        sort_order = _next_sort_order(conn, "notes", "folder_id IS NULL", ())
+    else:
+        sort_order = _next_sort_order(conn, "notes", "folder_id = ?", (folder_id,))
+
+    cursor = conn.execute(
+        """INSERT INTO notes
+           (folder_id, title, body, icon, color, pinned, archived, sort_order, ai_generated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+        (
+            folder_id,
+            (src["title"] or "") + name_suffix,
+            src["body"],
+            src["icon"],
+            src["color"],
+            src["pinned"],
+            src["archived"],
+            sort_order,
+        ),
+    )
+    new_id = cursor.lastrowid
+
+    # Imported inside the function to avoid a circular import with routers.notes.
+    from routers.notes import _sync_links
+
+    _sync_links(conn, new_id, src["body"] or "")
+
+    conn.commit()
+    return new_id

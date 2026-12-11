@@ -42,10 +42,19 @@ async def create_subtask(body: SubtaskCreate):
     conn = get_connection()
     if not conn.execute("SELECT 1 FROM items WHERE id = ?", (body.item_id,)).fetchone():
         raise HTTPException(400, "item_id does not exist")
+    if body.sort_order is None:
+        # No order given: append after whatever the item already has.
+        row = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), -1) AS m FROM subtasks WHERE item_id = ?",
+            (body.item_id,),
+        ).fetchone()
+        sort_order = (row["m"] if row["m"] is not None else -1) + 1
+    else:
+        sort_order = body.sort_order
     cursor = conn.execute(
         """INSERT INTO subtasks (item_id, title, sort_order, ai_generated)
            VALUES (?, ?, ?, ?)""",
-        (body.item_id, body.title, body.sort_order, 1 if body.ai_generated else 0),
+        (body.item_id, body.title, sort_order, 1 if body.ai_generated else 0),
     )
     conn.commit()
     return await get_subtask(cursor.lastrowid)

@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from database import get_connection
 from models import BacklinkEntry, Note, NoteCreate, NoteUpdate
 from routers._crud import apply_update, coerce_bool_cols
+from routers._duplicate import duplicate_note as _duplicate_note
 from routers._wikilinks import extract_wikilinks
 
 router = APIRouter(prefix="/api/notes", tags=["notes"])
@@ -750,35 +751,7 @@ async def duplicate_note(note_id: int):
     src = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
     if not src:
         raise HTTPException(404, "Note not found")
-    folder_id = src["folder_id"]
-    if folder_id is None:
-        max_row = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), -1) AS m FROM notes WHERE folder_id IS NULL"
-        ).fetchone()
-    else:
-        max_row = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), -1) AS m FROM notes WHERE folder_id = ?",
-            (folder_id,),
-        ).fetchone()
-    next_order = (max_row["m"] if max_row["m"] is not None else -1) + 1
-    cursor = conn.execute(
-        """INSERT INTO notes
-           (folder_id, title, body, icon, color, pinned, archived, sort_order, ai_generated)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)""",
-        (
-            folder_id,
-            (src["title"] or "") + " (copy)",
-            src["body"],
-            src["icon"],
-            src["color"],
-            src["pinned"],
-            src["archived"],
-            next_order,
-        ),
-    )
-    new_id = cursor.lastrowid
-    _sync_links(conn, new_id, src["body"] or "")
-    conn.commit()
+    new_id = _duplicate_note(conn, note_id)
     return await get_note(new_id)
 
 

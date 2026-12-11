@@ -1,3 +1,11 @@
+## 1.4.26
+
+- Items and subtasks you add by hand, in Home Assistant or by voice go to the end of the list. Before, they jumped above everything added by AI, Break down or Duplicate
+- Board attachments of 10-25 MB upload. Before, they failed with "Request failed with status code 413"
+- Duplicating a folder also copies its notes and boards. Before, only its lists were copied
+- A board attachment that isn't a picture downloads instead of opening as a page in Home Assistant
+- The add-on's timezone setting takes effect. Before, Home Assistant's timezone was always used
+
 ## 1.4.25
 
 - Search leaves out archived notes and boards. Before, a note or board still turned up in search after you archived it

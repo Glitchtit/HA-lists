@@ -86,6 +86,15 @@ async def create_item(body: ItemCreate):
         "SELECT 1 FROM persons WHERE entity_id = ?", (body.assigned_to,)
     ).fetchone():
         raise HTTPException(400, "assigned_to does not match a known person")
+    if body.sort_order is None:
+        # No order given: append after whatever the list already has.
+        row = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), -1) AS m FROM items WHERE list_id = ?",
+            (body.list_id,),
+        ).fetchone()
+        sort_order = (row["m"] if row["m"] is not None else -1) + 1
+    else:
+        sort_order = body.sort_order
     cursor = conn.execute(
         """INSERT INTO items
            (list_id, title, notes, assigned_to, due_at, priority,
@@ -94,7 +103,7 @@ async def create_item(body: ItemCreate):
         (
             body.list_id, body.title, body.notes, body.assigned_to, body.due_at,
             body.priority, body.estimate_min, body.estimate_max, body.spiciness,
-            body.sort_order,
+            sort_order,
         ),
     )
     conn.commit()
