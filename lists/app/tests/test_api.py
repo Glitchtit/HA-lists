@@ -145,6 +145,44 @@ class TestItems:
         client.delete(f"/api/lists/{list_id}")
         assert client.get(f"/api/items/{item_id}").status_code == 404
 
+    def test_explicit_sort_order_is_stored(self, client):
+        list_id = self._fresh_list(client)
+        r = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "Pinned", "sort_order": 42}
+        )
+        assert r.status_code == 201
+        assert r.json()["sort_order"] == 42
+
+    def test_item_added_after_extract_tasks_lands_at_end(self, client, monkeypatch):
+        from ai import jobs, provider, storage_client
+        jobs.reset_for_tests()
+        monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {
+            "provider": "gemini", "gemini_api_key": "t", "gemini_model": "m",
+            "ollama_url": "", "ollama_model": "", "claude_api_key": "", "claude_model": ""})
+        monkeypatch.setattr(provider, "call_ai_json", lambda *a, **k: {"tasks": ["Buy milk", "Call bank"]})
+        list_id = self._fresh_list(client)
+        client.post("/api/items/", json={"list_id": list_id, "title": "Existing"})
+        note_id = client.post("/api/notes/", json={"title": "N", "body": "x"}).json()["id"]
+        r = client.post(
+            "/api/ai/notes/extract-tasks",
+            json={"note_id": note_id, "target_list_id": list_id},
+        )
+        assert r.status_code == 200
+        client.post("/api/items/", json={"list_id": list_id, "title": "Added later"})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
+        assert titles[-1] == "Added later"
+
+    def test_item_added_after_duplicate_lands_at_end(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "A"}
+        ).json()["id"]
+        client.post("/api/items/", json={"list_id": list_id, "title": "B"})
+        client.post(f"/api/items/{item_id}/duplicate")
+        client.post("/api/items/", json={"list_id": list_id, "title": "C (added last)"})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
+        assert titles[-1] == "C (added last)"
+
 
 class TestSubtasks:
     def test_toggle(self, client):
@@ -184,6 +222,23 @@ class TestSubtasks:
         client.post("/api/subtasks/", json={"item_id": i2, "title": "c"})
         assert len(client.get(f"/api/subtasks/?item_id={i1}").json()) == 2
         assert len(client.get(f"/api/subtasks/?item_id={i2}").json()) == 1
+
+    def test_subtask_added_after_breakdown_lands_at_end(self, client, tmp_db):
+        list_id = client.post("/api/lists/", json={"name": "L"}).json()["id"]
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "Clean"}
+        ).json()["id"]
+        # What POST /api/ai/breakdown writes (routers/ai.py): sort_order start+1+i
+        for i, title in enumerate(["Step 1", "Step 2", "Step 3"]):
+            tmp_db.execute(
+                "INSERT INTO subtasks (item_id, title, sort_order, ai_generated)"
+                " VALUES (?, ?, ?, 1)",
+                (item_id, title, i),
+            )
+        tmp_db.commit()
+        client.post("/api/subtasks/", json={"item_id": item_id, "title": "My extra step"})
+        titles = [s["title"] for s in client.get("/api/subtasks/", params={"item_id": item_id}).json()]
+        assert titles[-1] == "My extra step"
 
 
 class TestTags:

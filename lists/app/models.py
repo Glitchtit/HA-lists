@@ -125,7 +125,7 @@ class ItemCreate(BaseModel):
     estimate_min: int | None = None
     estimate_max: int | None = None
     spiciness: int = Field(3, ge=1, le=5)
-    sort_order: int = 0
+    sort_order: int | None = None
 
 
 class ItemUpdate(BaseModel):
@@ -171,7 +171,7 @@ SubtaskStatus = Literal["open", "completed"]
 class SubtaskCreate(BaseModel):
     item_id: int
     title: str
-    sort_order: int = 0
+    sort_order: int | None = None
     ai_generated: bool = False
 
 
