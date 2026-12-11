@@ -82,6 +82,14 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
                            snippet(search_index, 4, '', '', '…', 10) AS snip
                       FROM search_index
                      WHERE search_index MATCH ?
+                       AND NOT (entity_type = 'note' AND EXISTS (
+                           SELECT 1 FROM notes n
+                            WHERE n.id = search_index.entity_id
+                              AND COALESCE(n.archived, 0) = 1))
+                       AND NOT (entity_type = 'board' AND EXISTS (
+                           SELECT 1 FROM boards b
+                            WHERE b.id = search_index.entity_id
+                              AND COALESCE(b.archived, 0) = 1))
                      ORDER BY rank
                      LIMIT ?
                     """,
