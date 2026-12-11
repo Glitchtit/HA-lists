@@ -1,3 +1,7 @@
+## 1.4.25
+
+- Search leaves out archived notes and boards. Before, a note or board still turned up in search after you archived it
+
 ## 1.4.24
 
 - Re-running Break down keeps steps you ticked off or renamed; an empty AI answer no longer wipes the steps

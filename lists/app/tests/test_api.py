@@ -1812,6 +1812,25 @@ class TestSearchAndBacklinks:
         res = client.get("/api/search", params={"q": "EphemeralTopic"}).json()["results"]
         assert not any(r["type"] == "note" and r["id"] == nid for r in res)
 
+    def test_search_ignores_archived_note(self, client):
+        nid = self._note(client, "Secret pancake", "flour")
+        assert client.patch(f"/api/notes/{nid}", json={"archived": True}).status_code == 200
+        res = client.get("/api/search", params={"q": "pancake"}).json()["results"]
+        assert not any(r["type"] == "note" and r["id"] == nid for r in res)
+
+    def test_search_finds_note_again_after_unarchive(self, client):
+        nid = self._note(client, "Pancake redux", "butter")
+        assert client.patch(f"/api/notes/{nid}", json={"archived": True}).status_code == 200
+        assert client.patch(f"/api/notes/{nid}", json={"archived": False}).status_code == 200
+        res = client.get("/api/search", params={"q": "pancake"}).json()["results"]
+        assert any(r["type"] == "note" and r["id"] == nid for r in res)
+
+    def test_search_ignores_archived_board(self, client):
+        bid = self._board(client, "Holiday pancake")
+        assert client.patch(f"/api/boards/{bid}", json={"archived": True}).status_code == 200
+        res = client.get("/api/search", params={"q": "pancake"}).json()["results"]
+        assert not any(r["type"] == "board" and r["id"] == bid for r in res)
+
     def test_board_backlinks_portals(self, client):
         src = self._board(client, "Src")
         dst = self._board(client, "Dst")
