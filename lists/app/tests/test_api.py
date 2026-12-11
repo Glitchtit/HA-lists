@@ -1542,6 +1542,39 @@ class TestBoardAttachments:
         assert r.status_code == 200
         assert r.content == b"hello"
 
+    def _serve(self, client, name: str, mime: str, content: bytes, kind: str):
+        bid = self._board(client)
+        meta = self._upload(client, bid, content=content, name=name, mime=mime)
+        client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": kind, "media_filename": meta["filename"],
+                  "media_mime": meta["mime"]},
+        )
+        r = client.get(f"/api/boards/{bid}/attachments/{meta['filename']}")
+        assert r.status_code == 200
+        return r
+
+    def test_html_attachment_not_served_inline_as_html(self, client):
+        # Ingress is HA's origin: an uploaded page must never run there.
+        r = self._serve(client, "x.html", "text/html",
+                        b"<script>alert(1)</script>", "file")
+        assert r.headers["content-disposition"].startswith("attachment")
+        assert r.headers["content-security-policy"] == "sandbox"
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+    def test_svg_attachment_is_a_download(self, client):
+        r = self._serve(client, "x.svg", "image/svg+xml",
+                        b'<svg xmlns="http://www.w3.org/2000/svg"/>', "image")
+        assert r.headers["content-disposition"].startswith("attachment")
+        assert r.headers["content-security-policy"] == "sandbox"
+
+    def test_png_attachment_stays_inline(self, client):
+        r = self._serve(client, "pic.png", "image/png", b"hello", "image")
+        assert r.headers["content-type"] == "image/png"
+        assert "content-disposition" not in r.headers
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["content-security-policy"] == "sandbox"
+
     def test_delete_node_purges_orphan_media(self, client, tmp_path):
         bid = self._board(client)
         meta = self._upload(client, bid)

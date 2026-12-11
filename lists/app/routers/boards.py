@@ -41,6 +41,7 @@ DEFAULT_VIEWPORT = {"x": 0, "y": 0, "zoom": 1}
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MiB — conservative cap for the add-on FS
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_INLINE_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 
 def _media_root() -> str:
@@ -698,4 +699,16 @@ async def serve_attachment(board_id: int, filename: str):
     if not os.path.exists(path):
         raise HTTPException(404, "attachment not found")
     mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=mime)
+    # Ingress shares HA's origin: never let an uploaded file run as a page
+    # there. Only raster images stay inline (the board's <img> nodes);
+    # everything else, SVG included, is a download.
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox",
+    }
+    if mime in _INLINE_MIMES:
+        return FileResponse(path, media_type=mime, headers=headers)
+    return FileResponse(
+        path, media_type=mime, headers=headers,
+        filename=filename, content_disposition_type="attachment",
+    )
