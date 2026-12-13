@@ -503,6 +503,33 @@ class TestDuplicate:
             [b for b in client.get("/api/boards/").json() if b["folder_id"] == folder_id]
         ) == 1
 
+    def test_duplicated_folder_keeps_its_folder_note(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
+        itin = client.post(
+            "/api/notes/",
+            json={"title": "Itinerary", "body": "day 1", "folder_id": folder_id},
+        ).json()["id"]
+        client.patch(f"/api/folders/{folder_id}", json={"folder_note_id": itin})
+
+        new = client.post(f"/api/folders/{folder_id}/duplicate").json()
+        copies = {
+            n["title"]: n["id"]
+            for n in client.get("/api/notes/").json()
+            if n["folder_id"] == new["id"]
+        }
+        assert new["folder_note_id"] == copies["Itinerary"]
+        assert client.get(f"/api/folders/{folder_id}").json()["folder_note_id"] == itin
+
+    def test_duplicated_folder_keeps_folder_note_from_elsewhere(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
+        outside = client.post(
+            "/api/notes/", json={"title": "Index", "body": "x"}
+        ).json()["id"]
+        client.patch(f"/api/folders/{folder_id}", json={"folder_note_id": outside})
+
+        new = client.post(f"/api/folders/{folder_id}/duplicate").json()
+        assert new["folder_note_id"] == outside
+
     def test_renaming_copied_note_keeps_links_in_original_folder(self, client):
         folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
         client.post(
