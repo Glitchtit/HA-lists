@@ -503,6 +503,28 @@ class TestDuplicate:
             [b for b in client.get("/api/boards/").json() if b["folder_id"] == folder_id]
         ) == 1
 
+    def test_renaming_copied_note_keeps_links_in_original_folder(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
+        client.post(
+            "/api/notes/",
+            json={"title": "Itinerary", "body": "day 1", "folder_id": folder_id},
+        )
+        pack = client.post(
+            "/api/notes/",
+            json={"title": "Packing", "body": "see [[Itinerary]]", "folder_id": folder_id},
+        ).json()["id"]
+        new_folder_id = client.post(f"/api/folders/{folder_id}/duplicate").json()["id"]
+        copies = {
+            n["title"]: n["id"]
+            for n in client.get("/api/notes/").json()
+            if n["folder_id"] == new_folder_id
+        }
+
+        client.patch(f"/api/notes/{copies['Itinerary']}", json={"title": "Itinerary 2027"})
+
+        # The original "Itinerary" still exists, so links to it stay as they are.
+        assert client.get(f"/api/notes/{pack}").json()["body"] == "see [[Itinerary]]"
+
 
 class TestTagRenameCollision:
     def test_rename_to_existing_name_returns_409(self, client):
