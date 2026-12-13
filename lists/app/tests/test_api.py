@@ -183,6 +183,36 @@ class TestItems:
         titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
         assert titles[-1] == "C (added last)"
 
+    def test_item_moved_to_another_list_goes_to_the_end(self, client):
+        a = self._fresh_list(client)
+        b = client.post("/api/lists/", json={"name": "Move target"}).json()["id"]
+        moved = client.post("/api/items/", json={"list_id": a, "title": "moved"}).json()["id"]
+        for t in ("b1", "b2", "b3"):
+            client.post("/api/items/", json={"list_id": b, "title": t})
+        # ItemList's "Move to list" sends only list_id.
+        client.patch(f"/api/items/{moved}", json={"list_id": b})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": b}).json()]
+        assert titles == ["b1", "b2", "b3", "moved"]
+
+    def test_item_moved_with_explicit_sort_order_keeps_it(self, client):
+        a = self._fresh_list(client)
+        b = client.post("/api/lists/", json={"name": "Move target"}).json()["id"]
+        moved = client.post("/api/items/", json={"list_id": a, "title": "moved"}).json()["id"]
+        for t in ("b1", "b2"):
+            client.post("/api/items/", json={"list_id": b, "title": t})
+        r = client.patch(f"/api/items/{moved}", json={"list_id": b, "sort_order": -1})
+        assert r.json()["sort_order"] == -1
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": b}).json()]
+        assert titles == ["moved", "b1", "b2"]
+
+    def test_item_patched_with_its_own_list_keeps_its_place(self, client):
+        a = self._fresh_list(client)
+        ids = [client.post("/api/items/", json={"list_id": a, "title": t}).json()["id"]
+               for t in ("x", "y", "z")]
+        client.patch(f"/api/items/{ids[0]}", json={"list_id": a, "title": "x2"})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": a}).json()]
+        assert titles == ["x2", "y", "z"]
+
 
 class TestSubtasks:
     def test_toggle(self, client):
@@ -502,6 +532,55 @@ class TestDuplicate:
         assert len(
             [b for b in client.get("/api/boards/").json() if b["folder_id"] == folder_id]
         ) == 1
+
+    def test_duplicated_folder_keeps_its_folder_note(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
+        itin = client.post(
+            "/api/notes/",
+            json={"title": "Itinerary", "body": "day 1", "folder_id": folder_id},
+        ).json()["id"]
+        client.patch(f"/api/folders/{folder_id}", json={"folder_note_id": itin})
+
+        new = client.post(f"/api/folders/{folder_id}/duplicate").json()
+        copies = {
+            n["title"]: n["id"]
+            for n in client.get("/api/notes/").json()
+            if n["folder_id"] == new["id"]
+        }
+        assert new["folder_note_id"] == copies["Itinerary"]
+        assert client.get(f"/api/folders/{folder_id}").json()["folder_note_id"] == itin
+
+    def test_duplicated_folder_keeps_folder_note_from_elsewhere(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
+        outside = client.post(
+            "/api/notes/", json={"title": "Index", "body": "x"}
+        ).json()["id"]
+        client.patch(f"/api/folders/{folder_id}", json={"folder_note_id": outside})
+
+        new = client.post(f"/api/folders/{folder_id}/duplicate").json()
+        assert new["folder_note_id"] == outside
+
+    def test_renaming_copied_note_keeps_links_in_original_folder(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "Trip"}).json()["id"]
+        client.post(
+            "/api/notes/",
+            json={"title": "Itinerary", "body": "day 1", "folder_id": folder_id},
+        )
+        pack = client.post(
+            "/api/notes/",
+            json={"title": "Packing", "body": "see [[Itinerary]]", "folder_id": folder_id},
+        ).json()["id"]
+        new_folder_id = client.post(f"/api/folders/{folder_id}/duplicate").json()["id"]
+        copies = {
+            n["title"]: n["id"]
+            for n in client.get("/api/notes/").json()
+            if n["folder_id"] == new_folder_id
+        }
+
+        client.patch(f"/api/notes/{copies['Itinerary']}", json={"title": "Itinerary 2027"})
+
+        # The original "Itinerary" still exists, so links to it stay as they are.
+        assert client.get(f"/api/notes/{pack}").json()["body"] == "see [[Itinerary]]"
 
 
 class TestTagRenameCollision:

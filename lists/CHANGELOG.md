@@ -1,3 +1,11 @@
+## 1.4.27
+
+- Moving an item to another list puts it at the end of that list. Before, it landed at the top or in the middle
+- Copying a folder keeps its folder note. Before, the copy had none
+- After copying a folder, renaming a note in the copy no longer changes the links in your original notes
+- A mistyped timezone in the add-on options (such as Europe/helsinki) is ignored with a warning in the log, and Home Assistant's timezone is used. Before, Lists quietly switched to UTC and due dates were 2-3 hours off
+- Integration 0.9.22: open and overdue counts, person to-dos, the calendar and voice leave out items of archived lists
+
 ## 1.4.26
 
 - Items and subtasks you add by hand, in Home Assistant or by voice go to the end of the list. Before, they jumped above everything added by AI, Break down or Duplicate

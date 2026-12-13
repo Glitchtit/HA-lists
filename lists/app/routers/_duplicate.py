@@ -171,8 +171,18 @@ def duplicate_folder(
             (folder_id,),
         ).fetchall()
     ]
+    # A folder note inside the folder points at its copy; one kept elsewhere
+    # stays shared with the original folder.
+    folder_note_id = src["folder_note_id"]
     for nid in note_ids:
-        duplicate_note(conn, nid, target_folder_id=new_folder_id, name_suffix="")
+        new_nid = duplicate_note(conn, nid, target_folder_id=new_folder_id, name_suffix="")
+        if nid == src["folder_note_id"]:
+            folder_note_id = new_nid
+    if folder_note_id is not None:
+        conn.execute(
+            "UPDATE folders SET folder_note_id = ? WHERE id = ?",
+            (folder_note_id, new_folder_id),
+        )
 
     board_ids = [
         r["id"] for r in conn.execute(

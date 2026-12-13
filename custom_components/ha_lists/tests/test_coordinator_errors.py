@@ -24,7 +24,7 @@ coordinator = t.coordinator
 
 PERSONS = [{"id": 1, "name": "Alice"}]
 LISTS = [{"id": 1, "name": "Home"}]
-ITEMS = [{"id": 7, "title": "Milk", "due_at": None}]
+ITEMS = [{"id": 7, "list_id": 1, "title": "Milk", "due_at": None}]
 
 
 def _coordinator():

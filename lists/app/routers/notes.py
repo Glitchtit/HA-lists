@@ -684,7 +684,12 @@ async def update_note(note_id: int, body: NoteUpdate):
     if "body" in raw:
         _sync_links(conn, note_id, raw["body"] or "")
     new_title = raw.get("title")
-    if new_title and new_title != old_title and old_title:
+    # Links keep pointing at old_title while another note still has it
+    # (e.g. the original after a folder copy).
+    if new_title and new_title != old_title and old_title and not conn.execute(
+        "SELECT 1 FROM notes WHERE LOWER(title) = LOWER(?) AND id != ?",
+        (old_title, note_id),
+    ).fetchone():
         _rename_wikilinks(conn, old_title, new_title, exclude_note_id=note_id)
     conn.commit()
     return await get_note(note_id)
