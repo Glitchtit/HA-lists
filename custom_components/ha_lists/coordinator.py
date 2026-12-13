@@ -65,7 +65,9 @@ class ListsCoordinator(DataUpdateCoordinator):
                 items_resp.raise_for_status()
                 persons = persons_resp.json()
                 lists = lists_resp.json()
-                items = items_resp.json()
+                # /api/lists/ hides archived lists, /api/items/ does not: drop their items.
+                live_list_ids = {lst["id"] for lst in lists}
+                items = [it for it in items_resp.json() if it.get("list_id") in live_list_ids]
 
                 now = dt_util.now()
                 overdue = [it for it in items if _is_overdue(_parse_due(it.get("due_at")), now)]
