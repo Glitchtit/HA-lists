@@ -183,6 +183,36 @@ class TestItems:
         titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
         assert titles[-1] == "C (added last)"
 
+    def test_item_moved_to_another_list_goes_to_the_end(self, client):
+        a = self._fresh_list(client)
+        b = client.post("/api/lists/", json={"name": "Move target"}).json()["id"]
+        moved = client.post("/api/items/", json={"list_id": a, "title": "moved"}).json()["id"]
+        for t in ("b1", "b2", "b3"):
+            client.post("/api/items/", json={"list_id": b, "title": t})
+        # ItemList's "Move to list" sends only list_id.
+        client.patch(f"/api/items/{moved}", json={"list_id": b})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": b}).json()]
+        assert titles == ["b1", "b2", "b3", "moved"]
+
+    def test_item_moved_with_explicit_sort_order_keeps_it(self, client):
+        a = self._fresh_list(client)
+        b = client.post("/api/lists/", json={"name": "Move target"}).json()["id"]
+        moved = client.post("/api/items/", json={"list_id": a, "title": "moved"}).json()["id"]
+        for t in ("b1", "b2"):
+            client.post("/api/items/", json={"list_id": b, "title": t})
+        r = client.patch(f"/api/items/{moved}", json={"list_id": b, "sort_order": -1})
+        assert r.json()["sort_order"] == -1
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": b}).json()]
+        assert titles == ["moved", "b1", "b2"]
+
+    def test_item_patched_with_its_own_list_keeps_its_place(self, client):
+        a = self._fresh_list(client)
+        ids = [client.post("/api/items/", json={"list_id": a, "title": t}).json()["id"]
+               for t in ("x", "y", "z")]
+        client.patch(f"/api/items/{ids[0]}", json={"list_id": a, "title": "x2"})
+        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": a}).json()]
+        assert titles == ["x2", "y", "z"]
+
 
 class TestSubtasks:
     def test_toggle(self, client):
