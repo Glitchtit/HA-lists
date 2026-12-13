@@ -342,3 +342,26 @@ def test_board_or_group_name_returns_all_its_cards():
 
 def test_board_search_with_no_words_matches_nothing():
     assert match_board_cards("#", [BOXES]) == []
+
+
+# ── AI services: a wrong list or item name is a validation error (WRE-736) ──
+
+@pytest.mark.parametrize("service,data", [
+    ("breakdown_item", {"list": "Groseries", "item": "Milk"}),
+    ("compile_braindump", {"list": "Groseries", "brain_dump": "milk, eggs"}),
+])
+def test_ai_service_unknown_list_is_a_validation_error_naming_the_lists(monkeypatch, service, data):
+    handlers = _handlers(monkeypatch, coords=1, lists=[{"id": 1, "name": "Groceries"}], posts=[])
+    with pytest.raises(_svc.ServiceValidationError, match="Groceries"):
+        asyncio.run(handlers[service](SimpleNamespace(data=data)))
+
+
+def test_breakdown_unknown_item_is_a_validation_error_naming_the_items(monkeypatch):
+    handlers = _handlers(monkeypatch, coords=1, lists=[{"id": 1, "name": "Groceries"}], posts=[])
+
+    async def get(coord, path, params=None):
+        return [{"id": 10, "title": "Milk"}]
+
+    monkeypatch.setattr(_svc, "_get_json", get)
+    with pytest.raises(_svc.ServiceValidationError, match="Milk"):
+        asyncio.run(handlers["breakdown_item"](SimpleNamespace(data={"list": "Groceries", "item": "Mlik"})))

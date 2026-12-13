@@ -373,9 +373,15 @@ def async_register_services(hass: HomeAssistant) -> None:
             return {"status": "error", "error": "no_coordinator"}
         coord = coords[0]
         lists = await _fetch_lists(coord)
-        list_id = resolve_list_id(call.data["list"], lists)
+        try:
+            list_id = resolve_list_id(call.data["list"], lists)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
         items = await _get_json(coord, "/api/items/", {"list_id": list_id})
-        item_id = resolve_item_id(call.data["item"], items)
+        try:
+            item_id = resolve_item_id(call.data["item"], items)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
 
         body: dict = {"item_id": item_id}
         if "spiciness" in call.data:
@@ -407,7 +413,10 @@ def async_register_services(hass: HomeAssistant) -> None:
             return {"status": "error", "error": "no_coordinator"}
         coord = coords[0]
         lists = await _fetch_lists(coord)
-        list_id = resolve_list_id(call.data["list"], lists)
+        try:
+            list_id = resolve_list_id(call.data["list"], lists)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
 
         start = await _post_json(
             coord,
