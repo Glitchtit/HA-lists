@@ -33,8 +33,8 @@ export const deleteItem = (id) => api.delete(`/items/${id}`);
 export const completeItem = (id, completedBy) =>
   api.post(`/items/${id}/complete`, null, { params: completedBy ? { completed_by: completedBy } : {} }).then(r => r.data);
 export const reopenItem = (id) => api.post(`/items/${id}/reopen`).then(r => r.data);
-export const attachTag = (itemId, name) => api.post(`/items/${itemId}/tags/${name}`).then(r => r.data);
-export const detachTag = (itemId, name) => api.delete(`/items/${itemId}/tags/${name}`).then(r => r.data);
+export const attachTag = (itemId, name) => api.post(`/items/${itemId}/tags/${encodeURIComponent(name)}`).then(r => r.data);
+export const detachTag = (itemId, name) => api.delete(`/items/${itemId}/tags/${encodeURIComponent(name)}`).then(r => r.data);
 
 export const getSubtasks = (itemId) =>
   api.get('/subtasks/', { params: { item_id: itemId } }).then(r => r.data);
