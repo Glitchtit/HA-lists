@@ -137,6 +137,23 @@ class TestItems:
         r = client.delete(f"/api/items/{item_id}/tags/urgent")
         assert r.json()["tags"] == ["today"]
 
+    def test_tags_with_url_characters(self, client):
+        # The frontend URL-encodes tag names; '#', '?' and '/' must survive.
+        from urllib.parse import quote
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "X"}
+        ).json()["id"]
+        names = ["home/garden", "c#", "why?"]
+        for name in names:
+            r = client.post(f"/api/items/{item_id}/tags/{quote(name, safe='')}")
+            assert r.status_code == 200, (name, r.status_code)
+        assert set(r.json()["tags"]) == set(names)
+        for name in names:
+            r = client.delete(f"/api/items/{item_id}/tags/{quote(name, safe='')}")
+            assert r.status_code == 200, (name, r.status_code)
+        assert r.json()["tags"] == []
+
     def test_list_deletion_cascades_items(self, client):
         list_id = self._fresh_list(client)
         item_id = client.post(

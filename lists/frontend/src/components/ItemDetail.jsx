@@ -61,17 +61,26 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
 
   async function addTag(e) {
     e.preventDefault()
-    if (!newTag.trim()) return
-    const next = await api.attachTag(item.id, newTag.trim())
-    setItem({ ...item, tags: next.tags })
-    setNewTag('')
-    onChange?.()
+    const name = newTag.trim().replace(/^#+/, '')
+    if (!name) return
+    try {
+      const next = await api.attachTag(item.id, name)
+      setItem({ ...item, tags: next.tags })
+      setNewTag('')
+      onChange?.()
+    } catch (err) {
+      window.alert(`Could not add tag "${name}": ${err.response?.data?.detail || err.message}`)
+    }
   }
 
   async function removeTag(name) {
-    const next = await api.detachTag(item.id, name)
-    setItem({ ...item, tags: next.tags })
-    onChange?.()
+    try {
+      const next = await api.detachTag(item.id, name)
+      setItem({ ...item, tags: next.tags })
+      onChange?.()
+    } catch (err) {
+      window.alert(`Could not remove tag "${name}": ${err.response?.data?.detail || err.message}`)
+    }
   }
 
   async function runBreakdown() {

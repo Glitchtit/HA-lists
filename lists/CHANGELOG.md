@@ -1,3 +1,8 @@
+## 1.4.28
+
+- Tags typed as '#errand', or containing '#', '?' or '/', are now saved as typed; a failed tag change shows an error instead of doing nothing
+- Integration 0.9.23: Break down and Brain dump with a mistyped list or item name say which lists or items exist, instead of "Unknown error"
+
 ## 1.4.27
 
 - Moving an item to another list puts it at the end of that list. Before, it landed at the top or in the middle

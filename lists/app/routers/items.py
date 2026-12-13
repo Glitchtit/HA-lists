@@ -200,7 +200,7 @@ async def duplicate_item_endpoint(item_id: int, body: ItemDuplicateBody | None =
 # ── Tag attachment ───────────────────────────────────────────────────────────
 
 
-@router.post("/{item_id}/tags/{tag_name}", response_model=Item)
+@router.post("/{item_id}/tags/{tag_name:path}", response_model=Item)
 async def attach_tag(item_id: int, tag_name: str):
     conn = get_connection()
     if not conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone():
@@ -219,7 +219,7 @@ async def attach_tag(item_id: int, tag_name: str):
     return await get_item(item_id)
 
 
-@router.delete("/{item_id}/tags/{tag_name}", response_model=Item)
+@router.delete("/{item_id}/tags/{tag_name:path}", response_model=Item)
 async def detach_tag(item_id: int, tag_name: str):
     conn = get_connection()
     if not conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone():
