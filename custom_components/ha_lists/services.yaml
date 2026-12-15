@@ -111,8 +111,8 @@ breakdown_item:
     Use AI to break a task into subtasks. Example: "break down plan birthday
     party". The item is matched by title within the named list. Spiciness 1-5
     controls how much detail (more steps) the breakdown produces. Returns a
-    response: the generated subtasks as a list of {id, title}. If the AI job
-    is still running after ~45 s it returns status "timeout" — call again
+    response: the item's subtasks as a list of titles. If the AI job is
+    still running after ~45 s it returns status "timeout" — call again
     shortly.
   fields:
     list:
