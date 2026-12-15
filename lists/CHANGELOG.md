@@ -1,3 +1,10 @@
+## 1.4.29
+
+- Integration 0.9.24: a list made in the app or by voice gets its Home Assistant to-do list right away, and a newly active person their to-do list and sensor. Before, they appeared only after restarting Home Assistant
+- Integration 0.9.24: an item ticked off in Home Assistant stays in its to-do list under Completed for 7 days and can be unticked there. Before, it vanished. Open and overdue counts still count open items only
+- Integration 0.9.24: Brain dump answers with only the items it added. Before, it listed the whole list, completed and archived items included
+- Integration 0.9.24: the Break down action's description says it returns the subtasks' titles, which is what it does
+
 ## 1.4.28
 
 - Tags typed as '#errand', or containing '#', '?' or '/', are now saved as typed; a failed tag change shows an error instead of doing nothing
