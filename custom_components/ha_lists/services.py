@@ -434,7 +434,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         if not job_is_done(job):
             return {"status": "timeout", "task_id": task_id}
 
-        items = await _get_json(coord, "/api/items/", {"list_id": list_id})
+        items = (extract_job_result(job) or {}).get("items", [])
         await coord.async_request_refresh()
         return {
             "status": "done",

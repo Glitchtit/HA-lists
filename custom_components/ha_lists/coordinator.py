@@ -14,6 +14,8 @@ from homeassistant.util.ssl import get_default_context
 
 _LOGGER = logging.getLogger(__name__)
 SCAN_INTERVAL = timedelta(minutes=1)
+# Completed items stay visible (and can be unticked) in HA's to-do lists this long.
+COMPLETED_VISIBLE_FOR = timedelta(days=7)
 
 
 def _parse_due(value: str | None) -> dt.date | dt.datetime | None:
@@ -26,6 +28,15 @@ def _parse_due(value: str | None) -> dt.date | dt.datetime | None:
     if parsed is None:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt_util.get_default_time_zone())
+
+
+def _completed_since(item: dict, cutoff: dt.datetime) -> bool:
+    """completed_at is SQLite's CURRENT_TIMESTAMP: "YYYY-MM-DD HH:MM:SS" in UTC."""
+    value = item.get("completed_at")
+    parsed = dt_util.parse_datetime(value) if value else None
+    if parsed is None:
+        return False
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.timezone.utc)) >= cutoff
 
 
 def _is_overdue(due: dt.date | dt.datetime | None, now: dt.datetime) -> bool:
@@ -49,7 +60,7 @@ class ListsCoordinator(DataUpdateCoordinator):
                     client.get(f"{self.addon_url}/api/health"),
                     client.get(f"{self.addon_url}/api/persons/"),
                     client.get(f"{self.addon_url}/api/lists/"),
-                    client.get(f"{self.addon_url}/api/items/", params={"status": "open"}),
+                    client.get(f"{self.addon_url}/api/items/"),
                     return_exceptions=True,
                 )
 
@@ -67,9 +78,16 @@ class ListsCoordinator(DataUpdateCoordinator):
                 lists = lists_resp.json()
                 # /api/lists/ hides archived lists, /api/items/ does not: drop their items.
                 live_list_ids = {lst["id"] for lst in lists}
-                items = [it for it in items_resp.json() if it.get("list_id") in live_list_ids]
+                all_items = [it for it in items_resp.json() if it.get("list_id") in live_list_ids]
+                items = [it for it in all_items if it.get("status", "open") == "open"]
 
                 now = dt_util.now()
+                # To-do entities also show recently completed items, so a tick can be undone in HA.
+                cutoff = now - COMPLETED_VISIBLE_FOR
+                todo_items = items + [
+                    it for it in all_items
+                    if it.get("status") == "completed" and _completed_since(it, cutoff)
+                ]
                 overdue = [it for it in items if _is_overdue(_parse_due(it.get("due_at")), now)]
 
                 return {
@@ -77,6 +95,7 @@ class ListsCoordinator(DataUpdateCoordinator):
                     "persons": persons,
                     "lists": lists,
                     "items": items,
+                    "todo_items": todo_items,
                     "overdue": overdue,
                     "overdue_count": len(overdue),
                     "open_count": len(items),

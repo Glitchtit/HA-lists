@@ -365,3 +365,30 @@ def test_breakdown_unknown_item_is_a_validation_error_naming_the_items(monkeypat
     monkeypatch.setattr(_svc, "_get_json", get)
     with pytest.raises(_svc.ServiceValidationError, match="Milk"):
         asyncio.run(handlers["breakdown_item"](SimpleNamespace(data={"list": "Groceries", "item": "Mlik"})))
+
+
+def test_compile_returns_only_the_items_it_added(monkeypatch):
+    handlers = _handlers(monkeypatch, coords=1, lists=[{"id": 1, "name": "Moving"}], posts=[])
+
+    async def post(coord, path, payload):
+        return {"task_id": "t1"}
+
+    async def get(coord, path, params=None):
+        if path == "/api/ai/jobs/t1":
+            return {"status": "done", "result": {"list_id": 1, "items": [
+                {"id": 50, "title": "Pack books"}, {"id": 51, "title": "Call movers"}]}}
+        if path == "/api/items/":
+            # What GET /api/items/?list_id=1 returns: every item on the list, any status.
+            return [
+                {"id": 3, "title": "Cancel internet", "status": "completed"},
+                {"id": 4, "title": "Old idea", "status": "archived"},
+                {"id": 50, "title": "Pack books", "status": "open"},
+                {"id": 51, "title": "Call movers", "status": "open"},
+            ]
+        raise AssertionError(path)
+
+    monkeypatch.setattr(_svc, "_post_json", post)
+    monkeypatch.setattr(_svc, "_get_json", get)
+    result = asyncio.run(handlers["compile_braindump"](
+        SimpleNamespace(data={"list": "Moving", "brain_dump": "pack books, call movers"})))
+    assert [i["title"] for i in result["items"]] == ["Pack books", "Call movers"]

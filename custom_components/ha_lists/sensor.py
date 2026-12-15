@@ -15,15 +15,25 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: ListsCoordinator = hass.data[DOMAIN][entry.entry_id]
-    entities: list = [
+    async_add_entities([
         ListsOverdueSensor(coordinator, entry),
         ListsOpenSensor(coordinator, entry),
-    ]
-    for person in coordinator.data.get("persons", []):
-        if not person.get("active", True):
-            continue
-        entities.append(ListsPersonOpenSensor(coordinator, entry, person))
-    async_add_entities(entities)
+    ])
+    seen_persons: set = set()
+
+    def _add_new():
+        """Add a sensor for every person that appeared since the last refresh."""
+        entities: list = []
+        for person in coordinator.data.get("persons", []):
+            if not person.get("active", True) or person["entity_id"] in seen_persons:
+                continue
+            seen_persons.add(person["entity_id"])
+            entities.append(ListsPersonOpenSensor(coordinator, entry, person))
+        if entities:
+            async_add_entities(entities)
+
+    _add_new()
+    entry.async_on_unload(coordinator.async_add_listener(_add_new))
 
 
 class ListsOverdueSensor(CoordinatorEntity, SensorEntity):
