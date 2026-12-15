@@ -1,8 +1,8 @@
 """Lists – Todo list entities for HA.
 
 Two entity families:
-- ListsListTodo: one TodoListEntity per non-archived list, all its open + completed items
-- ListsPersonTodo: one per active person, items where assigned_to matches
+- ListsListTodo: one TodoListEntity per non-archived list, its open items and those completed in the last 7 days
+- ListsPersonTodo: one per active person, the same items where assigned_to matches
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ class _BaseListsTodo(CoordinatorEntity, TodoListEntity):
     @property
     def todo_items(self) -> list[TodoItem]:
         items = []
-        for it in self.coordinator.data.get("items", []):
+        for it in self.coordinator.data.get("todo_items", []):
             if self._matches(it):
                 items.append(_item_to_todo(it))
         return items
@@ -121,7 +121,7 @@ class _BaseListsTodo(CoordinatorEntity, TodoListEntity):
     async def async_update_todo_item(self, item: TodoItem) -> None:
         """Apply an edit from HA: rename, notes, due date, and complete/reopen."""
         current = next(
-            (it for it in self.coordinator.data.get("items", []) if str(it["id"]) == item.uid),
+            (it for it in self.coordinator.data.get("todo_items", []) if str(it["id"]) == item.uid),
             None,
         )
         if current is None:

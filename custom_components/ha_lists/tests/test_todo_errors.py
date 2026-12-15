@@ -148,7 +148,7 @@ def entity(monkeypatch):
         refreshed.append(True)
 
     coordinator = SimpleNamespace(
-        data={"items": [dict(MILK)]}, addon_url=ADDON_URL, async_refresh=_refresh
+        data={"todo_items": [dict(MILK)]}, addon_url=ADDON_URL, async_refresh=_refresh
     )
     ent = todo_mod.ListsListTodo(
         coordinator, SimpleNamespace(entry_id="e1"), {"id": 1, "name": "Shopping"}
