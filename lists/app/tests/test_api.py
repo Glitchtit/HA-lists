@@ -120,6 +120,34 @@ class TestItems:
         assert len(client.get(f"/api/items/?list_id={list_id}").json()) == 2
         assert len(client.get("/api/items/?status=open").json()) == 3
 
+    def test_filter_by_completed_since(self, client, tmp_db):
+        list_id = self._fresh_list(client)
+        ids = {}
+        for title in ("Old", "Recent", "Open"):
+            ids[title] = client.post(
+                "/api/items/", json={"list_id": list_id, "title": title}
+            ).json()["id"]
+        for title in ("Old", "Recent"):
+            client.post(f"/api/items/{ids[title]}/complete")
+        # completed_at is SQLite's CURRENT_TIMESTAMP: "YYYY-MM-DD HH:MM:SS", UTC.
+        tmp_db.execute("UPDATE items SET completed_at = '2026-12-01 10:00:00' WHERE id = ?", (ids["Old"],))
+        tmp_db.execute("UPDATE items SET completed_at = '2026-12-10 10:00:00' WHERE id = ?", (ids["Recent"],))
+        tmp_db.commit()
+
+        def titles(since):
+            r = client.get("/api/items/", params={"status": "completed", "completed_since": since})
+            assert r.status_code == 200
+            return [i["title"] for i in r.json()]
+
+        assert titles("2026-12-09 10:00:00") == ["Recent"]
+        assert titles("2026-12-10 10:00:00") == ["Recent"]       # inclusive
+        assert titles("2026-12-10T12:00:00+02:00") == ["Recent"]  # = 10:00 UTC
+        assert titles("2026-11-30 00:00:00") == ["Old", "Recent"]
+        assert titles("2026-12-11 00:00:00") == []
+        assert client.get("/api/items/", params={"completed_since": "yesterday"}).status_code == 422
+        # Without the parameter nothing changes.
+        assert len(client.get("/api/items/").json()) == 3
+
     def test_tags_attach_detach(self, client):
         list_id = self._fresh_list(client)
         item_id = client.post(
