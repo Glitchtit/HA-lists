@@ -1,6 +1,7 @@
 """HA-lists — Item CRUD + completion."""
 
 from __future__ import annotations
+import datetime as dt
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -41,6 +42,9 @@ async def list_items(
     assigned_to: str | None = None,
     status: Literal["open", "completed", "archived"] | None = None,
     tag: str | None = Query(None, description="Filter by tag name"),
+    completed_since: dt.datetime | None = Query(
+        None, description="Only items completed at or after this time (naive = UTC)"
+    ),
 ):
     conn = get_connection()
     clauses: list[str] = []
@@ -60,6 +64,12 @@ async def list_items(
             "JOIN tags t ON t.id = it.tag_id WHERE t.name = ?)"
         )
         params.append(tag)
+    if completed_since is not None:
+        # completed_at is SQLite's CURRENT_TIMESTAMP, "YYYY-MM-DD HH:MM:SS" in UTC.
+        if completed_since.tzinfo is not None:
+            completed_since = completed_since.astimezone(dt.timezone.utc)
+        clauses.append("i.completed_at >= ?")
+        params.append(completed_since.strftime("%Y-%m-%d %H:%M:%S"))
     sql = "SELECT i.* FROM items i"
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)

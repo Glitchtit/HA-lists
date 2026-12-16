@@ -59,9 +59,24 @@ def _fetch(monkeypatch):
 
 
 def test_completed_items_reach_the_todo_lists(monkeypatch):
-    data, seen = _fetch(monkeypatch)
-    assert seen == [{}]
+    # The mock ignores completed_since, like an add-on older than 1.4.30: the
+    # coordinator's own 7-day filter still drops "Old eggs".
+    data, _ = _fetch(monkeypatch)
     assert [i["title"] for i in data["todo_items"]] == ["Milk", "Bread"]
+
+
+def test_asks_only_for_open_and_recently_completed_items(monkeypatch):
+    """Not every item ever made: open ones, and those completed in the last 7 days."""
+    before = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    _, seen = _fetch(monkeypatch)
+    after = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    assert sorted(p["status"] for p in seen) == ["completed", "open"]
+    assert next(p for p in seen if p["status"] == "open") == {"status": "open"}
+    done = next(p for p in seen if p["status"] == "completed")
+    assert set(done) == {"status", "completed_since"}
+    since = dt.datetime.strptime(done["completed_since"], "%Y-%m-%d %H:%M:%S").replace(
+        tzinfo=dt.timezone.utc)
+    assert before.replace(microsecond=0) <= since <= after
 
 
 def test_counts_and_calendar_items_stay_open_only(monkeypatch):

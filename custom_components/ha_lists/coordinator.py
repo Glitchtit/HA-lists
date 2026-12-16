@@ -54,13 +54,23 @@ class ListsCoordinator(DataUpdateCoordinator):
         self.addon_url = addon_url.rstrip("/")
 
     async def _async_update_data(self) -> dict:
+        now = dt_util.now()
+        # To-do entities also show recently completed items, so a tick can be undone in HA.
+        cutoff = now - COMPLETED_VISIBLE_FOR
+        # Ask only for what HA shows. An add-on older than 1.4.30 ignores completed_since and
+        # sends every completed item; the _completed_since filter below still applies.
+        completed_since = cutoff.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         try:
             async with httpx.AsyncClient(verify=get_default_context(), timeout=15) as client:
                 results = await asyncio.gather(
                     client.get(f"{self.addon_url}/api/health"),
                     client.get(f"{self.addon_url}/api/persons/"),
                     client.get(f"{self.addon_url}/api/lists/"),
-                    client.get(f"{self.addon_url}/api/items/"),
+                    client.get(f"{self.addon_url}/api/items/", params={"status": "open"}),
+                    client.get(
+                        f"{self.addon_url}/api/items/",
+                        params={"status": "completed", "completed_since": completed_since},
+                    ),
                     return_exceptions=True,
                 )
 
@@ -68,25 +78,25 @@ class ListsCoordinator(DataUpdateCoordinator):
                     if isinstance(r, Exception):
                         raise r
 
-                health_resp, persons_resp, lists_resp, items_resp = results
+                health_resp, persons_resp, lists_resp, open_resp, completed_resp = results
 
                 health = health_resp.json() if health_resp.status_code == 200 else {}
                 persons_resp.raise_for_status()
                 lists_resp.raise_for_status()
-                items_resp.raise_for_status()
+                open_resp.raise_for_status()
+                completed_resp.raise_for_status()
                 persons = persons_resp.json()
                 lists = lists_resp.json()
                 # /api/lists/ hides archived lists, /api/items/ does not: drop their items.
                 live_list_ids = {lst["id"] for lst in lists}
-                all_items = [it for it in items_resp.json() if it.get("list_id") in live_list_ids]
-                items = [it for it in all_items if it.get("status", "open") == "open"]
-
-                now = dt_util.now()
-                # To-do entities also show recently completed items, so a tick can be undone in HA.
-                cutoff = now - COMPLETED_VISIBLE_FOR
+                items = [
+                    it for it in open_resp.json()
+                    if it.get("list_id") in live_list_ids and it.get("status", "open") == "open"
+                ]
                 todo_items = items + [
-                    it for it in all_items
-                    if it.get("status") == "completed" and _completed_since(it, cutoff)
+                    it for it in completed_resp.json()
+                    if it.get("list_id") in live_list_ids
+                    and it.get("status") == "completed" and _completed_since(it, cutoff)
                 ]
                 overdue = [it for it in items if _is_overdue(_parse_due(it.get("due_at")), now)]
 

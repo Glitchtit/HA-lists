@@ -1,3 +1,7 @@
+## 1.4.30
+
+- Integration 0.9.25: Home Assistant fetches only open items and those completed in the last 7 days each minute, not every item ever made, so it stays fast as your lists grow. Update the add-on too, or completed items are still all fetched
+
 ## 1.4.29
 
 - Integration 0.9.24: a list made in the app or by voice gets its Home Assistant to-do list right away, and a newly active person their to-do list and sensor. Before, they appeared only after restarting Home Assistant
