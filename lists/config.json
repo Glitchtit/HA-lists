@@ -22,9 +22,6 @@
   "init": false,
   "panel_icon": "mdi:format-list-checks",
   "panel_title": "Lists",
-  "map": [
-    "share:rw"
-  ],
   "options": {
     "debug": false,
     "timezone": "",
