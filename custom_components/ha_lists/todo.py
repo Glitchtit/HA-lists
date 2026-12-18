@@ -143,11 +143,24 @@ class _BaseListsTodo(CoordinatorEntity, TodoListEntity):
         await self.coordinator.async_refresh()
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
-        """Delete items when removed from the HA todo list."""
+        """Remove items from the HA todo list.
+
+        Completed items (what HA's 'Clear completed' removes) are archived, so
+        Lists keeps them; open items are deleted.
+        """
+        completed = {
+            str(it["id"]) for it in self.coordinator.data.get("todo_items", [])
+            if it.get("status") == "completed"
+        }
         try:
             async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
                 for uid in uids:
-                    (await client.delete(f"{self.coordinator.addon_url}/api/items/{uid}")).raise_for_status()
+                    url = f"{self.coordinator.addon_url}/api/items/{uid}"
+                    if uid in completed:
+                        resp = await client.patch(url, json={"status": "archived"})
+                    else:
+                        resp = await client.delete(url)
+                    resp.raise_for_status()
         except (httpx.HTTPError, OSError) as exc:
             raise HomeAssistantError(f"Failed to delete items from Lists: {exc}") from exc
         await self.coordinator.async_refresh()

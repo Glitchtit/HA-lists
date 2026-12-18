@@ -1,3 +1,7 @@
+## 1.4.31
+
+- Integration 0.9.26: "Clear completed" in Home Assistant archives the ticked items instead of deleting them from Lists. Update the add-on too: it shows archived items like completed ones, hidden until you turn on Show completed, and ticking one reopens it
+
 ## 1.4.30
 
 - Integration 0.9.25: Home Assistant fetches only open items and those completed in the last 7 days each minute, not every item ever made, so it stays fast as your lists grow. Update the add-on too, or completed items are still all fetched
