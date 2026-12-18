@@ -227,6 +227,23 @@ def test_delete_success_refreshes(entity):
     assert entity.refreshed == [True]
 
 
+def test_delete_completed_item_archives_it(entity):
+    """HA's 'Clear completed' must not delete the item from Lists for good."""
+    entity.coordinator.data["todo_items"].append(
+        {"id": 8, "list_id": 1, "title": "Eggs", "status": "completed"}
+    )
+    _FakeClient.response = _response(200)
+    asyncio.run(entity.async_delete_todo_items(["8"]))
+    assert _FakeClient.calls == [("PATCH", f"{ADDON_URL}/api/items/8", {"status": "archived"})]
+    assert entity.refreshed == [True]
+
+
+def test_delete_open_item_still_deletes(entity):
+    _FakeClient.response = _response(204)
+    asyncio.run(entity.async_delete_todo_items(["7"]))
+    assert _FakeClient.calls == [("DELETE", f"{ADDON_URL}/api/items/7", None)]
+
+
 # --- create ------------------------------------------------------------------
 
 

@@ -1484,6 +1484,22 @@ class TestBoardNodes:
         assert s["item_count"] == 2
         assert s["completed_count"] == 1
 
+    def test_ref_summary_counts_archived_items_as_done(self, client):
+        # HA's "Clear completed" archives ticked items; the board must still count them done.
+        bid = self._board(client)
+        lid = client.post("/api/lists/", json={"name": "Groceries"}).json()["id"]
+        client.post("/api/items/", json={"list_id": lid, "title": "a"})
+        iid = client.post(
+            "/api/items/", json={"list_id": lid, "title": "b"}
+        ).json()["id"]
+        client.patch(f"/api/items/{iid}", json={"status": "archived"})
+        client.post(
+            f"/api/boards/{bid}/nodes", json={"kind": "list", "ref_id": lid}
+        )
+        s = client.get(f"/api/boards/{bid}").json()["nodes"][0]["ref_summary"]
+        assert s["item_count"] == 2
+        assert s["completed_count"] == 1
+
     def test_ref_summary_for_note(self, client):
         bid = self._board(client)
         body = "x" * 1000

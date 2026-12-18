@@ -1,6 +1,6 @@
 {
   "name": "Lists",
-  "version": "1.4.30",
+  "version": "1.4.31",
   "slug": "ha_lists",
   "description": "Goblin-Tools-style to-do add-on: ad-hoc lists, AI task breakdown, household assignment",
   "url": "https://github.com/Glitchtit/HA-lists",
@@ -22,9 +22,6 @@
   "init": false,
   "panel_icon": "mdi:format-list-checks",
   "panel_title": "Lists",
-  "map": [
-    "share:rw"
-  ],
   "options": {
     "debug": false,
     "timezone": "",

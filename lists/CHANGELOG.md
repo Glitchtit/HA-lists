@@ -1,3 +1,9 @@
+## 1.4.31
+
+- Integration 0.9.26: "Clear completed" in Home Assistant archives the ticked items instead of deleting them from Lists. Update the add-on too: it shows archived items like completed ones, hidden until you turn on Show completed, and ticking one reopens it
+- Integration 0.9.26: "Reopen Milk" by voice reopens the Milk ticked off most recently, and Break down picks the open item, instead of saying "be more specific" when an older completed item has the same title
+- The add-on no longer asks Home Assistant for access to the shared folder (/share); it never used it
+
 ## 1.4.30
 
 - Integration 0.9.25: Home Assistant fetches only open items and those completed in the last 7 days each minute, not every item ever made, so it stays fast as your lists grow. Update the add-on too, or completed items are still all fetched

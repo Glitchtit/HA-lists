@@ -184,7 +184,7 @@ def _build_ref_summaries(
         rows = conn.execute(
             f"""SELECT l.id, l.name, l.icon, l.color,
                        COUNT(i.id) AS item_count,
-                       SUM(CASE WHEN i.status = 'completed' THEN 1 ELSE 0 END) AS completed_count
+                       SUM(CASE WHEN i.status IN ('completed', 'archived') THEN 1 ELSE 0 END) AS completed_count
                   FROM lists l
                   LEFT JOIN items i ON i.list_id = l.id
                  WHERE l.id IN ({placeholders})

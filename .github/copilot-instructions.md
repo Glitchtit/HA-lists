@@ -141,9 +141,9 @@ Fixtures in `tests/conftest.py`:
 `custom_components/ha_lists/` (HACS, `hacs.json` at the submodule root) polls the add-on every minute (`coordinator.py`) and provides:
 
 - **Sensors** — `Lists Open`, `Lists Overdue`, and an open-item count per person.
-- **To-do entities** — one per list and one per person, showing open items. Both support editing title, notes and due date, complete/reopen, and delete; only the per-list entities support creating items (new items land in that list).
+- **To-do entities** — one per list and one per person, showing open items and items completed in the last 7 days (`COMPLETED_VISIBLE_FOR`, `todo_items` in `coordinator.py`). Deleting a completed item (HA's *Clear completed*) archives it; deleting an open item deletes it. Both support editing title, notes and due date, complete/reopen, and delete; only the per-list entities support creating items (new items land in that list).
 - **Calendar** — `Lists`, with every open item that has a due date.
-- **Services** (`services.yaml`) — `create_list`, `add_item`, `breakdown_item`, `compile_braindump`, `find_lists`, `undo`, `get_items`, `complete_item`, `reopen_item`. Breakdown/compile poll the add-on's AI job to completion.
+- **Services** (`services.yaml`) — `create_list`, `add_item`, `breakdown_item`, `compile_braindump`, `find_lists`, `undo`, `get_items`, `complete_item`, `reopen_item`, `search_boards`. Breakdown/compile poll the add-on's AI job to completion.
 
 The config flow discovers the add-on through the Supervisor by matching an add-on slug equal to or ending in `_ha_lists`, then uses its hostname on port 8099; the fallback default URL is `http://0a9ed235-ha-lists:8099`. The integration adds no sidebar panel of its own — the add-on's ingress panel is the UI.
 

@@ -4,6 +4,9 @@ import ContextMenu from './ContextMenu'
 import ConfirmDialog from './ConfirmDialog'
 import InlineEditLabel from './InlineEditLabel'
 
+// 'archived' is where Home Assistant's "Clear completed" puts ticked items: show them as done.
+const isDone = item => item.status === 'completed' || item.status === 'archived'
+
 export default function ItemList({ list, items, activeItemId, onSelectItem, onRefresh, onCompile, lists = [], persons = [] }) {
   const [newTitle, setNewTitle] = useState('')
   const [showCompleted, setShowCompleted] = useState(false)
@@ -20,7 +23,7 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
   }
 
   async function toggle(item) {
-    if (item.status === 'completed') await api.reopenItem(item.id)
+    if (isDone(item)) await api.reopenItem(item.id)
     else await api.completeItem(item.id)
     onRefresh()
   }
@@ -60,7 +63,7 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
     )
   }
 
-  const visible = showCompleted ? items : items.filter(i => i.status !== 'completed')
+  const visible = showCompleted ? items : items.filter(i => !isDone(i))
   const menuItem = menu ? items.find(i => i.id === menu.id) : null
 
   function openMenu(e, id) {
@@ -72,8 +75,8 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
   const menuItems = menuItem ? [
     { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditingId(menuItem.id) },
     {
-      label: menuItem.status === 'completed' ? 'Reopen' : 'Complete',
-      icon: menuItem.status === 'completed' ? '↩️' : '✔️',
+      label: isDone(menuItem) ? 'Reopen' : 'Complete',
+      icon: isDone(menuItem) ? '↩️' : '✔️',
       onClick: () => toggle(menuItem),
     },
     { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateItem(menuItem.id); onRefresh() } },
@@ -181,7 +184,7 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
           >
             <input
               type="checkbox"
-              checked={item.status === 'completed'}
+              checked={isDone(item)}
               onChange={e => { e.stopPropagation(); toggle(item) }}
               onClick={e => e.stopPropagation()}
               className="w-4 h-4"
@@ -196,7 +199,7 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
               />
             ) : (
               <span
-                className={`flex-1 truncate ${item.status === 'completed' ? 'line-through text-ink-4' : ''}`}
+                className={`flex-1 truncate ${isDone(item) ? 'line-through text-ink-4' : ''}`}
               >
                 {item.title}
               </span>
