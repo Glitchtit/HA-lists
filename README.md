@@ -58,7 +58,7 @@
 The integration polls the add-on every minute and creates:
 
 - **Sensors** — `Lists Open` and `Lists Overdue` item counts, plus an open-item count per person
-- **To-do lists** — one per list and one per person, showing open items. Check items off, rename them, set notes and due dates, or delete them from Home Assistant; items added to a list's to-do land in that list
+- **To-do lists** — one per list and one per person, showing open items and items completed in the last 7 days. Check items off, rename them, set notes and due dates, or delete them from Home Assistant; *Clear completed* archives the completed items in Lists instead of deleting them. Items added to a list's to-do land in that list
 - **Calendar** — `Lists`, with every open item that has a due date
 
 | Action | What it does |
@@ -72,8 +72,9 @@ The integration polls the add-on every minute and creates:
 | `ha_lists.get_items` | Return the tasks on a list, those assigned to a person across every list, or both; open tasks unless `include_completed` is set |
 | `ha_lists.complete_item` | Tick off an open task, given its list and exact title |
 | `ha_lists.reopen_item` | Put a completed task back on its list as open, given its list and exact title |
+| `ha_lists.search_boards` | Read cards on the Lists boards: every card whose title, text, group or board name holds all the words of the query, with that text; with no match it names the boards |
 
-`breakdown_item`, `compile_braindump`, `find_lists` and `get_items` return data: the new subtasks or items as `{id, title}`, the lists, or the tasks. `create_list`, `add_item`, `undo`, `complete_item` and `reopen_item` return what they did when the caller asks for a response. The AI actions wait up to about 45 s and return a `timeout` status if the job is still running.
+`breakdown_item`, `compile_braindump`, `find_lists`, `get_items` and `search_boards` return data: the new subtasks' titles, the new items as `{id, title}`, the lists, the tasks, or the cards. `create_list`, `add_item`, `undo`, `complete_item` and `reopen_item` return what they did when the caller asks for a response. The AI actions wait up to about 45 s and return a `timeout` status if the job is still running.
 
 ## 🧩 The family
 
