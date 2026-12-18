@@ -104,6 +104,41 @@ def resolve_item_id(title: str, items: list[dict]) -> int:
     return int(matches[0]["id"])
 
 
+def resolve_item_id_latest(title: str, items: list[dict]) -> int:
+    """Resolve an item title to its id when several items may carry it.
+
+    For reopening: a weekly list ticks the same item off again each week, so more
+    than one completed item can be titled "Milk". Takes the one completed last,
+    rather than reporting the ambiguity. `completed_at` is a string such as
+    "2026-12-17 08:30:00", so it sorts correctly as text; a missing or None value
+    sorts before every real timestamp. Equal timestamps break on the larger id.
+    """
+    needle = (title or "").strip().lower()
+    matches = [i for i in items if str(i.get("title", "")).strip().lower() == needle]
+    if not matches:
+        available = ", ".join(str(i.get("title", "")) for i in items) or "(none)"
+        raise ValueError(f"No item titled '{title}'. Items in list: {available}")
+    newest = max(matches, key=lambda i: (i.get("completed_at") or "", int(i["id"])))
+    return int(newest["id"])
+
+
+def breakdown_candidates(items: list[dict], title: str) -> list[dict]:
+    """The items `breakdown_item` resolves against.
+
+    An open item with the title wins on its own, so an older completed item with the
+    same title does not make it ambiguous. When no open item carries the title, fall
+    back to every item that is not archived, so the error can still name them.
+    """
+    needle = (title or "").strip().lower()
+    open_matches = [
+        i for i in items
+        if str(i.get("title", "")).strip().lower() == needle and i.get("status") == "open"
+    ]
+    if open_matches:
+        return open_matches
+    return [i for i in items if i.get("status") != "archived"]
+
+
 def resolve_person(who: str, persons: list[dict]) -> str:
     """'Thomas' or 'person.thomas' → the matching person's entity_id (items store the entity_id).
 
@@ -378,8 +413,11 @@ def async_register_services(hass: HomeAssistant) -> None:
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
         items = await _get_json(coord, "/api/items/", {"list_id": list_id})
+        # An open item with the title wins on its own, so a completed one does not
+        # make the title ambiguous.
+        candidates = breakdown_candidates(items, call.data["item"])
         try:
-            item_id = resolve_item_id(call.data["item"], items)
+            item_id = resolve_item_id(call.data["item"], candidates)
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
@@ -473,10 +511,14 @@ def async_register_services(hass: HomeAssistant) -> None:
         fields = ("title", "list", "status", "assigned_to", "due_at", "notes")
         return {"items": [{k: i[k] for k in fields if i.get(k)} for i in items]}
 
-    async def _set_status(call: ServiceCall, find: str, action: str, done: str) -> dict:
+    async def _set_status(call: ServiceCall, find: str, action: str, done: str,
+                          pick_latest: bool = False) -> dict:
         coord, items = await _list_items(call, find)
         try:
-            item_id = resolve_item_id(call.data["item"], items)
+            # Reopening asks for the newest item with the title; completing still
+            # wants an unambiguous one (two open "Milk"s are genuinely unclear).
+            item_id = (resolve_item_id_latest(call.data["item"], items) if pick_latest
+                       else resolve_item_id(call.data["item"], items))
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
         await _post_json(coord, f"/api/items/{item_id}/{action}", {})
@@ -487,7 +529,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         return await _set_status(call, "open", "complete", "completed")
 
     async def handle_reopen_item(call: ServiceCall) -> dict:
-        return await _set_status(call, "completed", "reopen", "reopened")
+        return await _set_status(call, "completed", "reopen", "reopened", pick_latest=True)
 
     async def handle_find_lists(call: ServiceCall) -> dict:
         coords = _coordinators(hass)

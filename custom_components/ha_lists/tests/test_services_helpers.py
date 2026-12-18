@@ -392,3 +392,74 @@ def test_compile_returns_only_the_items_it_added(monkeypatch):
     result = asyncio.run(handlers["compile_braindump"](
         SimpleNamespace(data={"list": "Moving", "brain_dump": "pack books, call movers"})))
     assert [i["title"] for i in result["items"]] == ["Pack books", "Call movers"]
+
+
+# ── Repeat titles: the weekly "Milk", ticked off more than once ──────────────
+
+GROCERIES = [{"id": 1, "name": "Groceries"}]
+# What GET /api/items/?list_id=1[&status=...] holds after two weeks of shopping.
+MILK_ROWS = [
+    {"id": 9, "list_id": 1, "title": "Milk", "status": "completed",
+     "completed_at": "2026-12-17 09:00:00"},                                        # this week
+    # last week — deliberately LAST, so picking by list order instead of by date fails.
+    {"id": 3, "list_id": 1, "title": "Milk", "status": "completed",
+     "completed_at": "2026-12-10 09:00:00"},
+    {"id": 5, "list_id": 1, "title": "Plan party", "status": "completed"},
+    {"id": 12, "list_id": 1, "title": "Plan party", "status": "open"},
+]
+
+
+def _milk_get(monkeypatch):
+    async def get(coord, path, params=None):
+        params = params or {}
+        if path == "/api/items/":
+            return [r for r in MILK_ROWS if r["list_id"] == params.get("list_id")
+                    and ("status" not in params or r["status"] == params["status"])]
+        if path.startswith("/api/ai/jobs/"):
+            return {"status": "done", "result": {}}
+        if path == "/api/subtasks/":
+            return []
+        raise AssertionError(path)
+    monkeypatch.setattr(_svc, "_get_json", get)
+
+
+def test_reopen_item_with_a_title_completed_twice_reopens_the_newest(monkeypatch):
+    posts = []
+    handlers = _handlers(monkeypatch, coords=1, lists=GROCERIES, posts=posts)
+    _milk_get(monkeypatch)
+    call = SimpleNamespace(data={"list": "Groceries", "item": "Milk"})
+    asyncio.run(handlers["reopen_item"](call))
+    assert posts == [("/api/items/9/reopen", {})]
+
+
+def test_breakdown_ignores_completed_item_with_same_title(monkeypatch):
+    posts = []
+    handlers = _handlers(monkeypatch, coords=1, lists=GROCERIES, posts=posts)
+    _milk_get(monkeypatch)
+
+    async def post(coord, path, payload):
+        posts.append((path, payload))
+        return {"task_id": "t1"}
+    monkeypatch.setattr(_svc, "_post_json", post)
+    call = SimpleNamespace(data={"list": "Groceries", "item": "Plan party"})
+    asyncio.run(handlers["breakdown_item"](call))
+    assert posts[0] == ("/api/ai/breakdown", {"item_id": 12})
+
+
+def test_complete_item_with_two_open_items_of_the_same_title_still_asks(monkeypatch):
+    rows = [
+        {"id": 3, "list_id": 1, "title": "Milk", "status": "open"},
+        {"id": 9, "list_id": 1, "title": "Milk", "status": "open"},
+    ]
+
+    async def get(coord, path, params=None):
+        params = params or {}
+        return [r for r in rows if r["list_id"] == params.get("list_id")
+                and ("status" not in params or r["status"] == params["status"])]
+    monkeypatch.setattr(_svc, "_get_json", get)
+    posts = []
+    handlers = _handlers(monkeypatch, coords=1, lists=GROCERIES, posts=posts)
+    call = SimpleNamespace(data={"list": "Groceries", "item": "Milk"})
+    with pytest.raises(_svc.ServiceValidationError, match="be more specific"):
+        asyncio.run(handlers["complete_item"](call))
+    assert posts == []
