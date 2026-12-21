@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ha_client
+from routers import search as search_router
 
 # The `client` fixture stubs ha_client.get_persons; keep the real one for
 # the HA-outage test.
@@ -627,6 +628,42 @@ class TestDuplicate:
         # The original "Itinerary" still exists, so links to it stay as they are.
         assert client.get(f"/api/notes/{pack}").json()["body"] == "see [[Itinerary]]"
 
+    def test_duplicate_list_skips_archived_items(self, client):
+        list_id = client.post("/api/lists/", json={"name": "L"}).json()["id"]
+        item_ids = [
+            client.post(
+                "/api/items/", json={"list_id": list_id, "title": f"It{i}"}
+            ).json()["id"]
+            for i in range(3)
+        ]
+        for iid in item_ids[1:]:
+            client.patch(f"/api/items/{iid}", json={"status": "archived"})
+
+        new_list_id = client.post(f"/api/lists/{list_id}/duplicate").json()["id"]
+        # No status filter: every status the copy has is returned.
+        copied = client.get(f"/api/items/?list_id={new_list_id}").json()
+        assert [i["title"] for i in copied] == ["It0"]
+        assert all(i["status"] != "archived" for i in copied)
+        assert len(copied) == 1
+
+    def test_duplicate_folder_skips_archived_lists(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "F"}).json()["id"]
+        active_id = client.post(
+            "/api/lists/", json={"name": "Active", "folder_id": folder_id}
+        ).json()["id"]
+        archived_id = client.post(
+            "/api/lists/", json={"name": "Archived", "folder_id": folder_id}
+        ).json()["id"]
+        client.patch(f"/api/lists/{archived_id}", json={"archived": True})
+
+        new_folder_id = client.post(f"/api/folders/{folder_id}/duplicate").json()["id"]
+        new_lists = [
+            l
+            for l in client.get("/api/lists/?include_archived=true").json()
+            if l["folder_id"] == new_folder_id
+        ]
+        assert [l["name"] for l in new_lists] == ["Active"]
+
 
 class TestTagRenameCollision:
     def test_rename_to_existing_name_returns_409(self, client):
@@ -862,6 +899,19 @@ class TestNotes:
         assert "[[NewName]]" in x["body"]
         assert "[[NewName|x]]" in x["body"]
 
+    def test_rename_rewrites_wikilinks_in_board_cards(self, client):
+        nid = client.post("/api/notes/", json={"title": "Packing"}).json()["id"]
+        bid = client.post("/api/boards/", json={"name": "Holiday"}).json()["id"]
+        card_id = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "body": "check [[Packing]] and [[Packing|list]]"},
+        ).json()["id"]
+        client.patch(f"/api/notes/{nid}", json={"title": "Packing list"})
+        node = next(n for n in client.get(f"/api/boards/{bid}").json()["nodes"]
+                    if n["id"] == card_id)
+        assert node["body"] == "check [[Packing list]] and [[Packing list|list]]"
+        assert len(client.get(f"/api/notes/{nid}/board_backlinks").json()["cards"]) == 1
+
     def test_query_by_tag_and_folder(self, client):
         fid = client.post("/api/folders/", json={"name": "F"}).json()["id"]
         a = client.post("/api/notes/", json={"title": "A", "body": "has #foo", "folder_id": fid}).json()["id"]
@@ -995,6 +1045,36 @@ class TestNotes:
         r = client.post("/api/notes/tags/rename", json={"old": "a", "new": "bad tag!"})
         assert r.status_code == 400
 
+    def test_tag_rename_leaves_other_frontmatter_keys(self, client):
+        client.post("/api/notes/", json={
+            "title": "FM1",
+            "body": "---\ntags: [work, home-work, work-log]\nstatus: work in progress\nauthor: Workman\n---\nNotes about #work. Homework is due.\n",
+        })
+        r = client.post("/api/notes/tags/rename", json={"old": "work", "new": "job"})
+        assert r.status_code == 200
+        body = next(
+            n["body"] for n in client.get("/api/notes/").json() if n["title"] == "FM1"
+        )
+        assert "tags: [job, home-work, work-log]" in body
+        assert "status: work in progress" in body
+        assert "author: Workman" in body
+        assert "#job" in body
+        assert "Homework is due" in body
+
+    def test_tag_rename_block_list_frontmatter(self, client):
+        client.post("/api/notes/", json={
+            "title": "FM2",
+            "body": "---\ntags:\n  - home\n  # old\n  - work\nsummary: work stuff\n---\nbody",
+        })
+        r = client.post("/api/notes/tags/rename", json={"old": "work", "new": "job"})
+        assert r.status_code == 200
+        body = next(
+            n["body"] for n in client.get("/api/notes/").json() if n["title"] == "FM2"
+        )
+        assert "  - job" in body
+        assert "  - home" in body
+        assert "summary: work stuff" in body
+
     def test_tag_aggregation_inline_and_frontmatter(self, client):
         client.post("/api/notes/", json={
             "title": "T1",
@@ -1102,6 +1182,23 @@ class TestBacklinks:
         r = client.get("/api/notes/resolve", params={"title": "HELLO WORLD"})
         assert r.status_code == 200
         assert r.json()["note_id"] == nid
+
+    def test_resolve_folds_umlauts(self, client):
+        """WRE-979: SQLite's LOWER() is ASCII-only, so Ä/Ö must still fold."""
+        nid = client.post("/api/notes/", json={"title": "Äidin synttärit"}).json()["id"]
+        r = client.get("/api/notes/resolve", params={"title": "äidin synttärit"})
+        assert r.status_code == 200
+        assert r.json()["note_id"] == nid
+
+    def test_backlinks_for_umlaut_title(self, client):
+        """A note whose body links [[äidin synttärit]] backlinks the Ä note."""
+        a = client.post(
+            "/api/notes/", json={"title": "A", "body": "see [[äidin synttärit]]"}
+        ).json()["id"]
+        b = client.post("/api/notes/", json={"title": "Äidin synttärit"}).json()["id"]
+        bls = client.get(f"/api/notes/{b}/backlinks").json()
+        assert len(bls) == 1
+        assert bls[0]["note_id"] == a
 
     def test_embed_vs_wikilink(self, client):
         a = client.post(
@@ -2100,6 +2197,37 @@ class TestSearchAndBacklinks:
         res = client.get("/api/search", params={"q": "pancake"}).json()["results"]
         assert not any(r["type"] == "board" and r["id"] == bid for r in res)
 
+    def test_search_ignores_cards_on_archived_board(self, client):
+        bid = self._board(client, "Garage")
+        cid = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "Garage", "body": "winter tyres"},
+        ).json()["id"]
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert any(r["type"] == "card" and r["id"] == cid for r in res)
+
+        assert client.patch(f"/api/boards/{bid}", json={"archived": True}).status_code == 200
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert not any(r["type"] == "card" and r["id"] == cid for r in res)
+
+        assert client.patch(f"/api/boards/{bid}", json={"archived": False}).status_code == 200
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert any(r["type"] == "card" and r["id"] == cid for r in res)
+
+    def test_search_fallback_ignores_cards_on_archived_board(self, client, monkeypatch):
+        monkeypatch.setattr(search_router, "_fts_available", lambda conn: False)
+        bid = self._board(client, "Attic")
+        cid = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "Attic", "body": "winter tyres"},
+        ).json()["id"]
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert any(r["type"] == "card" and r["id"] == cid for r in res)
+
+        assert client.patch(f"/api/boards/{bid}", json={"archived": True}).status_code == 200
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert not any(r["type"] == "card" and r["id"] == cid for r in res)
+
     def test_board_backlinks_portals(self, client):
         src = self._board(client, "Src")
         dst = self._board(client, "Dst")
@@ -2133,6 +2261,18 @@ class TestSearchAndBacklinks:
         bl = client.get(f"/api/notes/{nid}/board_backlinks").json()
         assert len(bl["refs"]) == 1
         assert len(bl["cards"]) == 1
+
+    def test_note_board_backlinks_folds_umlauts(self, client):
+        """WRE-979: a card body [[Äiti]] must backlink the note Äiti."""
+        nid = self._note(client, "Äiti")
+        bid = self._board(client, "Canvas")
+        client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "c", "body": "see [[Äiti]] please"},
+        )
+        bl = client.get(f"/api/notes/{nid}/board_backlinks").json()
+        assert len(bl["cards"]) == 1
+        assert bl["cards"][0]["board_id"] == bid
 
 
 class TestBoardTemplates:

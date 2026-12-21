@@ -1,3 +1,13 @@
+## 1.4.32
+
+- Search no longer finds cards on archived boards, just as it already skips archived notes and boards
+- Duplicating a list leaves out its archived items, and duplicating a folder leaves out its archived lists
+- Note links match names with Ä, Ö and Å regardless of case, so [[äidin synttärit]] finds the note 'Äidin synttärit'
+- Renaming a tag changes only the tags in a note's frontmatter: other fields such as the title keep the word, and a longer tag such as work-log stays as it is when you rename work
+- Renaming a note also updates [[links]] to it on board cards
+- Integration 0.9.27: renaming a list in the app renames its Home Assistant to-do list right away, without a restart
+- Integration 0.9.27: when the add-on refuses a voice request, Assist reads out the reason instead of a Python list
+
 ## 1.4.31
 
 - Integration 0.9.26: "Clear completed" in Home Assistant archives the ticked items instead of deleting them from Lists. Update the add-on too: it shows archived items like completed ones, hidden until you turn on Show completed, and ticking one reopens it

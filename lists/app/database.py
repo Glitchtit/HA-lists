@@ -16,6 +16,12 @@ def get_connection() -> sqlite3.Connection:
     global _conn
     if _conn is None:
         _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        # SQLite's built-in LOWER() folds ASCII only, so Ä/Ö/Å never match their
+        # lowercase form. ulower() folds them the way str.lower() does in Python.
+        _conn.create_function(
+            "ulower", 1, lambda s: s.lower() if s is not None else None,
+            deterministic=True,
+        )
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode = WAL")
         _conn.execute("PRAGMA foreign_keys = ON")

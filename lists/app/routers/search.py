@@ -90,6 +90,10 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
                            SELECT 1 FROM boards b
                             WHERE b.id = search_index.entity_id
                               AND COALESCE(b.archived, 0) = 1))
+                       AND NOT (entity_type = 'card' AND EXISTS (
+                           SELECT 1 FROM boards b
+                            WHERE b.id = search_index.board_id
+                              AND COALESCE(b.archived, 0) = 1))
                      ORDER BY rank
                      LIMIT ?
                     """,
@@ -123,6 +127,7 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
             SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id
               FROM board_nodes
              WHERE kind='card' AND (COALESCE(title,'') LIKE ? OR COALESCE(body,'') LIKE ?)
+               AND board_id NOT IN (SELECT id FROM boards WHERE COALESCE(archived,0)=1)
             LIMIT ?
             """,
             (like, like, like, like, like, limit),
@@ -178,7 +183,7 @@ async def board_backlinks(board_id: int) -> dict[str, Any]:
           FROM board_nodes n
           JOIN boards b ON b.id = n.board_id
          WHERE n.kind = 'card' AND n.board_id != ?
-           AND LOWER(COALESCE(n.body,'')) LIKE ?
+           AND ulower(COALESCE(n.body,'')) LIKE ?
         """,
         (board_id, f"%[[{name.lower()}%"),
     ).fetchall()
@@ -244,7 +249,7 @@ async def note_board_backlinks(note_id: int) -> dict[str, Any]:
                b.name AS board_name, b.icon AS board_icon
           FROM board_nodes n
           JOIN boards b ON b.id = n.board_id
-         WHERE n.kind = 'card' AND LOWER(COALESCE(n.body,'')) LIKE ?
+         WHERE n.kind = 'card' AND ulower(COALESCE(n.body,'')) LIKE ?
         """,
         (f"%[[{title.lower()}%",),
     ).fetchall()

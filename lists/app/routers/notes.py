@@ -145,7 +145,7 @@ async def get_or_create_daily_note(date: str | None = None, folder_id: int | Non
 
     conn = get_connection()
     row = conn.execute(
-        "SELECT id FROM notes WHERE LOWER(title) = LOWER(?) ORDER BY id ASC LIMIT 1",
+        "SELECT id FROM notes WHERE ulower(title) = ulower(?) ORDER BY id ASC LIMIT 1",
         (iso,),
     ).fetchone()
     if row:
@@ -254,10 +254,44 @@ async def rename_tag(body: dict):
         front = _FRONTMATTER_RE.match(new_body)
         if front:
             yaml_block = front.group(1)
-            # Replace as a bare word inside flow list, block list bullet, or scalar value
-            tag_quoted_re = re.compile(rf"(\b|['\"]){re.escape(old)}(\b|['\"])")
-            yaml_block_new = yaml_block.replace(f"#{old}", f"#{new}")
-            yaml_block_new = tag_quoted_re.sub(rf"\g<1>{new}\g<2>", yaml_block_new)
+            # Substitute `old` only on the `tags:`/`tag:` key line (flow list or
+            # scalar value) and its block-list bullet lines — not other keys.
+            # Whole tags only (`home-work`, `work-log` stay); any `#`/quotes
+            # around the tag are outside the match and survive.
+            item_re = re.compile(rf"(?<![\w/-]){re.escape(old)}(?![\w/-])")
+            key_re = re.compile(r"^(tags|tag):(.*)$")
+            bullet_re = re.compile(r"^(\s*)-(\s*)(.*)$")
+            lines = yaml_block.split("\n")
+            out_lines = []
+            li = 0
+            while li < len(lines):
+                km = key_re.match(lines[li])
+                if km:
+                    value = item_re.sub(new, km.group(2))
+                    out_lines.append(f"{km.group(1)}:{value}")
+                    li += 1
+                    if not value.strip():
+                        # Empty value: rewrite following `- item` block-list lines
+                        # (blank and comment lines don't end it, as in
+                        # _extract_tags_from_body).
+                        while li < len(lines):
+                            stripped = lines[li].strip()
+                            if not stripped or stripped.startswith("#"):
+                                out_lines.append(lines[li])
+                                li += 1
+                                continue
+                            bm = bullet_re.match(lines[li])
+                            if not bm:
+                                break
+                            item_text = item_re.sub(new, bm.group(3))
+                            out_lines.append(
+                                f"{bm.group(1)}-{bm.group(2)}{item_text}"
+                            )
+                            li += 1
+                    continue
+                out_lines.append(lines[li])
+                li += 1
+            yaml_block_new = "\n".join(out_lines)
             if yaml_block_new != yaml_block:
                 new_body = new_body[:front.start(1)] + yaml_block_new + new_body[front.end(1):]
         if new_body != original:
@@ -450,7 +484,7 @@ async def resolve_note(title: str):
     """
     conn = get_connection()
     row = conn.execute(
-        "SELECT id FROM notes WHERE LOWER(title) = LOWER(?) ORDER BY id ASC LIMIT 1",
+        "SELECT id FROM notes WHERE ulower(title) = ulower(?) ORDER BY id ASC LIMIT 1",
         (title,),
     ).fetchone()
     if not row:
@@ -458,7 +492,7 @@ async def resolve_note(title: str):
             """SELECT n.id AS id
                  FROM note_aliases a
                  JOIN notes n ON n.id = a.note_id
-                WHERE LOWER(a.alias) = LOWER(?)
+                WHERE ulower(a.alias) = ulower(?)
                 ORDER BY n.id ASC
                 LIMIT 1""",
             (title,),
@@ -489,7 +523,7 @@ async def add_alias(note_id: int, body: dict):
     if not conn.execute("SELECT 1 FROM notes WHERE id = ?", (note_id,)).fetchone():
         raise HTTPException(404, "Note not found")
     existing = conn.execute(
-        "SELECT id FROM notes WHERE LOWER(title) = LOWER(?) AND id != ?",
+        "SELECT id FROM notes WHERE ulower(title) = ulower(?) AND id != ?",
         (alias, note_id),
     ).fetchone()
     if existing:
@@ -522,14 +556,14 @@ async def get_outgoing_links(note_id: int):
     for r in rows:
         title = r["target_title"]
         match = conn.execute(
-            "SELECT id, title, icon FROM notes WHERE LOWER(title) = LOWER(?) LIMIT 1",
+            "SELECT id, title, icon FROM notes WHERE ulower(title) = ulower(?) LIMIT 1",
             (title,),
         ).fetchone()
         if not match:
             alias = conn.execute(
                 """SELECT n.id, n.title, n.icon FROM note_aliases a
                      JOIN notes n ON n.id = a.note_id
-                    WHERE LOWER(a.alias) = LOWER(?) LIMIT 1""",
+                    WHERE ulower(a.alias) = ulower(?) LIMIT 1""",
                 (title,),
             ).fetchone()
             match = alias
@@ -616,7 +650,7 @@ async def get_unlinked_mentions(note_id: int):
 async def remove_alias(note_id: int, alias: str):
     conn = get_connection()
     conn.execute(
-        "DELETE FROM note_aliases WHERE note_id = ? AND LOWER(alias) = LOWER(?)",
+        "DELETE FROM note_aliases WHERE note_id = ? AND ulower(alias) = ulower(?)",
         (note_id, alias),
     )
     conn.commit()
@@ -687,7 +721,7 @@ async def update_note(note_id: int, body: NoteUpdate):
     # Links keep pointing at old_title while another note still has it
     # (e.g. the original after a folder copy).
     if new_title and new_title != old_title and old_title and not conn.execute(
-        "SELECT 1 FROM notes WHERE LOWER(title) = LOWER(?) AND id != ?",
+        "SELECT 1 FROM notes WHERE ulower(title) = ulower(?) AND id != ?",
         (old_title, note_id),
     ).fetchone():
         _rename_wikilinks(conn, old_title, new_title, exclude_note_id=note_id)
@@ -715,7 +749,8 @@ def _rename_wikilinks(
     exclude_note_id: int | None = None,
 ) -> None:
     """Rewrite ``[[Old Title]]`` / ``![[Old Title]]`` / ``[[Old Title|alias]]``
-    references in every note's body to point at ``new_title``.
+    references in every note's body and every board card's body to point at
+    ``new_title``.
 
     Preserves the alias half (``|alias``) and any heading anchor (``#Heading``)
     so links like ``[[Foo|alt]]`` become ``[[NewFoo|alt]]``.
@@ -741,6 +776,18 @@ def _rename_wikilinks(
                 (new_body, r["id"]),
             )
             _sync_links(conn, r["id"], new_body)
+
+    card_rows = conn.execute(
+        "SELECT id, body FROM board_nodes WHERE kind = 'card' AND body LIKE ?",
+        ('%[[%',),
+    ).fetchall()
+    for r in card_rows:
+        new_body = pat.sub(_sub, r["body"] or "")
+        if new_body != (r["body"] or ""):
+            conn.execute(
+                "UPDATE board_nodes SET body = ? WHERE id = ?",
+                (new_body, r["id"]),
+            )
 
 
 @router.delete("/{note_id}", status_code=204)
@@ -774,7 +821,7 @@ async def get_backlinks(note_id: int):
         """SELECT n.id AS note_id, n.title AS title, n.body AS body, nl.link_type AS link_type
              FROM note_links nl
              JOIN notes n ON n.id = nl.source_note_id
-            WHERE LOWER(nl.target_title) = LOWER(?)
+            WHERE ulower(nl.target_title) = ulower(?)
               AND n.id != ?
          ORDER BY n.id ASC""",
         (target_title, note_id),
