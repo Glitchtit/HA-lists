@@ -298,6 +298,15 @@ def _failure(err: Exception) -> HomeAssistantError:
             detail = err.response.json().get("detail")
         except (ValueError, AttributeError):
             detail = None
+    if isinstance(detail, list):
+        # FastAPI answers 422 with a list of errors; reading it out means the
+        # assistant speaks sentences, not a Python list.
+        msgs = [
+            entry["msg"].removeprefix("Value error, ")
+            for entry in detail
+            if isinstance(entry, dict) and isinstance(entry.get("msg"), str)
+        ]
+        detail = "; ".join(msgs)
     return HomeAssistantError(f"Lists add-on request failed: {detail or err}")
 
 
