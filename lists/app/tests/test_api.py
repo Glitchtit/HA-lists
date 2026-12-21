@@ -898,6 +898,19 @@ class TestNotes:
         assert "[[NewName]]" in x["body"]
         assert "[[NewName|x]]" in x["body"]
 
+    def test_rename_rewrites_wikilinks_in_board_cards(self, client):
+        nid = client.post("/api/notes/", json={"title": "Packing"}).json()["id"]
+        bid = client.post("/api/boards/", json={"name": "Holiday"}).json()["id"]
+        card_id = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "body": "check [[Packing]] and [[Packing|list]]"},
+        ).json()["id"]
+        client.patch(f"/api/notes/{nid}", json={"title": "Packing list"})
+        node = next(n for n in client.get(f"/api/boards/{bid}").json()["nodes"]
+                    if n["id"] == card_id)
+        assert node["body"] == "check [[Packing list]] and [[Packing list|list]]"
+        assert len(client.get(f"/api/notes/{nid}/board_backlinks").json()["cards"]) == 1
+
     def test_query_by_tag_and_folder(self, client):
         fid = client.post("/api/folders/", json={"name": "F"}).json()["id"]
         a = client.post("/api/notes/", json={"title": "A", "body": "has #foo", "folder_id": fid}).json()["id"]

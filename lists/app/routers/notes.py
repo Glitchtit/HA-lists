@@ -749,7 +749,8 @@ def _rename_wikilinks(
     exclude_note_id: int | None = None,
 ) -> None:
     """Rewrite ``[[Old Title]]`` / ``![[Old Title]]`` / ``[[Old Title|alias]]``
-    references in every note's body to point at ``new_title``.
+    references in every note's body and every board card's body to point at
+    ``new_title``.
 
     Preserves the alias half (``|alias``) and any heading anchor (``#Heading``)
     so links like ``[[Foo|alt]]`` become ``[[NewFoo|alt]]``.
@@ -775,6 +776,18 @@ def _rename_wikilinks(
                 (new_body, r["id"]),
             )
             _sync_links(conn, r["id"], new_body)
+
+    card_rows = conn.execute(
+        "SELECT id, body FROM board_nodes WHERE kind = 'card' AND body LIKE ?",
+        ('%[[%',),
+    ).fetchall()
+    for r in card_rows:
+        new_body = pat.sub(_sub, r["body"] or "")
+        if new_body != (r["body"] or ""):
+            conn.execute(
+                "UPDATE board_nodes SET body = ? WHERE id = ?",
+                (new_body, r["id"]),
+            )
 
 
 @router.delete("/{note_id}", status_code=204)
