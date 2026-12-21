@@ -174,10 +174,21 @@ class ListsListTodo(_BaseListsTodo):
     def __init__(self, coordinator, entry, lst: dict):
         super().__init__(coordinator)
         self._list_id = lst["id"]
-        self._list_name = lst["name"]
+        self._fallback_list = lst  # name/icon until coordinator data has this list
         self._attr_unique_id = f"{entry.entry_id}_list_{lst['id']}_todo"
-        icon = lst.get("icon") or "📋"
-        self._attr_name = f"Lists {icon} {lst['name']}"
+
+    def _current_list(self) -> dict:
+        """This list's data as the coordinator currently knows it."""
+        for lst in (self.coordinator.data or {}).get("lists", []):
+            if lst.get("id") == self._list_id:
+                return lst
+        return self._fallback_list
+
+    @property
+    def name(self) -> str:
+        """Follow renames: a list renamed in the app renames its HA entity."""
+        lst = self._current_list()
+        return f"Lists {lst.get('icon') or '📋'} {lst['name']}"
 
     def _matches(self, item: dict) -> bool:
         return item.get("list_id") == self._list_id
@@ -194,7 +205,7 @@ class ListsListTodo(_BaseListsTodo):
                 (await client.post(f"{self.coordinator.addon_url}/api/items/", json=body)).raise_for_status()
         except (httpx.HTTPError, OSError) as exc:
             raise HomeAssistantError(
-                f"Failed to add '{item.summary}' to Lists {self._list_name}: {exc}"
+                f"Failed to add '{item.summary}' to Lists {self._current_list()['name']}: {exc}"
             ) from exc
         await self.coordinator.async_refresh()
 

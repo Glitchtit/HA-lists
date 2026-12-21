@@ -121,6 +121,34 @@ def test_person_todo_created_after_setup():
     assert [e._person_id for e in added] == ["person.alice", "person.bob"]
 
 
+def test_renamed_list_reaches_todo_entity_name():
+    data = {"lists": [{"id": 1, "name": "Groceries", "icon": "🛒", "archived": False}],
+            "persons": [], "todo_items": []}
+    coord = SimpleNamespace(data=data, addon_url="http://addon")
+    entry = SimpleNamespace(entry_id="e1")
+    ent = todo_mod.ListsListTodo(coord, entry, data["lists"][0])
+    assert ent.name == "Lists 🛒 Groceries"
+    unique_id = ent._attr_unique_id
+
+    # User renames the list in the Lists app; next poll brings the new name.
+    data["lists"] = [{"id": 1, "name": "Shopping", "icon": "🛒", "archived": False}]
+    assert ent.name == "Lists 🛒 Shopping"
+    assert ent._attr_unique_id == unique_id
+
+
+def test_todo_entity_name_falls_back_when_list_missing():
+    data = {"lists": [{"id": 1, "name": "Groceries", "icon": "🛒", "archived": False}],
+            "persons": [], "todo_items": []}
+    coord = SimpleNamespace(data=data, addon_url="http://addon")
+    entry = SimpleNamespace(entry_id="e1")
+    ent = todo_mod.ListsListTodo(coord, entry, data["lists"][0])
+
+    # The list disappears from coordinator data (renamed away, archived mid-poll,
+    # or data not loaded yet): the entity keeps its construction-time name.
+    data["lists"] = []
+    assert ent.name == "Lists 🛒 Groceries"
+
+
 # --- sensor.py ---------------------------------------------------------------
 
 
