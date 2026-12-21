@@ -114,6 +114,10 @@ input[type="range"].spice::-moz-range-thumb {
 .note-preview h3 { font-size: 1.2em;  font-weight: 600; }
 .note-preview h4 { font-size: 1.05em; font-weight: 600; }
 .note-preview p { margin: 0.5em 0; line-height: 1.6; }
+.note-preview a {
+  color: var(--brand-cobalt-300);
+  text-decoration: underline;
+}
 .note-preview ul, .note-preview ol { padding-left: 1.5em; margin: 0.5em 0; }
 .note-preview li { margin: 0.15em 0; }
 .note-preview table {

@@ -1,3 +1,8 @@
+## 1.4.33
+
+- Links in notes and on board cards are blue and underlined. Before, they looked like plain text
+- Text on light board cards, such as yellow ones, is dark and readable. Before, it was nearly white
+
 ## 1.4.32
 
 - Search no longer finds cards on archived boards, just as it already skips archived notes and boards
