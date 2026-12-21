@@ -1031,6 +1031,36 @@ class TestNotes:
         r = client.post("/api/notes/tags/rename", json={"old": "a", "new": "bad tag!"})
         assert r.status_code == 400
 
+    def test_tag_rename_leaves_other_frontmatter_keys(self, client):
+        client.post("/api/notes/", json={
+            "title": "FM1",
+            "body": "---\ntags: [work, home-work, work-log]\nstatus: work in progress\nauthor: Workman\n---\nNotes about #work. Homework is due.\n",
+        })
+        r = client.post("/api/notes/tags/rename", json={"old": "work", "new": "job"})
+        assert r.status_code == 200
+        body = next(
+            n["body"] for n in client.get("/api/notes/").json() if n["title"] == "FM1"
+        )
+        assert "tags: [job, home-work, work-log]" in body
+        assert "status: work in progress" in body
+        assert "author: Workman" in body
+        assert "#job" in body
+        assert "Homework is due" in body
+
+    def test_tag_rename_block_list_frontmatter(self, client):
+        client.post("/api/notes/", json={
+            "title": "FM2",
+            "body": "---\ntags:\n  - home\n  # old\n  - work\nsummary: work stuff\n---\nbody",
+        })
+        r = client.post("/api/notes/tags/rename", json={"old": "work", "new": "job"})
+        assert r.status_code == 200
+        body = next(
+            n["body"] for n in client.get("/api/notes/").json() if n["title"] == "FM2"
+        )
+        assert "  - job" in body
+        assert "  - home" in body
+        assert "summary: work stuff" in body
+
     def test_tag_aggregation_inline_and_frontmatter(self, client):
         client.post("/api/notes/", json={
             "title": "T1",

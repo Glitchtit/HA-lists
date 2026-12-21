@@ -254,10 +254,44 @@ async def rename_tag(body: dict):
         front = _FRONTMATTER_RE.match(new_body)
         if front:
             yaml_block = front.group(1)
-            # Replace as a bare word inside flow list, block list bullet, or scalar value
-            tag_quoted_re = re.compile(rf"(\b|['\"]){re.escape(old)}(\b|['\"])")
-            yaml_block_new = yaml_block.replace(f"#{old}", f"#{new}")
-            yaml_block_new = tag_quoted_re.sub(rf"\g<1>{new}\g<2>", yaml_block_new)
+            # Substitute `old` only on the `tags:`/`tag:` key line (flow list or
+            # scalar value) and its block-list bullet lines — not other keys.
+            # Whole tags only (`home-work`, `work-log` stay); any `#`/quotes
+            # around the tag are outside the match and survive.
+            item_re = re.compile(rf"(?<![\w/-]){re.escape(old)}(?![\w/-])")
+            key_re = re.compile(r"^(tags|tag):(.*)$")
+            bullet_re = re.compile(r"^(\s*)-(\s*)(.*)$")
+            lines = yaml_block.split("\n")
+            out_lines = []
+            li = 0
+            while li < len(lines):
+                km = key_re.match(lines[li])
+                if km:
+                    value = item_re.sub(new, km.group(2))
+                    out_lines.append(f"{km.group(1)}:{value}")
+                    li += 1
+                    if not value.strip():
+                        # Empty value: rewrite following `- item` block-list lines
+                        # (blank and comment lines don't end it, as in
+                        # _extract_tags_from_body).
+                        while li < len(lines):
+                            stripped = lines[li].strip()
+                            if not stripped or stripped.startswith("#"):
+                                out_lines.append(lines[li])
+                                li += 1
+                                continue
+                            bm = bullet_re.match(lines[li])
+                            if not bm:
+                                break
+                            item_text = item_re.sub(new, bm.group(3))
+                            out_lines.append(
+                                f"{bm.group(1)}-{bm.group(2)}{item_text}"
+                            )
+                            li += 1
+                    continue
+                out_lines.append(lines[li])
+                li += 1
+            yaml_block_new = "\n".join(out_lines)
             if yaml_block_new != yaml_block:
                 new_body = new_body[:front.start(1)] + yaml_block_new + new_body[front.end(1):]
         if new_body != original:
