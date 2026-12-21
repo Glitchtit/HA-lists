@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ha_client
+from routers import search as search_router
 
 # The `client` fixture stubs ha_client.get_persons; keep the real one for
 # the HA-outage test.
@@ -2195,6 +2196,37 @@ class TestSearchAndBacklinks:
         assert client.patch(f"/api/boards/{bid}", json={"archived": True}).status_code == 200
         res = client.get("/api/search", params={"q": "pancake"}).json()["results"]
         assert not any(r["type"] == "board" and r["id"] == bid for r in res)
+
+    def test_search_ignores_cards_on_archived_board(self, client):
+        bid = self._board(client, "Garage")
+        cid = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "Garage", "body": "winter tyres"},
+        ).json()["id"]
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert any(r["type"] == "card" and r["id"] == cid for r in res)
+
+        assert client.patch(f"/api/boards/{bid}", json={"archived": True}).status_code == 200
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert not any(r["type"] == "card" and r["id"] == cid for r in res)
+
+        assert client.patch(f"/api/boards/{bid}", json={"archived": False}).status_code == 200
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert any(r["type"] == "card" and r["id"] == cid for r in res)
+
+    def test_search_fallback_ignores_cards_on_archived_board(self, client, monkeypatch):
+        monkeypatch.setattr(search_router, "_fts_available", lambda conn: False)
+        bid = self._board(client, "Attic")
+        cid = client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "Attic", "body": "winter tyres"},
+        ).json()["id"]
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert any(r["type"] == "card" and r["id"] == cid for r in res)
+
+        assert client.patch(f"/api/boards/{bid}", json={"archived": True}).status_code == 200
+        res = client.get("/api/search", params={"q": "tyres"}).json()["results"]
+        assert not any(r["type"] == "card" and r["id"] == cid for r in res)
 
     def test_board_backlinks_portals(self, client):
         src = self._board(client, "Src")

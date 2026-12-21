@@ -90,6 +90,10 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
                            SELECT 1 FROM boards b
                             WHERE b.id = search_index.entity_id
                               AND COALESCE(b.archived, 0) = 1))
+                       AND NOT (entity_type = 'card' AND EXISTS (
+                           SELECT 1 FROM boards b
+                            WHERE b.id = search_index.board_id
+                              AND COALESCE(b.archived, 0) = 1))
                      ORDER BY rank
                      LIMIT ?
                     """,
@@ -123,6 +127,7 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
             SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id
               FROM board_nodes
              WHERE kind='card' AND (COALESCE(title,'') LIKE ? OR COALESCE(body,'') LIKE ?)
+               AND board_id NOT IN (SELECT id FROM boards WHERE COALESCE(archived,0)=1)
             LIMIT ?
             """,
             (like, like, like, like, like, limit),
