@@ -4,8 +4,8 @@ import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
 import ItemDetail from './components/ItemDetail'
 import CompileDialog from './components/CompileDialog'
-import ConfirmDialog from './components/ConfirmDialog'
 import NoteEditor from './components/notes/NoteEditor'
+import AiChatPanel from './components/notes/AiChatPanel'
 import NoteToolbar from './components/notes/NoteToolbar'
 import NotesRightPane from './components/notes/NotesRightPane'
 import NoteGraph from './components/notes/NoteGraph'
@@ -33,7 +33,7 @@ export default function App() {
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
   const [compileOpen, setCompileOpen] = useState(false)
-  const [rewriteConfirm, setRewriteConfirm] = useState(null)
+  const [chatOpen, setChatOpen] = useState(null) // null until first opened
   const [editorMode, setEditorMode] = useState('view') // 'split'|'source'|'view'
   const [noteBodyVersion, setNoteBodyVersion] = useState(0)
   const noteSaveRef = useRef(Promise.resolve())
@@ -253,62 +253,32 @@ export default function App() {
     }
   }, [])
 
-  async function handleNoteAction(kind, args) {
-    if (!activeNote) return
-    const currentBody = () => {
-      const d = noteDraftRef.current
-      return d && d.id === activeNote.id ? (d.body || '') : (activeNote.body || '')
+  // Claude must read what is on screen, so save what is still being typed.
+  async function flushNote() {
+    const draft = noteDraftRef.current
+    if (activeNote && draft?.id === activeNote.id && draft.body !== activeNote.body) {
+      await handleNoteChange({ body: draft.body })
+    } else {
+      await noteSaveRef.current
     }
-    try {
-      if (kind === 'summarize') {
-        const { summary } = await api.aiNoteSummarize(activeNote.id)
-        const callout = `> [!info] Summary\n> ${String(summary || '').split('\n').join('\n> ')}`
-        const body = callout + '\n\n' + currentBody()
-        await handleNoteChange({ body })
-        setNoteBodyVersion((v) => v + 1)
-      } else if (kind === 'continue') {
-        const { continuation } = await api.aiNoteContinue(activeNote.id, args?.prompt || '')
-        const body = currentBody() + '\n\n' + (continuation || '')
-        await handleNoteChange({ body })
-        setNoteBodyVersion((v) => v + 1)
-      } else if (kind === 'rewrite') {
-        const tone = args?.tone || 'neutral'
-        await new Promise((resolve) => {
-          setRewriteConfirm({
-            title: `Rewrite note in "${tone}" tone?`,
-            message: 'This will replace the current body. You can undo from your editor history only while the note remains open.',
-            onConfirm: async () => {
-              setRewriteConfirm(null)
-              try {
-                const { body } = await api.aiNoteRewrite(activeNote.id, tone)
-                await handleNoteChange({ body })
-                setNoteBodyVersion((v) => v + 1)
-              } catch (e) {
-                setError(e.message || 'Rewrite failed')
-              } finally {
-                resolve()
-              }
-            },
-            onCancel: () => { setRewriteConfirm(null); resolve() },
-          })
-        })
-      } else if (kind === 'extract-tasks') {
-        const targetListId = args?.targetListId
-        if (!targetListId) return
-        const res = await api.aiNoteExtractTasks(activeNote.id, targetListId)
-        const count = Array.isArray(res?.created) ? res.created.length : 0
-        flashToast(`Extracted ${count} task${count === 1 ? '' : 's'}`)
-        if (activeEntity?.kind === 'list' && activeEntity.id === targetListId) {
-          loadItems(targetListId)
-        }
-      } else if (kind === 'outline') {
-        const { outline } = await api.aiNoteOutline(activeNote.id)
-        const body = currentBody() + '\n\n## Outline\n' + (outline || '')
-        await handleNoteChange({ body })
-        setNoteBodyVersion((v) => v + 1)
-      }
-    } catch (e) {
-      setError(e.message || `AI ${kind} failed`)
+  }
+
+  // On phones the chat covers the note it opens.
+  const closeChatOnPhone = () => { if (window.innerWidth < 768) setChatOpen(false) }
+
+  async function handleChatChangedNotes() {
+    await loadTopLevel()
+    const draft = noteDraftRef.current
+    const typing = document.querySelector('.note-edit-field') ||
+      (draft?.id === activeNote?.id && draft?.body !== activeNote?.body)
+    if (!typing) {
+      await reloadActiveNote()
+      return
+    }
+    // Never throw away text the user is typing.
+    const fresh = activeNote && await api.getNote(activeNote.id).catch(() => null)
+    if (fresh && fresh.body !== activeNote.body) {
+      flashToast('Claude changed this note while you were typing. Saving your text replaces its change.')
     }
   }
 
@@ -463,8 +433,8 @@ export default function App() {
         </div>
       ) : activeEntity?.kind === 'note' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <NoteToolbar note={activeNote} onAction={handleNoteAction} lists={liveLists} />
-          <div className="flex-1 min-h-0">
+          <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} />
+          <div className="flex-1 min-h-0" data-note-pane>
             <NoteEditor
               key={`${activeNote?.id}-${noteBodyVersion}`}
               note={activeNote}
@@ -505,6 +475,19 @@ export default function App() {
           persons={persons}
           onChange={() => loadItems(activeEntity?.id)}
           onClose={() => setActiveItemId(null)}
+        />
+      )}
+      {/* Stays mounted when hidden, so changes Claude makes still show up. */}
+      {chatOpen !== null && (
+        <AiChatPanel
+          open={chatOpen && activeEntity?.kind === 'note'}
+          note={activeEntity?.kind === 'note' ? activeNote : null}
+          saveNow={flushNote}
+          onNotesChanged={handleChatChangedNotes}
+          onOpenNote={(id) => { closeChatOnPhone(); setActiveEntity({ kind: 'note', id }) }}
+          onWikilinkClick={(title, anchor) => { closeChatOnPhone(); handleWikilinkClick(title, anchor) }}
+          onEmbedFetch={handleEmbedFetch}
+          onClose={() => setChatOpen(false)}
         />
       )}
         </div>
@@ -561,14 +544,6 @@ export default function App() {
           onRefresh={() => loadItems(activeList.id)}
         />
       )}
-      <ConfirmDialog
-        open={!!rewriteConfirm}
-        title={rewriteConfirm?.title}
-        message={rewriteConfirm?.message}
-        confirmLabel="Rewrite"
-        onConfirm={rewriteConfirm?.onConfirm}
-        onCancel={rewriteConfirm?.onCancel}
-      />
     </div>
   )
 }

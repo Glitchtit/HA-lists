@@ -1,0 +1,267 @@
+"""HA-lists — note chat: agent loop, note tools, undo, stop and restart."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+anthropic = pytest.importorskip("anthropic")
+
+
+class FakeClaude:
+    """Stands in for AsyncAnthropic; answers from a script of (stop_reason, content)."""
+
+    def __init__(self, script):
+        self.script, self.requests = list(script), []
+        self.beta = self.messages = self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    def stream(self, **params):
+        self.requests.append(json.loads(json.dumps(params)))
+        return FakeStream(self.script.pop(0))
+
+
+class FakeStream:
+    def __init__(self, step):
+        self.step = step
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def __aiter__(self):
+        from types import SimpleNamespace as NS
+        if self.step == "hang":
+            await asyncio.sleep(60)
+        if isinstance(self.step, Exception):
+            raise self.step
+        for block in self.step[1]:
+            if block["type"] == "text":
+                yield NS(type="content_block_delta", delta=NS(type="text_delta", text=block["text"]))
+
+    async def get_final_message(self):
+        from anthropic.types.beta import BetaMessage
+        return BetaMessage.model_validate({
+            "id": "msg", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+            "stop_reason": self.step[0], "stop_sequence": None, "content": self.step[1],
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        })
+
+
+def text(t):
+    return ("end_turn", [{"type": "text", "text": t}])
+
+
+def tools(*calls):
+    return ("tool_use", [
+        {"type": "tool_use", "id": f"toolu_{i}", "name": n, "input": a} for i, (n, a) in enumerate(calls)
+    ])
+
+
+@pytest.fixture
+def claude(monkeypatch, tmp_db):
+    """Gives (client, start(script) -> FakeClaude); one event loop for all requests."""
+    from ai import chat, storage_client
+    from main import app
+
+    async def no_persons():
+        return []
+    monkeypatch.setattr("ha_client.get_persons", no_persons)
+    monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {
+        "claude_api_key": "test-key", "claude_model": "claude-sonnet-5-5",
+    })
+
+    def start(*script):
+        fake = FakeClaude(script)
+        monkeypatch.setattr(chat, "_make_client", lambda key: fake)
+        return fake
+
+    with TestClient(app) as c:
+        yield c, start
+
+
+def send(c, prompt, **body):
+    r = c.post("/api/ai/chats/", json={"prompt": prompt, **body})
+    assert r.status_code == 202, r.text
+    return r.json()["id"]
+
+
+def wait(c, chat_id):
+    for _ in range(200):
+        chat = c.get(f"/api/ai/chats/{chat_id}").json()
+        if not chat["running"]:
+            return chat
+        time.sleep(0.01)
+    raise AssertionError("run did not finish")
+
+
+def note(c, title="Trip", body="Buy milk\nBuy eggs"):
+    return c.post("/api/notes/", json={"title": title, "body": body}).json()["id"]
+
+
+def body(c, nid):
+    return c.get(f"/api/notes/{nid}").json()["body"]
+
+
+def test_edits_the_open_note_and_undoes_it(claude):
+    c, start = claude
+    nid = note(c)
+    fake = start(
+        tools(("read_note", {"id": nid})),
+        tools(("edit_note", {"id": nid, "old_string": "milk", "new_string": "[[Oat milk]]"})),
+        text("Done."),
+    )
+    chat = wait(c, send(c, "Swap milk", note_id=nid, selection="Buy milk"))
+    turn = chat["turns"][0]
+    assert (turn["status"], turn["error"]) == ("done", None)
+    assert body(c, nid) == "Buy [[Oat milk]]\nBuy eggs"
+    assert [o["target_title"] for o in c.get(f"/api/notes/{nid}/outgoing").json()] == ["Oat milk"]
+
+    first, last = fake.requests[0], fake.requests[-1]
+    assert f"Open note: [{nid}] Trip" in first["messages"][0]["content"]
+    assert "<selection>\nBuy milk" in first["messages"][0]["content"]
+    assert first["model"] == "claude-sonnet-5-5"
+    assert last["messages"][: len(first["messages"])] == first["messages"]  # append-only
+    assert [m["role"] for m in last["messages"]] == ["user", "assistant", "user", "assistant", "user"]
+
+    change = turn["changes"][0]
+    assert (change["added"], change["removed"], "before" in change) == (1, 1, False)
+    r = c.post(f"/api/ai/chats/{chat['id']}/turns/{turn['id']}/undo", json={}).json()
+    assert [x["status"] for x in r["results"]] == ["undone"]
+    assert body(c, nid) == "Buy milk\nBuy eggs"
+
+
+def test_undo_does_not_overwrite_a_later_edit_unless_forced(claude):
+    c, start = claude
+    nid = note(c)
+    start(tools(("read_note", {"id": nid}), ("rewrite_note", {"id": nid, "body": "AI"})), text("ok"))
+    chat = wait(c, send(c, "x"))
+    c.patch(f"/api/notes/{nid}", json={"body": "mine"})
+    url = f"/api/ai/chats/{chat['id']}/turns/{chat['turns'][0]['id']}/undo"
+    assert c.post(url, json={}).json()["results"][0]["status"] == "conflict"
+    assert body(c, nid) == "mine"
+    assert c.post(url, json={"force": True}).json()["results"][0]["status"] == "undone"
+    assert body(c, nid) == "Buy milk\nBuy eggs"
+
+
+def test_create_move_delete_and_undo_all(claude):
+    c, start = claude
+    nid = note(c)
+    c.post("/api/folders/", json={"name": "Matkat"})
+    start(
+        tools(
+            ("create_note", {"title": "Packing", "body": "- socks", "folder": "matkat"}),
+            ("move_note", {"id": nid, "title": "Journey", "folder": "Matkat"}),
+            ("delete_note", {"id": nid}),
+        ),
+        text("ok"),
+    )
+    chat = wait(c, send(c, "x"))
+    notes = {n["title"]: n for n in c.get("/api/notes/").json()}
+    assert list(notes) == ["Packing"] and notes["Packing"]["folder_id"]
+    url = f"/api/ai/chats/{chat['id']}/turns/{chat['turns'][0]['id']}/undo"
+    assert {x["status"] for x in c.post(url, json={}).json()["results"]} == {"undone"}
+    (left,) = c.get("/api/notes/").json()
+    assert (left["id"], left["title"], left["folder_id"]) == (nid, "Trip", None)
+
+
+@pytest.mark.parametrize("calls, message", [
+    ([("edit_note", {"id": 1, "old_string": "a", "new_string": "b"})], "not read this note"),
+    ([("read_note", {"id": 1}), ("edit_note", {"id": 1, "old_string": "Buy", "new_string": "b"})], "occurs 2 times"),
+    ([("read_note", {"id": 99})], "No note with id 99"),
+    ([("rewrite_note", {"id": 1})], '"body" is required'),
+    ([("rewrite_note", {"id": "1", "body": "x"})], "must be of type integer"),
+    ([("create_note", {"title": "TRIP", "body": ""})], "already exists"),
+    ([("create_note", {"title": "New", "body": "", "folder": "Nope"})], "No folder named"),
+    ([("nope", {})], "Unknown tool"),
+])
+def test_tool_mistakes_go_back_to_claude_and_change_nothing(claude, calls, message):
+    c, start = claude
+    assert note(c) == 1
+    fake = start(tools(*calls), text("sorry"))
+    turn = wait(c, send(c, "x"))["turns"][0]
+    result = fake.requests[-1]["messages"][-1]["content"][-1]
+    assert result["is_error"] and message in result["content"]
+    assert (turn["status"], turn["changes"], body(c, 1)) == ("done", [], "Buy milk\nBuy eggs")
+
+
+def test_cut_off_or_declined_answer_runs_no_tools(claude):
+    c, start = claude
+    nid = note(c)
+    for reason in ("max_tokens", "refusal"):
+        start((reason, tools(("delete_note", {"id": nid}))[1]))
+        turn = wait(c, send(c, "x"))["turns"][0]
+        assert turn["status"] == "error" and turn["changes"] == []
+
+
+def test_stop_then_continue_the_same_chat(claude):
+    c, start = claude
+    start("hang")
+    chat_id = send(c, "first")
+    assert c.post("/api/ai/chats/", json={"prompt": "y", "chat_id": chat_id}).status_code == 409
+    assert c.delete(f"/api/ai/chats/{chat_id}").status_code == 409
+    c.post(f"/api/ai/chats/{chat_id}/stop")
+    assert wait(c, chat_id)["turns"][0]["status"] == "stopped"
+    start(text("hello"))
+    send(c, "second", chat_id=chat_id)
+    assert [t["status"] for t in wait(c, chat_id)["turns"]] == ["stopped", "done"]
+    assert c.delete(f"/api/ai/chats/{chat_id}").status_code == 204
+    assert c.get(f"/api/ai/chats/{chat_id}").status_code == 404
+
+
+def test_unparseable_tool_input_is_asked_again(claude):
+    c, start = claude
+    start(ValueError("bad json"), text("fine"))
+    turn = wait(c, send(c, "x"))["turns"][0]
+    assert turn["status"] == "done" and [i["text"] for i in turn["items"]] == ["fine"]
+
+
+def test_restart_mid_run_leaves_a_history_that_can_continue():
+    from ai.chat import _repair
+
+    call = {"type": "tool_use", "id": "t1", "name": "read_note", "input": {}}
+    web = {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}
+    user = {"role": "user", "content": "x"}
+
+    messages = [user, {"role": "assistant", "content": [call]}]
+    _repair(messages)
+    assert messages[-1]["content"][0]["tool_use_id"] == "t1"
+
+    answered = [dict(b) for b in messages]
+    _repair(messages)
+    assert messages == answered
+
+    messages = [user, {"role": "assistant", "content": [web]}]
+    _repair(messages)
+    assert messages == [user]
+
+
+def test_without_a_claude_key_the_chat_is_off(client, monkeypatch):
+    from ai import storage_client
+    monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {"claude_api_key": "", "claude_model": ""})
+    assert client.get("/api/ai/chats/").json()["enabled"] is False
+    assert client.post("/api/ai/chats/", json={"prompt": "x"}).status_code == 503
+
+
+def test_request_is_valid_for_the_sdk():
+    """Every parameter is one the SDK's stream() takes."""
+    import inspect
+    from anthropic.resources.beta.messages import AsyncMessages
+    from ai import chat, note_tools
+
+    params = chat._params(
+        {"system": "s", "tools": note_tools.TOOL_DEFS, "messages": []}, {"model": "claude-opus-5-6", "effort": "low"},
+    )
+    assert set(params) <= set(inspect.signature(AsyncMessages.stream).parameters)
+    assert params["fallbacks"] == "default"

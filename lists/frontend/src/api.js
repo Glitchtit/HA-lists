@@ -119,17 +119,14 @@ export const deleteNoteTemplate = (id) =>
 export const applyNoteTemplate = (id, payload) =>
   api.post(`/note-templates/${id}/apply`, payload || null).then(r => r.data);
 
-// ── AI note actions ────────────────────────────────────────────────────────
-export const aiNoteSummarize    = (noteId) =>
-  api.post('/ai/notes/summarize', { note_id: noteId }).then(r => r.data);
-export const aiNoteContinue     = (noteId, prompt = '') =>
-  api.post('/ai/notes/continue', { note_id: noteId, prompt }).then(r => r.data);
-export const aiNoteRewrite      = (noteId, tone) =>
-  api.post('/ai/notes/rewrite', { note_id: noteId, tone }).then(r => r.data);
-export const aiNoteExtractTasks = (noteId, targetListId) =>
-  api.post('/ai/notes/extract-tasks', { note_id: noteId, target_list_id: targetListId }).then(r => r.data);
-export const aiNoteOutline      = (noteId) =>
-  api.post('/ai/notes/outline', { note_id: noteId }).then(r => r.data);
+// ── Note chat ──────────────────────────────────────────────────────────────
+export const getAiChats = () => api.get('/ai/chats/').then(r => r.data);
+export const getAiChat = (id) => api.get(`/ai/chats/${id}`).then(r => r.data);
+export const deleteAiChat = (id) => api.delete(`/ai/chats/${id}`);
+export const sendAiMessage = (data) => api.post('/ai/chats/', data).then(r => r.data);
+export const stopAiChat = (id) => api.post(`/ai/chats/${id}/stop`);
+export const undoAiChanges = (id, turnId, data) =>
+  api.post(`/ai/chats/${id}/turns/${turnId}/undo`, data).then(r => r.data);
 
 // ── Boards ─────────────────────────────────────────────────────────────────
 export const listBoards = (params = {}) =>

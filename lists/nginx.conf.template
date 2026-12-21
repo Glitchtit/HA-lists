@@ -20,7 +20,7 @@ http {
 
     map $request_uri $is_routine {
         default                                                       0;
-        ~^/api/(health|persons)                                       1;
+        ~^/api/(health|persons|ai/chats)                              1;
         ~\.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)(\?|$) 1;
     }
 

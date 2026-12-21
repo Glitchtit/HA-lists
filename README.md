@@ -23,7 +23,7 @@
 - **Spiciness-based AI breakdown** — rate an item 1–5 🌶️ and press **Break down**: the AI splits it into subtasks, with more and smaller steps the spicier it is. Re-running replaces the earlier AI subtasks.
 - **More Goblin-Tools-style helpers** — an AI time estimate per item, a brain-dump compiler that turns pasted text into list items, and a tone rewriter (formal, casual, concise, kind, firm) for item notes.
 - **Household assignment** — assign items to any Home Assistant person; people are synced from HA at startup and every 6 hours.
-- **Markdown notes** — wikilinks with backlinks, embeds, aliases, tags, frontmatter properties, daily notes with a calendar, note templates, a graph view, callouts, KaTeX and Mermaid. AI can summarize, continue, rewrite or outline a note, or pull its tasks into a list.
+- **Markdown notes** — wikilinks with backlinks, embeds, aliases, tags, frontmatter properties, daily notes with a calendar, note templates, a graph view, callouts, KaTeX and Mermaid. An AI chat (Claude) finds, writes and changes notes for you, and every change can be undone.
 - **Boards** — a canvas of cards, lists, notes, images, files, groups and links to other boards, joined with edges. Cards snap into alignment and come from a small template library.
 - **Search and tabs** — Ctrl+K searches boards, notes and cards; open lists, notes and boards stay in a tab strip you can pin and save as workspaces.
 
@@ -48,7 +48,7 @@
 |--------|---------|-------------|
 | `debug` | `false` | Verbose backend logging |
 | `timezone` | `""` | Timezone for dates and daily notes; empty uses Home Assistant's timezone |
-| `ai_provider` | `gemini` | AI backend for breakdown, estimates, compile and note helpers: `gemini`, `claude` or `ollama` |
+| `ai_provider` | `gemini` | AI backend for breakdown, estimates and compile: `gemini`, `claude` or `ollama`. The note chat always uses Claude and needs `ai_claude_api_key` |
 | `ai_gemini_api_key` / `ai_gemini_model` | `""` / `gemini-3.6-flash` | Google Gemini API key and model |
 | `ai_claude_api_key` / `ai_claude_model` | `""` / `claude-haiku-5-5` | Anthropic API key and model |
 | `ai_ollama_url` / `ai_ollama_model` | `""` / `llama3` | Base URL and model of a local Ollama server |

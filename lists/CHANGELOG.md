@@ -1,3 +1,9 @@
+## 1.6.0
+
+- Notes have an AI chat in place of the Summarize, Continue, Rewrite, Extract tasks and Outline buttons. Tell Claude what you want: it can find, read, write, rename, move and delete notes, and look things up on the web
+- The chat knows which note is open and which text is selected, and lists every change it made, each with an Undo button. Deleted notes are archived
+- The chat always uses Claude and needs `ai_claude_api_key`, whatever `ai_provider` is set to
+
 ## 1.5.0
 
 - Notes can be edited in the preview, now called View. Click a table cell to fill it in: Enter saves, Tab saves and moves to the next cell, Escape cancels

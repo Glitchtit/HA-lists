@@ -384,6 +384,14 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE INDEX IF NOT EXISTS idx_notes_folder ON notes(folder_id);
 CREATE INDEX IF NOT EXISTS idx_notes_title  ON notes(title);
 
+-- One row per note chat; data is the whole chat as JSON (see ai/chat.py).
+CREATE TABLE IF NOT EXISTS ai_chats (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    data       TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS note_links (
     source_note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
     target_title   TEXT    NOT NULL,

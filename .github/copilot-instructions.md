@@ -99,7 +99,7 @@ Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
 | `tags.py` | `/api/tags` | CRUD |
 | `persons.py` | `/api/persons` | Read + `/me` (current HA user) + `/sync` |
 | `ai.py` | `/api/ai` | `breakdown` + `compile` (async jobs, poll `GET /api/ai/jobs/{id}`), `estimate` + `formalize` (sync) |
-| `notes_ai.py` | `/api/ai/notes` | `summarize`, `continue`, `rewrite`, `outline`, `extract-tasks` (sync) |
+| `ai_chat.py` | `/api/ai/chats` | Note chat: send a message (starts a background run), poll the chat, stop, delete, undo changes |
 | `notes.py` | `/api/notes` | CRUD + daily notes/calendar, backlinks, outgoing/unlinked mentions, aliases, tags, query, graph, vault stats |
 | `boards.py` | `/api/boards` | CRUD + nodes, edges, group translate, bulk positions, viewport, attachments |
 | `search.py` | `/api` | `GET /api/search` (SQLite FTS5) + board backlinks |
@@ -108,7 +108,7 @@ Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
 
 Shared helpers: `routers/_crud.py` — `apply_update()` (dynamic partial UPDATE) and `coerce_bool_cols()` (SQLite INTEGER → Python bool); `routers/_duplicate.py` — deep-duplicate for folders/lists/items; `routers/_wikilinks.py` — wikilink extraction.
 
-AI plumbing lives in `app/ai/`: `provider.py` (Gemini/Claude/Ollama calls), `prompts.py`, `jobs.py` (in-memory job registry, single-flight per kind and item/list), `storage_client.py` (options reader).
+AI plumbing lives in `app/ai/`: `provider.py` (Gemini/Claude/Ollama calls), `prompts.py`, `jobs.py` (in-memory job registry, single-flight per kind and item/list), `storage_client.py` (options reader), `chat.py` (note chat: Claude agent loop, saved as JSON in `ai_chats`; the API history must stay append-only), `note_tools.py` (the chat's note tools and undo). The chat always uses Claude, whatever `ai_provider` says.
 
 ## Frontend structure
 

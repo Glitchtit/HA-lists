@@ -81,6 +81,7 @@ async def lifespan(app: FastAPI):
     db_tables = database.initialize()
     logger.info("Database ready (%d tables)", db_tables)
 
+    from ai import chat
     from routers.persons import sync_persons_from_ha
     try:
         persons = await sync_persons_from_ha()
@@ -93,6 +94,7 @@ async def lifespan(app: FastAPI):
     yield
 
     sync_task.cancel()
+    await chat.shutdown()
     database.close_connection()
     logger.info("Lists API shutdown")
 
@@ -142,8 +144,9 @@ async def global_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
-from routers import folders, health, items, lists as lists_router, notes, notes_ai, persons, subtasks, tags
+from routers import folders, health, items, lists as lists_router, notes, persons, subtasks, tags
 from routers import ai as ai_router
+from routers import ai_chat
 from routers import boards
 from routers import search as search_router
 from routers import board_templates
@@ -158,7 +161,7 @@ app.include_router(tags.router)
 app.include_router(persons.router)
 app.include_router(ai_router.router)
 app.include_router(notes.router)
-app.include_router(notes_ai.router)
+app.include_router(ai_chat.router)
 app.include_router(boards.router)
 app.include_router(search_router.router)
 app.include_router(board_templates.router)

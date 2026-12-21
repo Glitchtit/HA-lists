@@ -199,25 +199,6 @@ class TestItems:
         assert r.status_code == 201
         assert r.json()["sort_order"] == 42
 
-    def test_item_added_after_extract_tasks_lands_at_end(self, client, monkeypatch):
-        from ai import jobs, provider, storage_client
-        jobs.reset_for_tests()
-        monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {
-            "provider": "gemini", "gemini_api_key": "t", "gemini_model": "m",
-            "ollama_url": "", "ollama_model": "", "claude_api_key": "", "claude_model": ""})
-        monkeypatch.setattr(provider, "call_ai_json", lambda *a, **k: {"tasks": ["Buy milk", "Call bank"]})
-        list_id = self._fresh_list(client)
-        client.post("/api/items/", json={"list_id": list_id, "title": "Existing"})
-        note_id = client.post("/api/notes/", json={"title": "N", "body": "x"}).json()["id"]
-        r = client.post(
-            "/api/ai/notes/extract-tasks",
-            json={"note_id": note_id, "target_list_id": list_id},
-        )
-        assert r.status_code == 200
-        client.post("/api/items/", json={"list_id": list_id, "title": "Added later"})
-        titles = [i["title"] for i in client.get("/api/items/", params={"list_id": list_id}).json()]
-        assert titles[-1] == "Added later"
-
     def test_item_added_after_duplicate_lands_at_end(self, client):
         list_id = self._fresh_list(client)
         item_id = client.post(
