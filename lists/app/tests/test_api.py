@@ -627,6 +627,42 @@ class TestDuplicate:
         # The original "Itinerary" still exists, so links to it stay as they are.
         assert client.get(f"/api/notes/{pack}").json()["body"] == "see [[Itinerary]]"
 
+    def test_duplicate_list_skips_archived_items(self, client):
+        list_id = client.post("/api/lists/", json={"name": "L"}).json()["id"]
+        item_ids = [
+            client.post(
+                "/api/items/", json={"list_id": list_id, "title": f"It{i}"}
+            ).json()["id"]
+            for i in range(3)
+        ]
+        for iid in item_ids[1:]:
+            client.patch(f"/api/items/{iid}", json={"status": "archived"})
+
+        new_list_id = client.post(f"/api/lists/{list_id}/duplicate").json()["id"]
+        # No status filter: every status the copy has is returned.
+        copied = client.get(f"/api/items/?list_id={new_list_id}").json()
+        assert [i["title"] for i in copied] == ["It0"]
+        assert all(i["status"] != "archived" for i in copied)
+        assert len(copied) == 1
+
+    def test_duplicate_folder_skips_archived_lists(self, client):
+        folder_id = client.post("/api/folders/", json={"name": "F"}).json()["id"]
+        active_id = client.post(
+            "/api/lists/", json={"name": "Active", "folder_id": folder_id}
+        ).json()["id"]
+        archived_id = client.post(
+            "/api/lists/", json={"name": "Archived", "folder_id": folder_id}
+        ).json()["id"]
+        client.patch(f"/api/lists/{archived_id}", json={"archived": True})
+
+        new_folder_id = client.post(f"/api/folders/{folder_id}/duplicate").json()["id"]
+        new_lists = [
+            l
+            for l in client.get("/api/lists/?include_archived=true").json()
+            if l["folder_id"] == new_folder_id
+        ]
+        assert [l["name"] for l in new_lists] == ["Active"]
+
 
 class TestTagRenameCollision:
     def test_rename_to_existing_name_returns_409(self, client):

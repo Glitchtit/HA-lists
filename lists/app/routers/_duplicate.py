@@ -121,7 +121,8 @@ def duplicate_list(
 
     item_ids = [
         r["id"] for r in conn.execute(
-            "SELECT id FROM items WHERE list_id = ? ORDER BY sort_order, id",
+            "SELECT id FROM items WHERE list_id = ? AND status IS NOT 'archived' "
+            "ORDER BY sort_order, id",
             (list_id,),
         ).fetchall()
     ]
@@ -158,7 +159,8 @@ def duplicate_folder(
 
     list_ids = [
         r["id"] for r in conn.execute(
-            "SELECT id FROM lists WHERE folder_id = ? ORDER BY sort_order, id",
+            "SELECT id FROM lists WHERE folder_id = ? "
+            "AND COALESCE(archived, 0) = 0 ORDER BY sort_order, id",
             (folder_id,),
         ).fetchall()
     ]
