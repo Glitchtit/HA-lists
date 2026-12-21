@@ -178,7 +178,7 @@ async def board_backlinks(board_id: int) -> dict[str, Any]:
           FROM board_nodes n
           JOIN boards b ON b.id = n.board_id
          WHERE n.kind = 'card' AND n.board_id != ?
-           AND LOWER(COALESCE(n.body,'')) LIKE ?
+           AND ulower(COALESCE(n.body,'')) LIKE ?
         """,
         (board_id, f"%[[{name.lower()}%"),
     ).fetchall()
@@ -244,7 +244,7 @@ async def note_board_backlinks(note_id: int) -> dict[str, Any]:
                b.name AS board_name, b.icon AS board_icon
           FROM board_nodes n
           JOIN boards b ON b.id = n.board_id
-         WHERE n.kind = 'card' AND LOWER(COALESCE(n.body,'')) LIKE ?
+         WHERE n.kind = 'card' AND ulower(COALESCE(n.body,'')) LIKE ?
         """,
         (f"%[[{title.lower()}%",),
     ).fetchall()

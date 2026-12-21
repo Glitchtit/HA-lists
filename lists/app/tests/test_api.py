@@ -1139,6 +1139,23 @@ class TestBacklinks:
         assert r.status_code == 200
         assert r.json()["note_id"] == nid
 
+    def test_resolve_folds_umlauts(self, client):
+        """WRE-979: SQLite's LOWER() is ASCII-only, so Ä/Ö must still fold."""
+        nid = client.post("/api/notes/", json={"title": "Äidin synttärit"}).json()["id"]
+        r = client.get("/api/notes/resolve", params={"title": "äidin synttärit"})
+        assert r.status_code == 200
+        assert r.json()["note_id"] == nid
+
+    def test_backlinks_for_umlaut_title(self, client):
+        """A note whose body links [[äidin synttärit]] backlinks the Ä note."""
+        a = client.post(
+            "/api/notes/", json={"title": "A", "body": "see [[äidin synttärit]]"}
+        ).json()["id"]
+        b = client.post("/api/notes/", json={"title": "Äidin synttärit"}).json()["id"]
+        bls = client.get(f"/api/notes/{b}/backlinks").json()
+        assert len(bls) == 1
+        assert bls[0]["note_id"] == a
+
     def test_embed_vs_wikilink(self, client):
         a = client.post(
             "/api/notes/", json={"title": "A", "body": "![[B]] and [[B]]"}
@@ -2169,6 +2186,18 @@ class TestSearchAndBacklinks:
         bl = client.get(f"/api/notes/{nid}/board_backlinks").json()
         assert len(bl["refs"]) == 1
         assert len(bl["cards"]) == 1
+
+    def test_note_board_backlinks_folds_umlauts(self, client):
+        """WRE-979: a card body [[Äiti]] must backlink the note Äiti."""
+        nid = self._note(client, "Äiti")
+        bid = self._board(client, "Canvas")
+        client.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": "c", "body": "see [[Äiti]] please"},
+        )
+        bl = client.get(f"/api/notes/{nid}/board_backlinks").json()
+        assert len(bl["cards"]) == 1
+        assert bl["cards"][0]["board_id"] == bid
 
 
 class TestBoardTemplates:
