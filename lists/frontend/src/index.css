@@ -140,6 +140,25 @@ input[type="range"].spice::-moz-range-thumb {
   accent-color: var(--brand-cobalt-400);
 }
 
+/* Notes: click-to-edit in View */
+.note-editable { cursor: text; border-radius: 4px; }
+.note-editable:hover { background: var(--bg-2); }
+.note-editable:focus-visible { outline: 2px solid var(--brand-cobalt-400); outline-offset: 1px; }
+.note-append { min-height: 6em; margin-top: 0.75em; color: var(--fg-3); font-size: 0.875em; }
+.note-edit-field {
+  display: block;
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  background: var(--bg-0);
+  color: var(--fg-1);
+  font: inherit;
+  line-height: inherit;
+  outline: 2px solid var(--brand-cobalt-400);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* Callouts — Obsidian-style */
 .callout {
   border-left: 3px solid var(--fg-4);

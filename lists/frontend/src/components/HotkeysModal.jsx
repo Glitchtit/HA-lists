@@ -3,7 +3,7 @@ const SHORTCUTS = [
     { keys: ['Ctrl', 'K'], desc: 'Open command palette / global search' },
     { keys: ['Ctrl', 'N'], desc: 'New note' },
     { keys: ['Ctrl', 'Alt', 'T'], desc: "Open today's daily note" },
-    { keys: ['Ctrl', 'Enter'], desc: 'Toggle preview/split in note editor' },
+    { keys: ['Ctrl', 'Enter'], desc: 'Toggle view/split in note editor' },
     { keys: ['?'], desc: 'Open this shortcuts help' },
     { keys: ['Esc'], desc: 'Close palettes / modals' },
   ]},

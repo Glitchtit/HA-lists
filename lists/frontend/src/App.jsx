@@ -34,8 +34,9 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const [compileOpen, setCompileOpen] = useState(false)
   const [rewriteConfirm, setRewriteConfirm] = useState(null)
-  const [editorMode, setEditorMode] = useState('preview') // 'split'|'source'|'preview'
+  const [editorMode, setEditorMode] = useState('view') // 'split'|'source'|'view'
   const [noteBodyVersion, setNoteBodyVersion] = useState(0)
+  const noteSaveRef = useRef(Promise.resolve())
   const noteDraftRef = useRef(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [recent, setRecent] = useState(() => {
@@ -182,8 +183,11 @@ export default function App() {
   async function handleNoteChange(partial) {
     if (!activeNote) return
     try {
-      const updated = await api.updateNote(activeNote.id, partial)
-      setActiveNote(updated)
+      // One save at a time: a late older body must not overwrite a newer one.
+      const save = noteSaveRef.current.then(() => api.updateNote(activeNote.id, partial))
+      noteSaveRef.current = save.catch(() => {})
+      const updated = await save
+      setActiveNote((cur) => (cur?.id === updated.id ? updated : cur))
       if ('title' in partial || 'pinned' in partial || 'archived' in partial || 'folder_id' in partial || 'icon' in partial) {
         await loadTopLevel()
       }
@@ -351,7 +355,7 @@ export default function App() {
     flashToast(`🎲 ${pick.title || 'Untitled note'}`)
   }
 
-  // ── Keyboard shortcuts (Ctrl+N new note, Ctrl+Enter toggle preview, Ctrl+Alt+T daily note) ──
+  // ── Keyboard shortcuts (Ctrl+N new note, Ctrl+Enter toggle view/split, Ctrl+Alt+T daily note) ──
   useEffect(() => {
     function onKey(e) {
       const t = e.target
@@ -382,7 +386,7 @@ export default function App() {
       } else if (ctrl && !e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) {
         // Ctrl+F: switch to split mode (if needed) so CodeMirror's own
         // search panel (registered via @codemirror/search) can take over.
-        if (activeEntity?.kind === 'note' && editorMode === 'preview') {
+        if (activeEntity?.kind === 'note' && editorMode === 'view') {
           setEditorMode('split')
           requestAnimationFrame(() => {
             const cm = document.querySelector('.cm-editor .cm-content')
@@ -400,7 +404,7 @@ export default function App() {
       } else if (ctrl && e.key === 'Enter') {
         if (activeEntity?.kind !== 'note') return
         e.preventDefault()
-        setEditorMode((m) => (m === 'preview' ? 'split' : 'preview'))
+        setEditorMode((m) => (m === 'view' ? 'split' : 'view'))
       }
     }
     window.addEventListener('keydown', onKey)

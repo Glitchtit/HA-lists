@@ -66,6 +66,7 @@ function walk(parent) {
 
     const wrapper = {
       type: 'callout',
+      position: node.position,
       data: {
         hName: 'div',
         hProperties: { className: `callout callout-${type}`, 'data-callout': type },

@@ -1,3 +1,9 @@
+## 1.5.0
+
+- Notes can be edited in the preview, now called View. Click a table cell to fill it in: Enter saves, Tab saves and moves to the next cell, Escape cancels
+- In View, click any other text to edit its markdown (Ctrl+Enter or clicking elsewhere saves), or click below the note to add more
+- Note changes are saved one at a time, so quick edits can't overwrite each other
+
 ## 1.4.33
 
 - Links in notes and on board cards are blue and underlined. Before, they looked like plain text

@@ -57,7 +57,7 @@ export default function NoteEditor({
 
   // Refresh autocomplete caches when a note saves (title might have changed)
   useEffect(() => { invalidateNoteCache(); invalidateTagCache(); }, [note?.id, note?.title]);
-  const [modeState, setModeState] = useState('preview'); // 'split' | 'source' | 'preview'
+  const [modeState, setModeState] = useState('view'); // 'split' | 'source' | 'view'
   const mode = modeProp ?? modeState;
   const setMode = (m) => { if (onModeChange) onModeChange(m); else setModeState(m); };
   const [draftTitle, setDraftTitle] = useState(note?.title || '');
@@ -95,7 +95,7 @@ export default function NoteEditor({
   const stats = useMemo(() => countStats(draftBody), [draftBody]);
 
   async function extractSelection() {
-    if (mode === 'preview') {
+    if (mode === 'view') {
       // Selection is in CodeMirror — make sure it's mounted.
       return null;
     }
@@ -158,7 +158,7 @@ export default function NoteEditor({
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         />
         <div className="flex overflow-hidden rounded-lg border border-line-1 bg-surface-2 text-xs">
-          {['source', 'split', 'preview'].map((m) => (
+          {['source', 'split', 'view'].map((m) => (
             <button
               key={m}
               type="button"
@@ -172,7 +172,7 @@ export default function NoteEditor({
       </div>
 
       <div className="flex min-h-0 flex-1">
-        {mode !== 'preview' && (
+        {mode !== 'view' && (
           <div className={`min-w-0 ${mode === 'split' ? 'w-1/2 border-r border-line-1' : 'w-full'}`}>
             <NoteSource
               ref={sourceRef}
@@ -194,7 +194,7 @@ export default function NoteEditor({
               onNoteSelect={onNoteSelect}
               onEmbedResolve={onEmbedFetch}
               onToggleChecklist={handleToggleChecklist}
-              onBodyChange={(next) => { setDraftBody(next); commitBody(next); }}
+              onBodyChange={(next) => { setDraftBody(next); onChange && onChange({ body: next }); }}
               visitedEmbeds={new Set(note.id != null ? [note.id] : [])}
             />
           </div>

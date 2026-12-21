@@ -30,7 +30,7 @@ npm run dev      # dev server — proxies /api to localhost:8100
 npm run build    # production build to dist/
 ```
 
-No tests or linter are configured.
+No linter is configured. Only the table-cell logic has tests: `node --test src/components/notes/tableCell.test.js`.
 
 ### Integration helper tests
 
@@ -118,7 +118,7 @@ Unlike other apps in the ecosystem, Lists splits UI into components rather than 
 - `components/Sidebar.jsx` — folder tree with lists, notes and boards.
 - `components/ItemList.jsx` — items for selected list.
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
-- `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), markdown preview, backlinks, graph, templates.
+- `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.
 - `components/boards/` — `BoardView.jsx` (ReactFlow) and per-kind node components in `nodes/`.
 - `components/search/CommandPalette.jsx` — global search.
 - `api.js` — centralized Axios client; reads `<meta name="ingress-path">` at startup.

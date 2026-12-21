@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -16,6 +16,7 @@ import PropertiesPanel from './PropertiesPanel';
 import Wikilink from './Wikilink';
 import DataviewBlock from './DataviewBlock';
 import { parseFrontmatter } from './frontmatter';
+import { AppendBlock, EditableBlock, EditableCell, EditContext, rehypeEditable } from './editable';
 
 function findCheckboxInput(el) {
   const isCheckbox = (n) =>
@@ -194,10 +195,24 @@ export default function NotePreview({
     () => [remarkGfm, remarkBreaks, remarkMath, remarkEmbed, remarkWikilink, remarkCallout],
     [],
   );
+  const editable = !!onBodyChange;
   const rehypePlugins = useMemo(
-    () => [[rehypeTaskOffsets, { shift }], rehypeKatex, rehypeHighlight],
-    [shift],
+    () => [
+      [rehypeTaskOffsets, { shift }],
+      ...(editable ? [[rehypeEditable, { shift }]] : []),
+      rehypeKatex,
+      rehypeHighlight,
+    ],
+    [shift, editable],
   );
+  const [editing, setEditing] = useState(null);
+
+  // Read through a ref so `components` never changes: new component functions
+  // would remount the whole note, closing an open field and losing clicks.
+  const handlers = useRef(null);
+  handlers.current = {
+    onWikilinkClick, onWikilinkOpenInBackground, onNoteSelect, onEmbedResolve, onToggleChecklist, visitedEmbeds,
+  };
 
   const components = useMemo(() => ({
     a({ node, href, children, ...props }) {
@@ -208,9 +223,9 @@ export default function NotePreview({
           <Wikilink
             title={wl}
             anchor={anchor}
-            onClick={onWikilinkClick}
-            onOpenInBackground={onWikilinkOpenInBackground}
-            onResolve={onEmbedResolve}
+            onClick={handlers.current.onWikilinkClick}
+            onOpenInBackground={handlers.current.onWikilinkOpenInBackground}
+            onResolve={handlers.current.onEmbedResolve}
           >
             {children}
           </Wikilink>
@@ -238,7 +253,7 @@ export default function NotePreview({
         return (
           <DataviewBlock
             code={text}
-            onSelect={(id) => onNoteSelect && onNoteSelect(id)}
+            onSelect={(id) => handlers.current.onNoteSelect?.(id)}
           />
         );
       }
@@ -254,17 +269,21 @@ export default function NotePreview({
       const { checked, disabled, ...inputProps } = props;
       const raw = props['data-offset'] ?? node?.properties?.dataOffset;
       const offset = raw === undefined ? NaN : Number(raw);
-      const canToggle = !!onToggleChecklist && Number.isFinite(offset);
+      const canToggle = !!handlers.current.onToggleChecklist && Number.isFinite(offset);
       return (
         <input
           {...inputProps}
           checked={!!checked}
           disabled={!canToggle}
-          onChange={() => { if (canToggle) onToggleChecklist(offset); }}
+          onChange={() => { if (canToggle) handlers.current.onToggleChecklist(offset); }}
         />
       );
     },
     div({ node, className, children, ...props }) {
+      const { dataBlock, dataFrom, dataTo } = node?.properties || {};
+      if (dataBlock) {
+        return <EditableBlock id={dataBlock} from={dataFrom} to={dataTo}>{children}</EditableBlock>;
+      }
       const embedTitle = props['data-embed'];
       const embedAnchor = props['data-embed-anchor'] || node?.properties?.['dataEmbedAnchor'] || '';
       if (embedTitle) {
@@ -272,9 +291,9 @@ export default function NotePreview({
           <Embed
             title={embedTitle}
             anchor={embedAnchor}
-            onEmbedResolve={onEmbedResolve}
-            onWikilinkClick={onWikilinkClick}
-            visitedEmbeds={visitedEmbeds}
+            onEmbedResolve={handlers.current.onEmbedResolve}
+            onWikilinkClick={handlers.current.onWikilinkClick}
+            visitedEmbeds={handlers.current.visitedEmbeds}
           />
         );
       }
@@ -284,13 +303,15 @@ export default function NotePreview({
         </div>
       );
     },
+    td: makeCell('td'),
+    th: makeCell('th'),
     h1: makeHeading('h1'),
     h2: makeHeading('h2'),
     h3: makeHeading('h3'),
     h4: makeHeading('h4'),
     h5: makeHeading('h5'),
     h6: makeHeading('h6'),
-  }), [onWikilinkClick, onWikilinkOpenInBackground, onNoteSelect, onEmbedResolve, onToggleChecklist, visitedEmbeds]);
+  }), [simplified]);
 
   return (
     <div className={`note-preview ${lightBg ? 'prose-neutral' : 'prose prose-invert'} max-w-none text-ink-1 ${isEmbed ? 'note-preview-embed' : ''}`}>
@@ -301,15 +322,25 @@ export default function NotePreview({
           onBodyChange={onBodyChange}
         />
       )}
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
-        components={components}
-      >
-        {cleanBody}
-      </ReactMarkdown>
+      <EditContext.Provider value={{ body: body || '', editing, setEditing, onBodyChange }}>
+        <ReactMarkdown
+          remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins}
+          components={components}
+        >
+          {cleanBody}
+        </ReactMarkdown>
+        {editable && <AppendBlock />}
+      </EditContext.Provider>
     </div>
   );
+}
+
+function makeCell(Tag) {
+  return function Cell({ node, children, ...props }) {
+    if (node?.properties?.dataCell === undefined) return <Tag {...props}>{children}</Tag>;
+    return <EditableCell tag={Tag} node={node} {...props}>{children}</EditableCell>;
+  };
 }
 
 function makeHeading(Tag) {
