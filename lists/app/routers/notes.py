@@ -145,7 +145,8 @@ async def get_or_create_daily_note(date: str | None = None, folder_id: int | Non
 
     conn = get_connection()
     row = conn.execute(
-        "SELECT id FROM notes WHERE ulower(title) = ulower(?) ORDER BY id ASC LIMIT 1",
+        "SELECT id FROM notes WHERE ulower(title) = ulower(?)"
+        " ORDER BY COALESCE(archived, 0), id LIMIT 1",
         (iso,),
     ).fetchone()
     if row:
@@ -484,7 +485,8 @@ async def resolve_note(title: str):
     """
     conn = get_connection()
     row = conn.execute(
-        "SELECT id FROM notes WHERE ulower(title) = ulower(?) ORDER BY id ASC LIMIT 1",
+        "SELECT id FROM notes WHERE ulower(title) = ulower(?)"
+        " ORDER BY COALESCE(archived, 0), id LIMIT 1",
         (title,),
     ).fetchone()
     if not row:
@@ -493,7 +495,7 @@ async def resolve_note(title: str):
                  FROM note_aliases a
                  JOIN notes n ON n.id = a.note_id
                 WHERE ulower(a.alias) = ulower(?)
-                ORDER BY n.id ASC
+                ORDER BY COALESCE(n.archived, 0), n.id
                 LIMIT 1""",
             (title,),
         ).fetchone()
@@ -556,14 +558,16 @@ async def get_outgoing_links(note_id: int):
     for r in rows:
         title = r["target_title"]
         match = conn.execute(
-            "SELECT id, title, icon FROM notes WHERE ulower(title) = ulower(?) LIMIT 1",
+            "SELECT id, title, icon FROM notes WHERE ulower(title) = ulower(?)"
+            " ORDER BY COALESCE(archived, 0), id LIMIT 1",
             (title,),
         ).fetchone()
         if not match:
             alias = conn.execute(
                 """SELECT n.id, n.title, n.icon FROM note_aliases a
                      JOIN notes n ON n.id = a.note_id
-                    WHERE ulower(a.alias) = ulower(?) LIMIT 1""",
+                    WHERE ulower(a.alias) = ulower(?)
+                    ORDER BY COALESCE(n.archived, 0), n.id LIMIT 1""",
                 (title,),
             ).fetchone()
             match = alias

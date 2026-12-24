@@ -958,6 +958,20 @@ class TestNotes:
         assert by_target["Ghost"]["link_type"] == "embed"
         assert by_target["Bumble"]["note_id"] == c
 
+    def test_outgoing_link_prefers_active_note_over_archived(self, client):
+        """WRE-1061: a wikilink resolves to the active note, not the archived one."""
+        old = client.post("/api/notes/", json={"title": "Groceries"}).json()["id"]
+        client.patch(f"/api/notes/{old}", json={"archived": True})
+        new = client.post("/api/notes/", json={"title": "Groceries"}).json()["id"]
+        source = client.post(
+            "/api/notes/", json={"title": "Source", "body": "[[Groceries]]"}
+        ).json()["id"]
+
+        r = client.get(f"/api/notes/{source}/outgoing")
+        assert r.status_code == 200
+        by_target = {row["target_title"]: row for row in r.json()}
+        assert by_target["Groceries"]["note_id"] == new
+
     def test_unlinked_mentions(self, client):
         target = client.post("/api/notes/", json={"title": "Project Atlas"}).json()["id"]
         # Linked: mentions and wikilinks → should NOT appear in unlinked
@@ -1196,6 +1210,15 @@ class TestBacklinks:
         assert second > first
         r = client.get("/api/notes/resolve", params={"title": "Dup"})
         assert r.json()["note_id"] == first
+
+    def test_resolve_prefers_active_note_over_archived(self, client):
+        """WRE-1061: after archiving a note, [[Title]] resolves to the new one."""
+        old = client.post("/api/notes/", json={"title": "Groceries"}).json()["id"]
+        client.patch(f"/api/notes/{old}", json={"archived": True})
+        new = client.post("/api/notes/", json={"title": "Groceries"}).json()["id"]
+        assert new > old
+        r = client.get("/api/notes/resolve", params={"title": "Groceries"})
+        assert r.json()["note_id"] == new
 
     def test_resolve_unknown(self, client):
         r = client.get("/api/notes/resolve", params={"title": "Nope"})
@@ -2152,6 +2175,15 @@ class TestSearchAndBacklinks:
         )
         res = client.get("/api/search", params={"q": "pricing"}).json()["results"]
         assert any(r["type"] == "card" and r["board_id"] == bid for r in res)
+
+    def test_search_without_entity_type_still_returns_cards(self, client):
+        """entity_type=None must leave what the endpoint returns unchanged."""
+        bid = self._board(client, "Pantry")
+        self._note(client, "Milk", "Buy milk")
+        client.post(f"/api/boards/{bid}/nodes", json={"kind": "card", "title": "Milk", "body": "milk"})
+        res = client.get("/api/search", params={"q": "milk"}).json()["results"]
+        types = {r["type"] for r in res}
+        assert "card" in types and "note" in types
 
     def test_search_ignores_deleted_note(self, client):
         nid = self._note(client, "EphemeralTopic", "about clouds")

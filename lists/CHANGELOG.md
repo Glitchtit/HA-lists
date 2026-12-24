@@ -1,3 +1,12 @@
+## 1.6.1
+
+- A [[link]] to a note's name opens the current note, not an older deleted one with the same name
+- Claude's note search finds the notes even when many board cards contain the same word
+- Messages sent to the chat, Undo and deletes appear in the add-on log again; only the background refreshes are left out
+- When a chat message is too long, the error says why instead of "Request failed with status code 422"
+- Claude also lists notes that sit in an archived folder, under that folder, instead of under (no folder)
+- Maths in notes is rendered with an updated HTML parser (parse5 8.1.1) that fixes a published denial-of-service flaw
+
 ## 1.6.0
 
 - Notes have an AI chat in place of the Summarize, Continue, Rewrite, Extract tasks and Outline buttons. Tell Claude what you want: it can find, read, write, rename, move and delete notes, and look things up on the web

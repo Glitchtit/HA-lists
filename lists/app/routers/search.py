@@ -58,11 +58,18 @@ def _snippet(body: str, needle: str, max_len: int = _SNIPPET_MAX) -> str:
 
 
 @router.get("/search")
-async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str, Any]:
+async def search(
+    q: str = Query("", min_length=0), limit: int = 20, entity_type: str | None = None
+) -> dict[str, Any]:
     """Unified search across boards, notes, and card bodies.
 
     Returns ``{results: [...]}`` ordered by FTS rank. Each result has
     ``{type, id, title, snippet, board_id?}``.
+
+    ``entity_type`` (a plain parameter, not a ``Query`` — the note chat's
+    ``search_notes`` tool calls this function directly) keeps only rows of
+    that type, and the limit applies after the filter, so a common word in
+    many cards cannot push a matching note out of the results.
     """
     q = (q or "").strip()
     limit = max(1, min(limit, 50))
@@ -94,10 +101,11 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
                            SELECT 1 FROM boards b
                             WHERE b.id = search_index.board_id
                               AND COALESCE(b.archived, 0) = 1))
+                       AND (? IS NULL OR entity_type = ?)
                      ORDER BY rank
                      LIMIT ?
                     """,
-                    (fts_q, limit),
+                    (fts_q, entity_type, entity_type, limit),
                 ).fetchall()
                 for r in rows:
                     snip = r["snip"] or _snippet(r["body"] or "", q)
@@ -118,19 +126,22 @@ async def search(q: str = Query("", min_length=0), limit: int = 20) -> dict[str,
         like = f"%{q}%"
         rows = conn.execute(
             """
-            SELECT 'board' AS type, id, name AS title, '' AS body, id AS board_id
-              FROM boards WHERE name LIKE ? AND COALESCE(archived,0)=0
-            UNION ALL
-            SELECT 'note', id, title, COALESCE(body,''), NULL
-              FROM notes WHERE (title LIKE ? OR body LIKE ?) AND COALESCE(archived,0)=0
-            UNION ALL
-            SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id
-              FROM board_nodes
-             WHERE kind='card' AND (COALESCE(title,'') LIKE ? OR COALESCE(body,'') LIKE ?)
-               AND board_id NOT IN (SELECT id FROM boards WHERE COALESCE(archived,0)=1)
-            LIMIT ?
+            SELECT * FROM (
+                SELECT 'board' AS type, id, name AS title, '' AS body, id AS board_id
+                  FROM boards WHERE name LIKE ? AND COALESCE(archived,0)=0
+                UNION ALL
+                SELECT 'note', id, title, COALESCE(body,''), NULL
+                  FROM notes WHERE (title LIKE ? OR body LIKE ?) AND COALESCE(archived,0)=0
+                UNION ALL
+                SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id
+                  FROM board_nodes
+                 WHERE kind='card' AND (COALESCE(title,'') LIKE ? OR COALESCE(body,'') LIKE ?)
+                   AND board_id NOT IN (SELECT id FROM boards WHERE COALESCE(archived,0)=1)
+            )
+             WHERE (? IS NULL OR type = ?)
+             LIMIT ?
             """,
-            (like, like, like, like, like, limit),
+            (like, like, like, like, like, entity_type, entity_type, limit),
         ).fetchall()
         for r in rows:
             results.append(

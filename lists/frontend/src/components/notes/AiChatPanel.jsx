@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../../api';
 import NotePreview from './NotePreview';
+import { errorText } from './errorText.js';
 
 const POLL_MS = 700;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -16,10 +17,6 @@ const picker = 'min-w-0 rounded-md border border-line-1 bg-surface-2 px-1.5 py-1
 const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => {
   try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* not remembered */ }
-};
-const errorText = (e) => {
-  const detail = e?.response?.data?.detail;
-  return typeof detail === 'string' ? detail : e?.message || 'Something went wrong';
 };
 const tokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 

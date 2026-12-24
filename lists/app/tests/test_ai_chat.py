@@ -196,6 +196,41 @@ def test_tool_mistakes_go_back_to_claude_and_change_nothing(claude, calls, messa
     assert (turn["status"], turn["changes"], body(c, 1)) == ("done", [], "Buy milk\nBuy eggs")
 
 
+def test_search_notes_finds_the_note_despite_60_matching_cards(claude):
+    """The 50 slots are the bug: the cards rank above the note and fill them all."""
+    c, start = claude
+    bid = c.post("/api/boards/", json={"name": "Groceries"}).json()["id"]
+    for i in range(60):
+        c.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": f"milk {i}", "body": "milk milk milk milk milk"},
+        )
+    nid = note(c, title="Milk", body="Buy milk")
+    fake = start(
+        tools(("search_notes", {"query": "milk"})),
+        text("ok"),
+    )
+    wait(c, send(c, "x"))
+    result = fake.requests[1]["messages"][-1]["content"][-1]
+    assert "No matches." not in result["content"]
+    assert f"[{nid}] Milk" in result["content"]
+
+
+def test_list_notes_shows_a_note_in_an_archived_folder_under_that_folder(claude):
+    """The folder query hides archived folders, so the note lands under (no folder)/."""
+    c, start = claude
+    fid = c.post("/api/folders/", json={"name": "Old trips"}).json()["id"]
+    nid = c.post("/api/notes/", json={"title": "Rome 2019", "body": "x", "folder_id": fid}).json()["id"]
+    c.patch(f"/api/folders/{fid}", json={"archived": True})
+    fake = start(tools(("list_notes", {})), text("ok"))
+    wait(c, send(c, "x"))
+    result = fake.requests[1]["messages"][-1]["content"][-1]["content"]
+    assert f"Old trips (archived)/\n  [{nid}] Rome 2019" in result
+    assert f"(no folder)/\n  [{nid}] Rome 2019" not in result
+    # archiving the folder leaves the note itself alone
+    assert c.get(f"/api/notes/{nid}").json()["archived"] is False
+
+
 def test_cut_off_or_declined_answer_runs_no_tools(claude):
     c, start = claude
     nid = note(c)
