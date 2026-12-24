@@ -203,20 +203,24 @@ async def _run(name: str, a: dict, seen: dict[str, str]) -> dict:
 
     if name == "list_notes":
         folders = conn.execute(
-            "SELECT id, name FROM folders WHERE archived = 0 ORDER BY sort_order, id"
+            "SELECT id, name, archived FROM folders ORDER BY sort_order, id"
         ).fetchall()
         rows = conn.execute(
             "SELECT id, title, folder_id FROM notes WHERE archived = 0 ORDER BY title"
         ).fetchall()
         known = {f["id"] for f in folders}
         lines = []
-        for fid, label in [*((f["id"], f["name"]) for f in folders), (None, "(no folder)")]:
-            lines.append(f"{label}/")
-            lines += [
-                f"  [{r['id']}] {r['title']}"
-                for r in rows
+        for fid, label, archived in [
+            *((f["id"], f["name"], f["archived"]) for f in folders), (None, "(no folder)", 0)
+        ]:
+            inside = [
+                r for r in rows
                 if (r["folder_id"] if r["folder_id"] in known else None) == fid
             ]
+            if archived and not inside:
+                continue  # an archived folder with no active notes stays out
+            lines.append(f"{label}{' (archived)' if archived else ''}/")
+            lines += [f"  [{r['id']}] {r['title']}" for r in inside]
         text = "\n".join(lines)
         return {"content": text, "summary": f"Listed {len(rows)} notes", "detail": text}
 
