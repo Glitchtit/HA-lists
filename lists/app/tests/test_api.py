@@ -2176,6 +2176,15 @@ class TestSearchAndBacklinks:
         res = client.get("/api/search", params={"q": "pricing"}).json()["results"]
         assert any(r["type"] == "card" and r["board_id"] == bid for r in res)
 
+    def test_search_without_entity_type_still_returns_cards(self, client):
+        """entity_type=None must leave what the endpoint returns unchanged."""
+        bid = self._board(client, "Pantry")
+        self._note(client, "Milk", "Buy milk")
+        client.post(f"/api/boards/{bid}/nodes", json={"kind": "card", "title": "Milk", "body": "milk"})
+        res = client.get("/api/search", params={"q": "milk"}).json()["results"]
+        types = {r["type"] for r in res}
+        assert "card" in types and "note" in types
+
     def test_search_ignores_deleted_note(self, client):
         nid = self._note(client, "EphemeralTopic", "about clouds")
         client.delete(f"/api/notes/{nid}")

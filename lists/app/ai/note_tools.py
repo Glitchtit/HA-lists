@@ -221,7 +221,7 @@ async def _run(name: str, a: dict, seen: dict[str, str]) -> dict:
         return {"content": text, "summary": f"Listed {len(rows)} notes", "detail": text}
 
     if name == "search_notes":
-        found = await search.search(q=a["query"], limit=50)
+        found = await search.search(q=a["query"], limit=50, entity_type="note")
         hits = [r for r in found["results"] if r["type"] == "note"]
         text = "\n".join(f"[{h['id']}] {h['title']}: {h['snippet']}" for h in hits) or "No matches."
         return {"content": text, "summary": f"Searched “{a['query']}” ({len(hits)} found)", "detail": text}

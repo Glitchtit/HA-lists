@@ -196,6 +196,26 @@ def test_tool_mistakes_go_back_to_claude_and_change_nothing(claude, calls, messa
     assert (turn["status"], turn["changes"], body(c, 1)) == ("done", [], "Buy milk\nBuy eggs")
 
 
+def test_search_notes_finds_the_note_despite_60_matching_cards(claude):
+    """The 50 slots are the bug: the cards rank above the note and fill them all."""
+    c, start = claude
+    bid = c.post("/api/boards/", json={"name": "Groceries"}).json()["id"]
+    for i in range(60):
+        c.post(
+            f"/api/boards/{bid}/nodes",
+            json={"kind": "card", "title": f"milk {i}", "body": "milk milk milk milk milk"},
+        )
+    nid = note(c, title="Milk", body="Buy milk")
+    fake = start(
+        tools(("search_notes", {"query": "milk"})),
+        text("ok"),
+    )
+    wait(c, send(c, "x"))
+    result = fake.requests[1]["messages"][-1]["content"][-1]
+    assert "No matches." not in result["content"]
+    assert f"[{nid}] Milk" in result["content"]
+
+
 def test_cut_off_or_declined_answer_runs_no_tools(claude):
     c, start = claude
     nid = note(c)
