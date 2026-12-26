@@ -112,6 +112,44 @@ class TestItems:
         assert r.json()["status"] == "open"
         assert r.json()["completed_at"] is None
 
+    def test_patch_status_completed_stamps_completed_at(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "Patched"}
+        ).json()["id"]
+        r = client.patch(f"/api/items/{item_id}", json={"status": "completed"})
+        assert r.status_code == 200
+        assert r.json()["status"] == "completed"
+        assert r.json()["completed_at"] is not None
+        # Home Assistant asks for completed items since a time; it must find this one.
+        r = client.get(
+            f"/api/items/?list_id={list_id}&status=completed&completed_since=2000-01-01T00:00:00"
+        )
+        assert r.status_code == 200
+        assert [i["title"] for i in r.json()] == ["Patched"]
+
+    def test_patch_status_open_clears_completion(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "T"}
+        ).json()["id"]
+        client.post(f"/api/items/{item_id}/complete", params={"completed_by": "person.alice"})
+        r = client.patch(f"/api/items/{item_id}", json={"status": "open"})
+        assert r.json()["status"] == "open"
+        assert r.json()["completed_at"] is None
+        assert r.json()["completed_by"] is None
+
+    def test_patch_status_archived_keeps_completed_at(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "T"}
+        ).json()["id"]
+        completed_at = client.post(f"/api/items/{item_id}/complete").json()["completed_at"]
+        assert completed_at is not None
+        r = client.patch(f"/api/items/{item_id}", json={"status": "archived"})
+        assert r.json()["status"] == "archived"
+        assert r.json()["completed_at"] == completed_at
+
     def test_filter_by_status_and_list(self, client):
         list_id = self._fresh_list(client)
         other_list = self._fresh_list(client)
