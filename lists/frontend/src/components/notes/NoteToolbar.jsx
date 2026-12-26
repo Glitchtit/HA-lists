@@ -1,3 +1,5 @@
+import { noteMarkdown } from './exportNote.js';
+
 function safeFilename(name) {
   return String(name || 'Untitled')
     .replace(/[\\/:*?"<>|]/g, '_')
@@ -9,10 +11,7 @@ function safeFilename(name) {
 function exportNote(note) {
   if (!note) return;
   const title = note.title || 'Untitled note';
-  const body = note.body || '';
-  // Prepend an H1 if the body doesn't already start with the title as a heading.
-  const startsWithTitle = body.split(/\r?\n/, 1)[0]?.trim() === `# ${title}`.trim();
-  const content = startsWithTitle ? body : `# ${title}\n\n${body}`;
+  const content = noteMarkdown(note);
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

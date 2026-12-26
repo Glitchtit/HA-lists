@@ -123,7 +123,8 @@ async def create_item(body: ItemCreate):
 @router.patch("/{item_id}", response_model=Item)
 async def update_item(item_id: int, body: ItemUpdate):
     conn = get_connection()
-    if not conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone():
+    current = conn.execute("SELECT status FROM items WHERE id = ?", (item_id,)).fetchone()
+    if not current:
         raise HTTPException(404, "Item not found")
     updates = body.model_dump(exclude_unset=True)
     if "list_id" in updates and updates["list_id"] is not None:
@@ -147,6 +148,20 @@ async def update_item(item_id: int, body: ItemUpdate):
             "SELECT 1 FROM persons WHERE entity_id = ?", (updates["assigned_to"],)
         ).fetchone():
             raise HTTPException(400, "assigned_to does not match a known person")
+    # Keep completed_at in step with a status change made through PATCH:
+    # /complete stamps it, PATCH used to leave it NULL, which hid the item from
+    # Home Assistant's "completed since" query. "archived" keeps the timestamp
+    # (HA's "Clear completed" archives without dropping it).
+    if updates.get("status") == "completed" and current["status"] != "completed":
+        conn.execute(
+            "UPDATE items SET completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (item_id,),
+        )
+    elif updates.get("status") == "open":
+        conn.execute(
+            "UPDATE items SET completed_at = NULL, completed_by = NULL WHERE id = ?",
+            (item_id,),
+        )
     apply_update(conn, "items", item_id, updates)
     return await get_item(item_id)
 

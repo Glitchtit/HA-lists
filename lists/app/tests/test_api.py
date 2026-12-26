@@ -112,6 +112,44 @@ class TestItems:
         assert r.json()["status"] == "open"
         assert r.json()["completed_at"] is None
 
+    def test_patch_status_completed_stamps_completed_at(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "Patched"}
+        ).json()["id"]
+        r = client.patch(f"/api/items/{item_id}", json={"status": "completed"})
+        assert r.status_code == 200
+        assert r.json()["status"] == "completed"
+        assert r.json()["completed_at"] is not None
+        # Home Assistant asks for completed items since a time; it must find this one.
+        r = client.get(
+            f"/api/items/?list_id={list_id}&status=completed&completed_since=2000-01-01T00:00:00"
+        )
+        assert r.status_code == 200
+        assert [i["title"] for i in r.json()] == ["Patched"]
+
+    def test_patch_status_open_clears_completion(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "T"}
+        ).json()["id"]
+        client.post(f"/api/items/{item_id}/complete", params={"completed_by": "person.alice"})
+        r = client.patch(f"/api/items/{item_id}", json={"status": "open"})
+        assert r.json()["status"] == "open"
+        assert r.json()["completed_at"] is None
+        assert r.json()["completed_by"] is None
+
+    def test_patch_status_archived_keeps_completed_at(self, client):
+        list_id = self._fresh_list(client)
+        item_id = client.post(
+            "/api/items/", json={"list_id": list_id, "title": "T"}
+        ).json()["id"]
+        completed_at = client.post(f"/api/items/{item_id}/complete").json()["completed_at"]
+        assert completed_at is not None
+        r = client.patch(f"/api/items/{item_id}", json={"status": "archived"})
+        assert r.json()["status"] == "archived"
+        assert r.json()["completed_at"] == completed_at
+
     def test_filter_by_status_and_list(self, client):
         list_id = self._fresh_list(client)
         other_list = self._fresh_list(client)
@@ -1887,6 +1925,46 @@ class TestBoardAttachments:
         assert node["media_filename"] == meta["filename"]
         assert node["media_mime"] == "application/pdf"
 
+
+    def _file_node(self, client, title: str, name: str = "Invoice March.pdf"):
+        bid = self._board(client)
+        meta = self._upload(client, bid, b"%PDF-1.4", name, "application/pdf")
+        r = client.post(f"/api/boards/{bid}/nodes", json={
+            "kind": "file", "title": title, "media_filename": meta["filename"],
+            "media_mime": meta["mime"], "media_size": meta["size"]})
+        assert r.status_code == 201, r.text
+        return client.get(f"/api/boards/{bid}/attachments/{meta['filename']}"), meta
+
+    def test_file_downloads_under_its_title(self, client):
+        r, _ = self._file_node(client, "Invoice March.pdf")
+        assert r.status_code == 200
+        assert r.headers["content-disposition"] == (
+            "attachment; filename*=utf-8''Invoice%20March.pdf")
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["content-security-policy"] == "sandbox"
+
+    def test_download_name_keeps_the_stored_extension(self, client):
+        r, _ = self._file_node(client, "Invoice March")
+        assert r.headers["content-disposition"] == (
+            "attachment; filename*=utf-8''Invoice%20March.pdf")
+        r, _ = self._file_node(client, "invoice.exe")
+        assert r.headers["content-disposition"] == (
+            'attachment; filename="invoice.exe.pdf"')
+
+    def test_file_without_title_downloads_under_stored_name(self, client):
+        r, meta = self._file_node(client, "")
+        assert r.headers["content-disposition"] == (
+            'attachment; filename="%s"' % meta["filename"])
+
+    def test_title_cannot_break_the_header(self, client):
+        from urllib.parse import unquote
+        r, _ = self._file_node(client, 'Lasku "ä"\r\nX-Evil: 1/2')
+        cd = r.headers["content-disposition"]
+        assert "x-evil" not in r.headers
+        assert "\n" not in cd and "\r" not in cd and '"' not in cd
+        prefix = "attachment; filename*=utf-8''"
+        assert cd.startswith(prefix)
+        assert unquote(cd[len(prefix):]) == 'Lasku "ä" X-Evil: 1-2.pdf'
 
 class TestBoardGroups:
     def _board(self, client) -> int:

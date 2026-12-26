@@ -683,6 +683,22 @@ async def upload_attachment(board_id: int, file: UploadFile):
     }
 
 
+def _download_name(title: str, stored: str) -> str:
+    """The node's title as the file's download name, with the stored
+    extension when the title lacks it (so a title cannot change the file's
+    type); the stored name if there is no title. Control characters become
+    spaces and slashes dashes; Starlette percent-encodes the rest into
+    filename*=utf-8'' so a title cannot break the header."""
+    name = re.sub(r"[/\\]", "-", title or "")
+    name = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", name).split())
+    if not name:
+        return stored
+    ext = os.path.splitext(stored)[1]
+    if ext and not name.lower().endswith(ext.lower()):
+        name += ext
+    return name
+
+
 @router.get("/{board_id}/attachments/{filename}")
 async def serve_attachment(board_id: int, filename: str):
     if not _SAFE_FILENAME_RE.match(filename):
@@ -690,7 +706,9 @@ async def serve_attachment(board_id: int, filename: str):
     conn = get_connection()
     # Tombstone protection: only serve files still referenced by a node.
     ref = conn.execute(
-        "SELECT 1 FROM board_nodes WHERE board_id = ? AND media_filename = ? LIMIT 1",
+        "SELECT COALESCE(title, '') FROM board_nodes"
+        " WHERE board_id = ? AND media_filename = ?"
+        " ORDER BY COALESCE(title, '') = '', id LIMIT 1",
         (board_id, filename),
     ).fetchone()
     if not ref:
@@ -710,5 +728,6 @@ async def serve_attachment(board_id: int, filename: str):
         return FileResponse(path, media_type=mime, headers=headers)
     return FileResponse(
         path, media_type=mime, headers=headers,
-        filename=filename, content_disposition_type="attachment",
+        filename=_download_name(ref[0], filename),
+        content_disposition_type="attachment",
     )
