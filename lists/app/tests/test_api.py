@@ -1888,6 +1888,46 @@ class TestBoardAttachments:
         assert node["media_mime"] == "application/pdf"
 
 
+    def _file_node(self, client, title: str, name: str = "Invoice March.pdf"):
+        bid = self._board(client)
+        meta = self._upload(client, bid, b"%PDF-1.4", name, "application/pdf")
+        r = client.post(f"/api/boards/{bid}/nodes", json={
+            "kind": "file", "title": title, "media_filename": meta["filename"],
+            "media_mime": meta["mime"], "media_size": meta["size"]})
+        assert r.status_code == 201, r.text
+        return client.get(f"/api/boards/{bid}/attachments/{meta['filename']}"), meta
+
+    def test_file_downloads_under_its_title(self, client):
+        r, _ = self._file_node(client, "Invoice March.pdf")
+        assert r.status_code == 200
+        assert r.headers["content-disposition"] == (
+            "attachment; filename*=utf-8''Invoice%20March.pdf")
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["content-security-policy"] == "sandbox"
+
+    def test_download_name_keeps_the_stored_extension(self, client):
+        r, _ = self._file_node(client, "Invoice March")
+        assert r.headers["content-disposition"] == (
+            "attachment; filename*=utf-8''Invoice%20March.pdf")
+        r, _ = self._file_node(client, "invoice.exe")
+        assert r.headers["content-disposition"] == (
+            'attachment; filename="invoice.exe.pdf"')
+
+    def test_file_without_title_downloads_under_stored_name(self, client):
+        r, meta = self._file_node(client, "")
+        assert r.headers["content-disposition"] == (
+            'attachment; filename="%s"' % meta["filename"])
+
+    def test_title_cannot_break_the_header(self, client):
+        from urllib.parse import unquote
+        r, _ = self._file_node(client, 'Lasku "ä"\r\nX-Evil: 1/2')
+        cd = r.headers["content-disposition"]
+        assert "x-evil" not in r.headers
+        assert "\n" not in cd and "\r" not in cd and '"' not in cd
+        prefix = "attachment; filename*=utf-8''"
+        assert cd.startswith(prefix)
+        assert unquote(cd[len(prefix):]) == 'Lasku "ä" X-Evil: 1-2.pdf'
+
 class TestBoardGroups:
     def _board(self, client) -> int:
         return client.post("/api/boards/", json={"name": "B"}).json()["id"]
