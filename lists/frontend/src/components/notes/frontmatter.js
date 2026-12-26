@@ -4,7 +4,7 @@
 // `body` is the note body with the frontmatter block stripped, or
 // `{ props: null, body: original }` if no frontmatter block is present.
 
-const FENCE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+export const FENCE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 function parseScalar(raw) {
   const v = raw.trim();
