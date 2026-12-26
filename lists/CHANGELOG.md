@@ -1,3 +1,9 @@
+## 1.6.2
+
+- A file downloaded from a board keeps its own name, such as "Invoice March.pdf", instead of a random code
+- A note exported as .md keeps its properties at the top, so Obsidian and other apps read them again
+- An item marked completed through the API or an automation stays in Home Assistant's to-do list, and reopening it clears who completed it
+
 ## 1.6.1
 
 - A [[link]] to a note's name opens the current note, not an older deleted one with the same name
