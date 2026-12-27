@@ -37,9 +37,9 @@
     "debug": "bool?",
     "timezone": "str?",
     "ai_provider": "list(gemini|claude|ollama)?",
-    "ai_gemini_api_key": "str?",
+    "ai_gemini_api_key": "password?",
     "ai_gemini_model": "str?",
-    "ai_claude_api_key": "str?",
+    "ai_claude_api_key": "password?",
     "ai_claude_model": "str?",
     "ai_ollama_url": "str?",
     "ai_ollama_model": "str?"
