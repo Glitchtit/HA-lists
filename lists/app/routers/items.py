@@ -134,10 +134,10 @@ async def update_item(item_id: int, body: ItemUpdate):
             raise HTTPException(400, "list_id does not exist")
         # A move to another list puts the item at the end of that list,
         # unless the request sets its own sort_order.
-        current = conn.execute(
+        current_list = conn.execute(
             "SELECT list_id FROM items WHERE id = ?", (item_id,)
         ).fetchone()["list_id"]
-        if updates["list_id"] != current and "sort_order" not in updates:
+        if updates["list_id"] != current_list and "sort_order" not in updates:
             row = conn.execute(
                 "SELECT MAX(sort_order) AS m FROM items WHERE list_id = ?",
                 (updates["list_id"],),

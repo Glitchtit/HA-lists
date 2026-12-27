@@ -1,3 +1,8 @@
+## 1.6.3
+
+- Moving an item to another list and marking it completed in one change works again; since 1.6.2 it failed with an error and changed nothing
+- The Gemini and Claude API keys are hidden on the add-on's Configuration tab, like a password
+
 ## 1.6.2
 
 - A file downloaded from a board keeps its own name, such as "Invoice March.pdf", instead of a random code

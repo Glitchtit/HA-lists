@@ -278,6 +278,24 @@ class TestItems:
         titles = [i["title"] for i in client.get("/api/items/", params={"list_id": a}).json()]
         assert titles == ["x2", "y", "z"]
 
+    def test_item_moved_and_completed_in_one_patch(self, client):
+        a = self._fresh_list(client)
+        b = client.post("/api/lists/", json={"name": "Move target"}).json()["id"]
+        moved = client.post("/api/items/", json={"list_id": a, "title": "moved"}).json()["id"]
+        r = client.patch(f"/api/items/{moved}", json={"list_id": b, "status": "completed"})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["list_id"] == b
+        assert body["status"] == "completed"
+        assert body["completed_at"] is not None
+
+    def test_item_completed_with_its_own_list_id(self, client):
+        a = self._fresh_list(client)
+        item = client.post("/api/items/", json={"list_id": a, "title": "here"}).json()["id"]
+        r = client.patch(f"/api/items/{item}", json={"list_id": a, "status": "completed"})
+        assert r.status_code == 200
+        assert r.json()["completed_at"] is not None
+
 
 class TestSubtasks:
     def test_toggle(self, client):
