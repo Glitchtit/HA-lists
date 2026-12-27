@@ -9,6 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    # A hung test fails the job instead of holding a runner for hours.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # pytest-asyncio and voluptuous are for the integration helper tests; the
+      # add-on requirements already bring the httpx both suites use.
+      - run: pip install -r lists/requirements.txt pytest==9.2.0 pytest-asyncio==1.5.0 voluptuous==0.16.0
+      - run: python -m pytest -q lists/app/tests
+      # Run from the repo root: inside the integration, its calendar.py shadows the stdlib.
+      - run: python -m pytest -q custom_components/ha_lists/tests
+      # The frontend tests import only local modules, so no npm ci.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm test
+        working-directory: lists/frontend
+
   image:
     runs-on: ubuntu-latest
     steps:

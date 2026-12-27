@@ -30,7 +30,7 @@ npm run dev      # dev server — proxies /api to localhost:8100
 npm run build    # production build to dist/
 ```
 
-No linter is configured. Only the table-cell logic has tests: `node --test src/components/notes/tableCell.test.js`.
+No linter is configured. `npm test` runs the `node --test` unit tests in `src/**/*.test.js` (table cells, error text, note export).
 
 ### Integration helper tests
 
