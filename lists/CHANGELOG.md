@@ -1,3 +1,9 @@
+## 1.6.4
+
+- Clicking a note property and clicking away no longer changes it; a value such as '00100' or 'true' stays as it was
+- The properties panel is read-only, with a pointer to Source, for notes whose properties it can't write back unchanged, such as nested values or comments
+- A note property with quotes or backslashes, such as He said "hi" or C:\temp, reads back as written instead of gaining a backslash on every save
+
 ## 1.6.3
 
 - Moving an item to another list and marking it completed in one change works again; since 1.6.2 it failed with an error and changed nothing
