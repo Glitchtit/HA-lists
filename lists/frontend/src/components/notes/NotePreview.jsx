@@ -15,7 +15,7 @@ import MermaidBlock from './MermaidBlock';
 import PropertiesPanel from './PropertiesPanel';
 import Wikilink from './Wikilink';
 import DataviewBlock from './DataviewBlock';
-import { parseFrontmatter } from './frontmatter';
+import { parseFrontmatter, frontmatterIsEditable } from './frontmatter';
 import { AppendBlock, EditableBlock, EditableCell, EditContext, rehypeEditable } from './editable';
 
 function findCheckboxInput(el) {
@@ -189,6 +189,9 @@ export default function NotePreview({
   lightBg = false,
 }) {
   const { props, body: cleanBody } = useMemo(() => parseFrontmatter(body || ''), [body]);
+  // The panel writes back only what parseFrontmatter understood, so it is
+  // read-only when that would drop or rewrite lines (nested maps, comments).
+  const propsEditable = useMemo(() => frontmatterIsEditable(body || ''), [body]);
   const shift = (body || '').length - cleanBody.length;
 
   const remarkPlugins = useMemo(
@@ -319,7 +322,10 @@ export default function NotePreview({
         <PropertiesPanel
           props={props}
           body={body || ''}
-          onBodyChange={onBodyChange}
+          onBodyChange={propsEditable ? onBodyChange : undefined}
+          readOnlyHint={onBodyChange && !propsEditable
+            ? 'Some properties can only be edited in Source.'
+            : null}
         />
       )}
       <EditContext.Provider value={{ body: body || '', editing, setEditing, onBodyChange }}>
