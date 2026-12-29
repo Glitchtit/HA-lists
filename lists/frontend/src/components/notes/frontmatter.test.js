@@ -37,6 +37,25 @@ test('other shapes the parser would rewrite are not editable', () => {
   assert.equal(frontmatterIsEditable(note('base: &b x')), false);
 });
 
+test('quoted values round-trip without growing backslashes', () => {
+  const p = { quote: 'He said "hi"', path: 'C:\\temp', zip: '00100', flag: 'true' };
+  assert.deepEqual(parseFrontmatter(setFrontmatter('', p)).props, p);
+  const once = parseFrontmatter(setFrontmatter('', p)).props;
+  assert.deepEqual(parseFrontmatter(setFrontmatter('', once)).props, p);
+});
+
+test('a single-quoted value keeps its doubled quotes', () => {
+  assert.deepEqual(parseFrontmatter("---\nq: 'it''s'\n---\n").props, { q: "it's" });
+});
+
+test('a value saved with quotes or backslashes stays editable', () => {
+  const p = { quote: 'He said "hi"', path: 'C:\\temp' };
+  assert.equal(frontmatterIsEditable(setFrontmatter('', p)), true);
+  assert.equal(frontmatterIsEditable(note("q: 'it''s'")), true);
+  assert.equal(frontmatterIsEditable(note('q: "a"b"')), false);
+  assert.equal(frontmatterIsEditable(note('q: "line\\nbreak"')), false);
+});
+
 test('editable frontmatter keeps its values through one edit', () => {
   const body = note('status: draft\ntags:\n  - a\n  - b\ntitle: "x: y"');
   assert.equal(frontmatterIsEditable(body), true);

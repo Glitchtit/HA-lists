@@ -14,10 +14,12 @@ function parseScalar(raw) {
   if (v === 'null' || v === '~') return null;
   if (/^-?\d+$/.test(v)) return Number(v);
   if (/^-?\d+\.\d+$/.test(v)) return Number(v);
-  if (
-    (v.startsWith('"') && v.endsWith('"')) ||
-    (v.startsWith("'") && v.endsWith("'"))
-  ) return v.slice(1, -1);
+  if (v.startsWith('"') && v.endsWith('"')) {
+    return v.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  }
+  if (v.startsWith("'") && v.endsWith("'")) {
+    return v.slice(1, -1).replace(/''/g, "'");
+  }
   return v;
 }
 
@@ -147,15 +149,15 @@ export function frontmatterIsEditable(body) {
 
 // A scalar parseScalar reads whole: not a flow map/list, block scalar,
 // anchor, alias, tag, nested item or map, no trailing comment, quotes
-// balanced.
+// balanced, and only the escapes parseScalar undoes (\\ and \" inside
+// double quotes, '' inside single quotes).
 function plainScalar(raw) {
   const v = raw.trim();
   if (v === '') return false;
   if (/^[[\]{}|>&*!%@`]/.test(v)) return false;
   if (/^[-?](\s|$)/.test(v)) return false;
   if (/\s#/.test(v)) return false;
-  if (v[0] === '"' || v[0] === "'") {
-    return v.length >= 2 && v.endsWith(v[0]) && !v.slice(1, -1).includes(v[0]);
-  }
+  if (v[0] === '"') return /^"(?:[^"\\]|\\["\\])*"$/.test(v);
+  if (v[0] === "'") return /^'(?:[^']|'')*'$/.test(v);
   return !/:(\s|$)/.test(v);
 }
