@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { setFrontmatter } from './frontmatter';
+import { valueText, isUnchanged } from './valueEdit.js';
 
 function PropertyValueView({ value }) {
   if (Array.isArray(value)) {
@@ -51,10 +52,9 @@ function parseValueInput(raw) {
 }
 
 function ValueEditor({ initial, onSave, onCancel }) {
-  const initialText = Array.isArray(initial)
-    ? `[${initial.map(String).join(', ')}]`
-    : initial === null ? 'null' : String(initial);
+  const initialText = valueText(initial);
   const [text, setText] = useState(initialText);
+  const commit = () => (isUnchanged(initialText, text) ? onCancel() : onSave(parseValueInput(text)));
   return (
     <span className="flex items-center gap-1">
       <input
@@ -62,10 +62,10 @@ function ValueEditor({ initial, onSave, onCancel }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') { e.preventDefault(); onSave(parseValueInput(text)); }
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
           if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
         }}
-        onBlur={() => onSave(parseValueInput(text))}
+        onBlur={commit}
         className="flex-1 min-w-0 px-1 py-0 text-sm bg-surface-3 text-ink-1 rounded outline-none border border-brand-cobalt"
       />
     </span>
