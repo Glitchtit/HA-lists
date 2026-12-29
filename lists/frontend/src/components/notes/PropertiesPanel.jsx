@@ -72,7 +72,7 @@ function ValueEditor({ initial, onSave, onCancel }) {
   );
 }
 
-export default function PropertiesPanel({ props, body, onBodyChange }) {
+export default function PropertiesPanel({ props, body, onBodyChange, readOnlyHint }) {
   const [editingKey, setEditingKey] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [newKey, setNewKey] = useState('');
@@ -180,6 +180,9 @@ export default function PropertiesPanel({ props, body, onBodyChange }) {
           </div>
         ))}
       </dl>
+      {readOnlyHint && (
+        <div className="mt-1 text-xs text-ink-4">{readOnlyHint}</div>
+      )}
       {editable && addOpen && (
         <div className="mt-2 pt-2 border-t border-line-1 flex gap-1">
           <input

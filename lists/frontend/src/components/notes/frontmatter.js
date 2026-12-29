@@ -107,3 +107,55 @@ export function parseFrontmatter(body) {
   }
   return { props, body: rest };
 }
+
+// True when setFrontmatter(body, parseFrontmatter(body).props) would keep
+// every line's meaning: only top-level `key: scalar`, `key: [flow, list]`
+// and `key:` + `  - item` lines, no comments, no nested maps, no duplicate
+// keys. Anything else is lost or rewritten on save, so the panel must not
+// write it back. A body without a frontmatter block is editable.
+export function frontmatterIsEditable(body) {
+  if (typeof body !== 'string') return true;
+  const match = body.match(FENCE);
+  if (!match) return true;
+  const seen = new Set();
+  let listKey = null; // key whose block list may continue on the next line
+  for (const line of match[1].split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    if (line.trim().startsWith('#')) return false;
+    const item = line.match(/^\s+-\s+(.*)$/);
+    if (item) {
+      if (!listKey || !plainScalar(item[1])) return false;
+      continue;
+    }
+    const kv = line.match(/^([A-Za-z0-9_.\-]+):(?:\s+(.*)|)$/);
+    if (!kv || seen.has(kv[1])) return false;
+    seen.add(kv[1]);
+    const val = (kv[2] || '').trim();
+    listKey = val === '' ? kv[1] : null;
+    if (val === '') continue;
+    if (val.startsWith('[')) {
+      if (!val.endsWith(']')) return false;
+      const inner = val.slice(1, -1).trim();
+      if (/[[\]{}]/.test(inner)) return false;
+      if (inner && !inner.split(',').every((s) => plainScalar(s))) return false;
+    } else if (!plainScalar(val)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// A scalar parseScalar reads whole: not a flow map/list, block scalar,
+// anchor, alias, tag, nested item or map, no trailing comment, quotes
+// balanced.
+function plainScalar(raw) {
+  const v = raw.trim();
+  if (v === '') return false;
+  if (/^[[\]{}|>&*!%@`]/.test(v)) return false;
+  if (/^[-?](\s|$)/.test(v)) return false;
+  if (/\s#/.test(v)) return false;
+  if (v[0] === '"' || v[0] === "'") {
+    return v.length >= 2 && v.endsWith(v[0]) && !v.slice(1, -1).includes(v[0]);
+  }
+  return !/:(\s|$)/.test(v);
+}
