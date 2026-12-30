@@ -60,7 +60,7 @@ class ListsCalendar(CoordinatorEntity, CalendarEntity):
             if due is None:
                 continue
             start, end = _bounds(due)
-            if end >= now:
+            if end > now:
                 upcoming.append((start, due, it))
         if not upcoming:
             return None
@@ -83,7 +83,7 @@ class ListsCalendar(CoordinatorEntity, CalendarEntity):
                 continue
             start, end = _bounds(due)
             if isinstance(due, datetime):
-                hit = start_date <= due <= end_date
+                hit = start_date <= due < end_date
             else:
                 hit = start < end_date and end > start_date
             if hit:

@@ -373,7 +373,9 @@ def async_register_services(hass: HomeAssistant) -> None:
             if k != "list" and v is not None
         }
         coords = _require_coordinators(hass)
-        if "assigned_to" in payload:
+        if not payload.get("assigned_to", "").strip():
+            payload.pop("assigned_to", None)
+        else:
             try:
                 payload["assigned_to"] = resolve_person(
                     payload["assigned_to"], (coords[0].data or {}).get("persons", [])
@@ -401,8 +403,17 @@ def async_register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError("Say which item_id or list_id to undo.")
         coord = _require_coordinators(hass)[0]
         row = await _get_json(coord, f"/api/{kind}/{ident}")
-        if not is_recent(row.get("created_at"), datetime.now(timezone.utc)):
+        now = datetime.now(timezone.utc)
+        if not is_recent(row.get("created_at"), now):
             raise ServiceValidationError("Only things added in the last hour can be undone.")
+        if kind == "lists":
+            items = await _get_json(coord, "/api/items/", {"list_id": ident})
+            older = [i["title"] for i in items if not is_recent(i.get("created_at"), now)]
+            if older:
+                raise ServiceValidationError(
+                    f"The list '{row['name']}' can't be undone: it holds older tasks that would be"
+                    f" deleted with it ({', '.join(older)}). Move them to another list first."
+                )
         try:
             async with httpx.AsyncClient(verify=get_default_context(), timeout=15) as client:
                 (await client.delete(f"{coord.addon_url}/api/{kind}/{ident}")).raise_for_status()
@@ -501,7 +512,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 params["list_id"] = resolve_list_id(call.data["list"], lists)
             except ValueError as err:
                 raise ServiceValidationError(str(err)) from err
-        if who := call.data.get("assigned_to"):
+        if who := (call.data.get("assigned_to") or "").strip():
             # The person views ("Lists Thomas") are items assigned to person.thomas.
             try:
                 params["assigned_to"] = resolve_person(who, (coord.data or {}).get("persons", []))
@@ -510,9 +521,12 @@ def async_register_services(hass: HomeAssistant) -> None:
         if "list_id" not in params and "assigned_to" not in params:
             raise ServiceValidationError("Say which list, or whose tasks (assigned_to).")
         items = await _get_json(coord, "/api/items/", params)
+        # /api/lists/ hides archived lists, /api/items/ does not: leave their items out.
         names = {l["id"]: l["name"] for l in lists}
         return coord, [
-            i | {"list": names.get(i.get("list_id"), "")} for i in items if i.get("status") != "archived"
+            i | {"list": names[i["list_id"]]}
+            for i in items
+            if i.get("status") != "archived" and i["list_id"] in names
         ]
 
     async def handle_get_items(call: ServiceCall) -> dict:

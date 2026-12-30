@@ -80,7 +80,7 @@ def _item_to_todo(item: dict) -> TodoItem:
 
 
 def _edit_payload(current: dict, item: TodoItem) -> dict:
-    """Fields an HA todo edit changes on an add-on item (status is handled separately)."""
+    """Fields an HA todo edit changes on an add-on item."""
     payload: dict = {}
     if item.summary is not None and item.summary != current.get("title"):
         payload["title"] = item.summary
@@ -90,6 +90,9 @@ def _edit_payload(current: dict, item: TodoItem) -> dict:
     due = _due_to_api(item.due)
     if due != (current.get("due_at") or None):
         payload["due_at"] = due
+    now_done = item.status == TodoItemStatus.COMPLETED
+    if item.status is not None and now_done != (current.get("status") == "completed"):
+        payload["status"] = "completed" if now_done else "open"
     return payload
 
 
@@ -126,17 +129,12 @@ class _BaseListsTodo(CoordinatorEntity, TodoListEntity):
         )
         if current is None:
             raise HomeAssistantError(f"Lists item {item.uid} not found")
-        base = f"{self.coordinator.addon_url}/api/items/{item.uid}"
+        url = f"{self.coordinator.addon_url}/api/items/{item.uid}"
         try:
             async with httpx.AsyncClient(verify=get_default_context(), timeout=10) as client:
                 payload = _edit_payload(current, item)
                 if payload:
-                    (await client.patch(base, json=payload)).raise_for_status()
-                was_done = current.get("status") == "completed"
-                now_done = item.status == TodoItemStatus.COMPLETED
-                if item.status is not None and now_done != was_done:
-                    endpoint = "complete" if now_done else "reopen"
-                    (await client.post(f"{base}/{endpoint}")).raise_for_status()
+                    (await client.patch(url, json=payload)).raise_for_status()
         except (httpx.HTTPError, OSError) as exc:
             name = item.summary or current.get("title") or item.uid
             raise HomeAssistantError(f"Failed to update '{name}' in Lists: {exc}") from exc
@@ -160,10 +158,13 @@ class _BaseListsTodo(CoordinatorEntity, TodoListEntity):
                         resp = await client.patch(url, json={"status": "archived"})
                     else:
                         resp = await client.delete(url)
-                    resp.raise_for_status()
+                    if resp.status_code != 404:  # 404: already removed in Lists
+                        resp.raise_for_status()
         except (httpx.HTTPError, OSError) as exc:
             raise HomeAssistantError(f"Failed to delete items from Lists: {exc}") from exc
-        await self.coordinator.async_refresh()
+        finally:
+            # Also after a failure: the items before it are already gone.
+            await self.coordinator.async_refresh()
 
 
 class ListsListTodo(_BaseListsTodo):
@@ -183,6 +184,14 @@ class ListsListTodo(_BaseListsTodo):
             if lst.get("id") == self._list_id:
                 return lst
         return self._fallback_list
+
+    @property
+    def available(self) -> bool:
+        """Not once the list is deleted or archived: items added here would vanish."""
+        return super().available and any(
+            lst["id"] == self._list_id and not lst.get("archived")
+            for lst in (self.coordinator.data or {}).get("lists", [])
+        )
 
     @property
     def name(self) -> str:

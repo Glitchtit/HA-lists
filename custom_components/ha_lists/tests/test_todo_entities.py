@@ -149,6 +149,24 @@ def test_todo_entity_name_falls_back_when_list_missing():
     assert ent.name == "Lists 🛒 Groceries"
 
 
+def test_todo_entity_is_available_only_while_its_list_is_live():
+    home = {"id": 1, "name": "Home", "archived": False}
+    coord = SimpleNamespace(data=None, addon_url="http://addon", last_update_success=True)
+    ent = todo_mod.ListsListTodo(coord, SimpleNamespace(entry_id="e1"), home)
+    assert not ent.available  # nothing fetched yet
+
+    coord.data = {"lists": [home]}
+    assert ent.available
+    coord.last_update_success = False
+    assert not ent.available
+    coord.last_update_success = True
+
+    coord.data = {"lists": []}  # deleted, or archived: /api/lists/ leaves both out
+    assert not ent.available
+    coord.data = {"lists": [home]}  # taken out of the archive
+    assert ent.available
+
+
 # --- sensor.py ---------------------------------------------------------------
 
 

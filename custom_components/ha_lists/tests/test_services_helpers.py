@@ -463,3 +463,90 @@ def test_complete_item_with_two_open_items_of_the_same_title_still_asks(monkeypa
     with pytest.raises(_svc.ServiceValidationError, match="be more specific"):
         asyncio.run(handlers["complete_item"](call))
     assert posts == []
+
+
+# ── Undo, archived lists, blank people ───────────────────────────────────────
+
+
+def _undo_list(monkeypatch, item_ages):
+    """Undo list 5, made just now, holding one item per age (in minutes)."""
+    from datetime import datetime, timedelta, timezone
+
+    def stamp(minutes):
+        return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+    async def get(coord, path, params=None):
+        if path == "/api/lists/5":
+            return {"id": 5, "name": "Trip", "created_at": stamp(5)}
+        assert (path, params) == ("/api/items/", {"list_id": 5})
+        return [{"id": n, "title": f"Task {n}", "status": "completed", "created_at": stamp(age)}
+                for n, age in enumerate(item_ages)]
+
+    deleted = []
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def delete(self, url):
+            deleted.append(url)
+            return _svc.httpx.Response(204, request=_svc.httpx.Request("DELETE", url))
+
+    handlers = _handlers(monkeypatch, coords=1)
+    coord = _svc._coordinators(None)[0]
+    coord.addon_url = "http://addon"
+    monkeypatch.setattr(_svc, "_coordinators", lambda hass: [coord])
+    monkeypatch.setattr(_svc, "_get_json", get)
+    monkeypatch.setattr(_svc.httpx, "AsyncClient", Client)
+    return handlers["undo"](SimpleNamespace(data={"list_id": 5})), deleted
+
+
+def test_undo_list_refuses_when_an_older_item_was_moved_into_it(monkeypatch):
+    undo, deleted = _undo_list(monkeypatch, [3, 600])
+    with pytest.raises(_svc.ServiceValidationError, match="Trip.*Task 1"):
+        asyncio.run(undo)
+    assert deleted == []
+
+
+def test_undo_list_with_only_new_items_deletes_it(monkeypatch):
+    undo, deleted = _undo_list(monkeypatch, [3, 2])
+    assert asyncio.run(undo) == {"removed": "Trip", "kind": "list"}
+    assert deleted == ["http://addon/api/lists/5"]
+
+
+def test_get_items_by_person_leaves_out_archived_lists(monkeypatch):
+    handlers = _handlers(monkeypatch, coords=1, lists=[{"id": 3, "name": "Home"}])
+
+    async def get(coord, path, params=None):
+        return [{"id": 1, "list_id": 3, "title": "Bins", "status": "open"},
+                {"id": 2, "list_id": 4, "title": "Book hotel", "status": "open"}]
+
+    monkeypatch.setattr(_svc, "_get_json", get)
+    result = asyncio.run(handlers["get_items"](SimpleNamespace(data={"assigned_to": "Thomas"})))
+    assert [i["title"] for i in result["items"]] == ["Bins"]
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_blank_person_means_nobody(monkeypatch, blank):
+    gets, posts = [], []
+    handlers = _item_handlers(monkeypatch, gets, posts)
+    asyncio.run(handlers["add_item"](
+        SimpleNamespace(data={"list": "Thomas", "title": "Eggs", "assigned_to": blank})))
+    assert posts == [("/api/items/", {"title": "Eggs", "list_id": 3})]
+    asyncio.run(handlers["get_items"](SimpleNamespace(data={"list": "Thomas", "assigned_to": blank})))
+    assert gets == [{"status": "open", "list_id": 3}]
+
+
+@pytest.mark.parametrize("name", ["strings.json", "translations/en.json"])
+def test_the_already_configured_abort_has_a_text(name):
+    import json
+    from pathlib import Path
+
+    texts = json.loads((Path(__file__).parents[1] / name).read_text())
+    assert texts["config"]["abort"]["already_configured"]

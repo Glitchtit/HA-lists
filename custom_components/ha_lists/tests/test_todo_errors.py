@@ -49,6 +49,10 @@ class _CoordinatorEntity:
     def __init__(self, coordinator):
         self.coordinator = coordinator
 
+    @property
+    def available(self):
+        return self.coordinator.last_update_success
+
 
 def _module(name, **attrs):
     mod = sys.modules.get(name) or types.ModuleType(name)
@@ -168,7 +172,7 @@ def test_tick_refused_raises_with_reason(entity):
     _FakeClient.response = _response(500)
     with pytest.raises(HomeAssistantError, match="Failed to update 'Milk' in Lists: .*500"):
         asyncio.run(entity.async_update_todo_item(_tick()))
-    assert _FakeClient.calls[0][:2] == ("POST", f"{ADDON_URL}/api/items/7/complete")
+    assert _FakeClient.calls == [("PATCH", f"{ADDON_URL}/api/items/7", {"status": "completed"})]
     assert entity.refreshed == []
 
 
@@ -193,6 +197,16 @@ def test_tick_success_refreshes(entity):
     assert entity.refreshed == [True]
 
 
+def test_rename_and_tick_is_one_request(entity):
+    """Two requests could half-succeed: renamed, but not ticked off."""
+    _FakeClient.response = _response(200)
+    item = TodoItem(uid="7", summary="Oat milk", status=TodoItemStatus.COMPLETED)
+    asyncio.run(entity.async_update_todo_item(item))
+    assert _FakeClient.calls == [
+        ("PATCH", f"{ADDON_URL}/api/items/7", {"title": "Oat milk", "status": "completed"})
+    ]
+
+
 def test_unknown_item_still_not_found(entity):
     item = TodoItem(uid="99", summary="Bread", status=TodoItemStatus.COMPLETED)
     with pytest.raises(HomeAssistantError, match="Lists item 99 not found"):
@@ -204,11 +218,35 @@ def test_unknown_item_still_not_found(entity):
 
 
 def test_delete_refused_raises_with_reason(entity):
-    _FakeClient.response = _response(404)
-    with pytest.raises(HomeAssistantError, match="Failed to delete items from Lists: .*404"):
+    _FakeClient.response = _response(500)
+    with pytest.raises(HomeAssistantError, match="Failed to delete items from Lists: .*500"):
         asyncio.run(entity.async_delete_todo_items(["7"]))
     assert _FakeClient.calls[0][:2] == ("DELETE", f"{ADDON_URL}/api/items/7")
-    assert entity.refreshed == []
+
+
+def _answer_by_id(monkeypatch, statuses):
+    async def call(self, method, url, json=None):
+        _FakeClient.calls.append((method, url, json))
+        return _response(statuses[url.rsplit("/", 1)[1]])
+
+    monkeypatch.setattr(_FakeClient, "_call", call)
+
+
+def test_clear_completed_skips_an_item_that_is_already_gone(entity, monkeypatch):
+    entity.coordinator.data["todo_items"] = [
+        {"id": i, "list_id": 1, "title": "x", "status": "completed"} for i in (7, 8, 9)
+    ]
+    _answer_by_id(monkeypatch, {"7": 404, "8": 200, "9": 200})
+    asyncio.run(entity.async_delete_todo_items(["7", "8", "9"]))
+    assert [c[1][-1] for c in _FakeClient.calls] == ["7", "8", "9"]
+    assert entity.refreshed == [True]
+
+
+def test_delete_that_fails_halfway_refreshes_and_raises(entity, monkeypatch):
+    _answer_by_id(monkeypatch, {"7": 204, "8": 500})
+    with pytest.raises(HomeAssistantError, match="500"):
+        asyncio.run(entity.async_delete_todo_items(["7", "8"]))
+    assert entity.refreshed == [True]
 
 
 def test_delete_connection_error_raises(entity):

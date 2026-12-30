@@ -102,12 +102,8 @@ def test_completed_item_shows_completed_and_can_be_unticked(monkeypatch):
         async def __aexit__(self, *exc):
             return False
 
-        async def post(self, url, json=None):
-            calls.append(url)
-            return httpx.Response(200, request=httpx.Request("POST", url))
-
         async def patch(self, url, json=None):
-            calls.append(url)
+            calls.append((url, json))
             return httpx.Response(200, request=httpx.Request("PATCH", url))
 
     monkeypatch.setattr(todo_mod.httpx, "AsyncClient", Client)
@@ -124,4 +120,4 @@ def test_completed_item_shows_completed_and_can_be_unticked(monkeypatch):
 
     bread.status = todo_mod.TodoItemStatus.NEEDS_ACTION
     asyncio.run(ent.async_update_todo_item(bread))
-    assert calls == ["http://addon/api/items/8/reopen"]
+    assert calls == [("http://addon/api/items/8", {"status": "open"})]

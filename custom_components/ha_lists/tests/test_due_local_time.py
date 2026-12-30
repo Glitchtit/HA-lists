@@ -53,6 +53,10 @@ class _CoordinatorEntity:
     def __init__(self, coordinator):
         self.coordinator = coordinator
 
+    @property
+    def available(self):
+        return self.coordinator.last_update_success
+
 
 for _name, _mod in [
     ("homeassistant.util.dt", _dt_util),
@@ -143,6 +147,22 @@ async def test_timed_item_event_is_at_local_time():
     start = dt.datetime(2026, 11, 17, tzinfo=HELSINKI)
     events = await cal.async_get_events(None, start, start + dt.timedelta(days=1))
     assert [e.start for e in events] == [dt.datetime(2026, 11, 17, 18, 0, tzinfo=HELSINKI)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("due", ["2026-11-17T00:00", "2026-11-17"])
+async def test_item_due_at_midnight_is_on_one_day_only(due):
+    cal = _calendar([{"title": "Rent", "due_at": due}])
+    day = lambda d: dt.datetime(2026, 11, d, tzinfo=HELSINKI)  # noqa: E731
+    hits = [d for d in (15, 16, 17, 18) if await cal.async_get_events(None, day(d), day(d + 1))]
+    assert hits == [17]
+
+
+def test_yesterdays_all_day_item_is_over_at_midnight(monkeypatch):
+    midnight = dt.datetime(2026, 11, 17, tzinfo=HELSINKI)
+    monkeypatch.setattr(sys.modules["homeassistant.util.dt"], "now", lambda: midnight)
+    cal = _calendar([{"title": "Old", "due_at": "2026-11-16"}, {"title": "Today", "due_at": "2026-11-17"}])
+    assert cal.event.summary == "Today"
 
 
 def test_current_event_includes_todays_all_day_item(monkeypatch):

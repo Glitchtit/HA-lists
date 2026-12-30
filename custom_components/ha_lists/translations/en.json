@@ -11,6 +11,9 @@
     },
     "error": {
       "cannot_connect": "Cannot connect to the Lists add-on. Make sure it is installed and running."
+    },
+    "abort": {
+      "already_configured": "Lists is already set up. It now uses this URL."
     }
   }
 }
