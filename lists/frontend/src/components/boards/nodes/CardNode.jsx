@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, useReactFlow } from 'reactflow';
 import NotePreview from '../../notes/NotePreview';
 
@@ -44,14 +44,14 @@ function isLightColor(color) {
 
 function CardNode({ data, selected, id }) {
   const rf = useReactFlow();
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(data?.title || '');
-  const [body, setBody] = useState(data?.body || '');
+  // Text being typed; null shows the saved text, which others can change.
+  const [titleDraft, setTitleDraft] = useState(null);
+  const [draft, setDraft] = useState(null); // { base, text }
+  const editing = draft !== null;
+  const title = titleDraft ?? (data?.title || '');
+  const body = data?.body || '';
   const [colorOpen, setColorOpen] = useState(false);
   const textareaRef = useRef(null);
-
-  useEffect(() => { setTitle(data?.title || ''); }, [data?.title]);
-  useEffect(() => { setBody(data?.body || ''); }, [data?.body]);
 
   useEffect(() => {
     if (editing && textareaRef.current) {
@@ -65,30 +65,26 @@ function CardNode({ data, selected, id }) {
   const light = isLightColor(color);
   const fixed = data?.auto_height === false; // user-resized → locked size, no auto-extend
 
-  const save = (patch) => {
-    if (data?.onUpdate) data.onUpdate(patch);
+  const save = (patch, baseBody) => {
+    if (data?.onUpdate) data.onUpdate(patch, baseBody);
   };
 
   const commitTitle = () => {
-    const next = title.trim();
-    setTitle(next);
+    if (titleDraft === null) return;
+    const next = titleDraft.trim();
+    setTitleDraft(null);
     if (next !== (data?.title || '')) save({ title: next });
   };
   const commitBody = () => {
-    setEditing(false);
-    if (body !== (data?.body || '')) save({ body });
+    if (!draft) return; // Escape closed it
+    setDraft(null);
+    if (draft.text !== draft.base) save({ body: draft.text }, draft.base);
   };
 
-  const handleToggleChecklist = useCallback((offset) => {
-    setBody((prev) => {
-      const next = toggleChecklistAt(prev, offset);
-      if (next !== prev) {
-        // Save immediately — no blur needed for checkbox clicks.
-        if (data?.onUpdate) data.onUpdate({ body: next });
-      }
-      return next;
-    });
-  }, [data]);
+  const handleToggleChecklist = (offset) => {
+    const next = toggleChecklistAt(body, offset);
+    if (next !== body) save({ body: next }, body);
+  };
 
   const handleBodyKey = (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -96,8 +92,7 @@ function CardNode({ data, selected, id }) {
       commitBody();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setBody(data?.body || '');
-      setEditing(false);
+      setDraft(null);
     }
   };
 
@@ -132,11 +127,11 @@ function CardNode({ data, selected, id }) {
         <input
           className="bn-card-title"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => setTitleDraft(e.target.value)}
           onBlur={commitTitle}
           onKeyDown={(e) => {
             if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-            else if (e.key === 'Escape') { setTitle(data?.title || ''); e.currentTarget.blur(); }
+            else if (e.key === 'Escape') setTitleDraft(null);
           }}
           placeholder="Add a title…"
           aria-label="Card title"
@@ -163,14 +158,14 @@ function CardNode({ data, selected, id }) {
       )}
       <div
         className="bn-body"
-        onDoubleClick={() => setEditing(true)}
+        onDoubleClick={() => { if (!editing) setDraft({ base: body, text: body }); }}
       >
         {editing ? (
           <textarea
             ref={textareaRef}
             className="bn-card-body nodrag nowheel"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
+            value={draft.text}
+            onChange={(e) => setDraft({ ...draft, text: e.target.value })}
             onBlur={commitBody}
             onKeyDown={handleBodyKey}
             placeholder="Write something… (Ctrl+Enter to save)"

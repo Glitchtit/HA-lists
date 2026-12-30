@@ -81,6 +81,7 @@ export function createTableStore(id, api) {
   }
 
   return {
+    typing: false, // set by the grid while a cell is open
     getState: () => state,
     subscribe(fn) {
       listeners.add(fn);

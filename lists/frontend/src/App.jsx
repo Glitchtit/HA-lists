@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
+import { useLiveChanges, useLivePolling } from './live'
 import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
 import ItemDetail from './components/ItemDetail'
 import CompileDialog from './components/CompileDialog'
 import NoteEditor from './components/notes/NoteEditor'
+import { createNoteDoc } from './components/notes/noteDoc'
 import AiChatPanel from './components/notes/AiChatPanel'
 import NoteToolbar from './components/notes/NoteToolbar'
 import NotesRightPane from './components/notes/NotesRightPane'
@@ -37,9 +39,9 @@ export default function App() {
   const [compileOpen, setCompileOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(null) // null until first opened
   const [editorMode, setEditorMode] = useState('view') // 'split'|'source'|'view'
-  const [noteBodyVersion, setNoteBodyVersion] = useState(0)
-  const noteSaveRef = useRef(Promise.resolve())
-  const noteDraftRef = useRef(null)
+  const noteDocsRef = useRef(new Map()) // note id → noteDoc; kept so unsaved text survives leaving the note
+  const activeRef = useRef(null)
+  activeRef.current = activeEntity
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [recent, setRecent] = useState(() => {
     try { return JSON.parse(localStorage.getItem('lists_recent') || '[]') } catch { return [] }
@@ -98,10 +100,14 @@ export default function App() {
     }
   }
 
+  // Answers can arrive after the user has moved on.
+  const isOpen = (kind, id) => activeRef.current?.kind === kind && activeRef.current.id === id
+
   async function loadItems(listId) {
     if (!listId) { setItems([]); return }
     try {
-      setItems(await api.getItems({ list_id: listId }))
+      const loaded = await api.getItems({ list_id: listId })
+      if (isOpen('list', listId)) setItems(loaded)
     } catch (e) {
       setError(e.message || 'Failed to load items')
     }
@@ -110,26 +116,52 @@ export default function App() {
   async function loadNote(id) {
     if (!id) { setActiveNote(null); return }
     try {
-      setActiveNote(await api.getNote(id))
+      const note = await api.getNote(id)
+      const docs = noteDocsRef.current
+      if (docs.has(id)) docs.get(id).sync()
+      else {
+        docs.set(id, createNoteDoc(note, api, {
+          onNote: (fresh) => setActiveNote((cur) => (cur?.id === id ? fresh : cur)),
+          onError: (e, unsaved) => handleNoteError(id, e, unsaved),
+        }))
+      }
+      if (isOpen('note', id)) setActiveNote(note)
     } catch (e) {
       setError(e.message || 'Failed to load note')
     }
   }
 
-  // After a note or tag rename, the open note's body/title may have changed on
-  // the server. Reload it so the editor does not save the stale text back.
-  async function reloadActiveNote() {
-    if (!(activeEntity?.kind === 'note' && activeNote)) return
-    try {
-      const fresh = await api.getNote(activeNote.id)
-      if (fresh.body !== activeNote.body || fresh.title !== activeNote.title) {
-        setActiveNote(fresh)
-        setNoteBodyVersion((v) => v + 1)
+  function handleNoteError(id, e, unsaved) {
+    if (e.response?.status === 404 && !unsaved) {
+      noteDocsRef.current.delete(id)
+      if (isOpen('note', id)) {
+        setActiveEntity(null)
+        flashToast('This note was deleted')
       }
-    } catch (e) {
-      setError(e.message || 'Failed to load note')
+      return
     }
+    setError(unsaved ? `Note not saved: ${e.message}` : (e.message || 'Failed to load note'))
   }
+
+  const activeDoc = () => noteDocsRef.current.get(activeRef.current?.kind === 'note' ? activeRef.current.id : null)
+
+  // A rename or Claude may have changed the open note on the server.
+  async function reloadActiveNote() { await activeDoc()?.sync() }
+
+  useLivePolling()
+  useLiveChanges(() => {
+    loadTopLevel()
+    if (activeEntity?.kind === 'list') loadItems(activeEntity.id)
+    reloadActiveNote()
+  })
+
+  // Text that could not be saved is tried again, also for notes no longer open.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      for (const doc of noteDocsRef.current.values()) if (doc.isDirty()) doc.sync()
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => { loadTopLevel() }, [showArchived])
 
@@ -184,17 +216,13 @@ export default function App() {
   }
 
   // ── Note handlers ─────────────────────────────────────────────────────────
+  // For everything but the text, which the note's noteDoc saves.
   async function handleNoteChange(partial) {
     if (!activeNote) return
     try {
-      // One save at a time: a late older body must not overwrite a newer one.
-      const save = noteSaveRef.current.then(() => api.updateNote(activeNote.id, partial))
-      noteSaveRef.current = save.catch(() => {})
-      const updated = await save
+      const updated = await api.updateNote(activeNote.id, partial)
       setActiveNote((cur) => (cur?.id === updated.id ? updated : cur))
-      if ('title' in partial || 'pinned' in partial || 'archived' in partial || 'folder_id' in partial || 'icon' in partial) {
-        await loadTopLevel()
-      }
+      await loadTopLevel()
     } catch (e) {
       setError(e.message || 'Failed to save note')
     }
@@ -258,32 +286,14 @@ export default function App() {
   }, [])
 
   // Claude must read what is on screen, so save what is still being typed.
-  async function flushNote() {
-    const draft = noteDraftRef.current
-    if (activeNote && draft?.id === activeNote.id && draft.body !== activeNote.body) {
-      await handleNoteChange({ body: draft.body })
-    } else {
-      await noteSaveRef.current
-    }
-  }
+  async function flushNote() { await activeDoc()?.flush() }
 
   // On phones the chat covers the note it opens.
   const closeChatOnPhone = () => { if (window.innerWidth < 768) setChatOpen(false) }
 
   async function handleChatChangedNotes() {
     await loadTopLevel()
-    const draft = noteDraftRef.current
-    const typing = document.querySelector('.note-edit-field') ||
-      (draft?.id === activeNote?.id && draft?.body !== activeNote?.body)
-    if (!typing) {
-      await reloadActiveNote()
-      return
-    }
-    // Never throw away text the user is typing.
-    const fresh = activeNote && await api.getNote(activeNote.id).catch(() => null)
-    if (fresh && fresh.body !== activeNote.body) {
-      flashToast('Claude changed this note while you were typing. Saving your text replaces its change.')
-    }
+    await reloadActiveNote()
   }
 
   async function openDailyNote(date) {
@@ -398,6 +408,7 @@ export default function App() {
         onSelect={onSelect}
         onRefresh={loadTopLevel}
         onNoteRenamed={reloadActiveNote}
+        onOpenSearch={() => setPaletteOpen(true)}
         onOpenDailyNote={openDailyNote}
         onOpenRandomNote={openRandomNote}
         onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
@@ -444,8 +455,9 @@ export default function App() {
           <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} />
           <div className="flex-1 min-h-0" data-note-pane>
             <NoteEditor
-              key={`${activeNote?.id}-${noteBodyVersion}`}
+              key={activeNote?.id}
               note={activeNote}
+              doc={noteDocsRef.current.get(activeNote?.id)}
               mode={editorMode}
               onModeChange={setEditorMode}
               onChange={handleNoteChange}
@@ -454,7 +466,6 @@ export default function App() {
               onNoteSelect={(id) => setActiveEntity({ kind: 'note', id })}
               onEmbedFetch={handleEmbedFetch}
               onExtracted={() => { loadTopLevel(); flashToast('Extracted to new note') }}
-              onDraftChange={(id, body) => { noteDraftRef.current = { id, body } }}
             />
           </div>
         </div>

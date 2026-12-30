@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { NodeResizer } from 'reactflow';
 
 const PRESET_TINTS = [
@@ -16,13 +16,14 @@ function paletteFor(color) {
 }
 
 function GroupNode({ data, selected }) {
-  const [title, setTitle] = useState(data?.title || '');
+  const [draft, setDraft] = useState(null); // null shows the saved title, which others can change
+  const title = draft ?? (data?.title || '');
   const [swatchOpen, setSwatchOpen] = useState(false);
-  useEffect(() => { setTitle(data?.title || ''); }, [data?.title]);
 
   const palette = paletteFor(data?.color);
   const save = (patch) => data?.onUpdate?.(patch);
   const commitTitle = () => {
+    setDraft(null);
     if (title !== (data?.title || '')) save({ title });
   };
   const commitSize = (w, h) => save({ width: w, height: h });
@@ -48,11 +49,11 @@ function GroupNode({ data, selected }) {
         <input
           className="bn-group-title nodrag"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => setDraft(e.target.value)}
           onBlur={commitTitle}
           onKeyDown={(e) => {
             if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-            else if (e.key === 'Escape') { setTitle(data?.title || ''); e.currentTarget.blur(); }
+            else if (e.key === 'Escape') setDraft(null);
           }}
           placeholder="Group title…"
         />

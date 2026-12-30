@@ -700,13 +700,16 @@ async def create_note(body: NoteCreate):
 async def update_note(note_id: int, body: NoteUpdate):
     conn = get_connection()
     existing = conn.execute(
-        "SELECT title FROM notes WHERE id = ?", (note_id,)
+        "SELECT title, body FROM notes WHERE id = ?", (note_id,)
     ).fetchone()
     if not existing:
         raise HTTPException(404, "Note not found")
     old_title = existing["title"] or ""
     updates: dict = {}
     raw = body.model_dump(exclude_unset=True)
+    base_body = raw.pop("base_body", None)
+    if base_body is not None and base_body != (existing["body"] or ""):
+        raise HTTPException(409, "The note was changed somewhere else")
     for k, v in raw.items():
         if k in ("pinned", "archived"):
             updates[k] = 1 if v else 0

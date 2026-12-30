@@ -48,5 +48,6 @@ class TestNginxConfig:
     def test_nginx_hides_get_polls(self):
         assert _hidden("GET", "/api/ai/chats/abc")
         assert _hidden("GET", "/api/health")
+        assert _hidden("GET", "/api/changes")
         assert _hidden("GET", "/api/persons")
         assert _hidden("GET", "/assets/index-abc.js")

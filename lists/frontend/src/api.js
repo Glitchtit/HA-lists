@@ -10,6 +10,20 @@ function getIngressPath() {
 const INGRESS_PATH = getIngressPath();
 const api = axios.create({ baseURL: `${INGRESS_PATH}/api` });
 
+// Counts this page's own saves, so a view can tell when data it is loading may
+// already be older than what is on screen.
+export const writes = { started: 0, active: 0 };
+api.interceptors.request.use((config) => {
+  if (config.method !== 'get') { writes.started += 1; writes.active += 1; }
+  return config;
+});
+const writeDone = (config) => { if (config && config.method !== 'get') writes.active -= 1; };
+api.interceptors.response.use(
+  (r) => { writeDone(r.config); return r; },
+  (e) => { writeDone(e.config); return Promise.reject(e); },
+);
+
+export const getChanges = () => api.get('/changes').then(r => r.data);
 export const getHealth = () => api.get('/health').then(r => r.data);
 
 export const getFolders = (includeArchived = false) =>

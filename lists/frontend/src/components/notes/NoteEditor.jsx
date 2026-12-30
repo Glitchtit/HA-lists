@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import NoteSource from './NoteSource';
 import NotePreview from './NotePreview';
 import WikilinkSuggest, { invalidateNoteCache } from './WikilinkSuggest';
@@ -38,8 +38,11 @@ function toggleChecklistAt(body, offset) {
   return body.slice(0, absIdx + 1) + replacement + body.slice(absIdx + 2);
 }
 
+const noDoc = { subscribe: () => () => {}, getDraft: () => '' };
+
 export default function NoteEditor({
   note,
+  doc,
   onChange,
   onWikilinkClick,
   onWikilinkOpenInBackground,
@@ -48,7 +51,6 @@ export default function NoteEditor({
   mode: modeProp,
   onModeChange,
   onExtracted,
-  onDraftChange,
 }) {
   const sourceRef = useRef(null);
   const [linkTrigger, setLinkTrigger] = useState(null);
@@ -60,36 +62,27 @@ export default function NoteEditor({
   const [modeState, setModeState] = useState('view'); // 'split' | 'source' | 'view'
   const mode = modeProp ?? modeState;
   const setMode = (m) => { if (onModeChange) onModeChange(m); else setModeState(m); };
-  const [draftTitle, setDraftTitle] = useState(note?.title || '');
-  const [draftBody, setDraftBody] = useState(note?.body || '');
-
-  useEffect(() => {
-    setDraftTitle(note?.title || '');
-    setDraftBody(note?.body || '');
-  }, [note?.id]);
-
-  useEffect(() => { onDraftChange && onDraftChange(note?.id, draftBody); }, [note?.id, draftBody]);
+  const { subscribe, getDraft } = doc || noDoc;
+  const draftBody = useSyncExternalStore(subscribe, getDraft);
+  // null while the title is not being edited, so a rename by someone else shows up.
+  const [draftTitle, setDraftTitle] = useState(null);
+  useEffect(() => { setDraftTitle(null); }, [note?.title]);
 
   const commitTitle = () => {
-    if (!note) return;
-    if ((draftTitle || '') !== (note.title || '')) {
-      onChange && onChange({ title: draftTitle });
-    }
+    if (!note || draftTitle === null) return;
+    if (draftTitle !== (note.title || '')) onChange && onChange({ title: draftTitle });
+    else setDraftTitle(null);
   };
-  const commitBody = (val) => {
-    if (!note) return;
-    const next = typeof val === 'string' ? val : draftBody;
-    if (next !== (note.body || '')) {
-      onChange && onChange({ body: next });
-    }
+
+  // `next` was made from `base`; save at once instead of waiting for a pause in typing.
+  const changeBody = (next, base) => {
+    doc.edit(next, base);
+    doc.sync();
   };
 
   const handleToggleChecklist = (offset) => {
     const next = toggleChecklistAt(draftBody, offset);
-    if (next !== draftBody) {
-      setDraftBody(next);
-      onChange && onChange({ body: next });
-    }
+    if (next !== draftBody) changeBody(next, draftBody);
   };
 
   const stats = useMemo(() => countStats(draftBody), [draftBody]);
@@ -151,7 +144,7 @@ export default function NoteEditor({
       <div className="flex items-center justify-between gap-3 border-b border-line-1 bg-surface-1 px-4 py-2">
         <input
           className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-ink-1 outline-none placeholder:text-ink-4"
-          value={draftTitle}
+          value={draftTitle ?? note.title ?? ''}
           placeholder="Untitled note"
           onChange={(e) => setDraftTitle(e.target.value)}
           onBlur={commitTitle}
@@ -177,8 +170,8 @@ export default function NoteEditor({
             <NoteSource
               ref={sourceRef}
               value={draftBody}
-              onChange={(v) => setDraftBody(v)}
-              onBlur={(v) => commitBody(v)}
+              onChange={(v) => doc.edit(v)}
+              onBlur={() => { if (doc.isDirty()) doc.sync(); }}
               onLinkAutocomplete={setLinkTrigger}
               onTagAutocomplete={setTagTrigger}
               onSlashAutocomplete={setSlashTrigger}
@@ -194,7 +187,7 @@ export default function NoteEditor({
               onNoteSelect={onNoteSelect}
               onEmbedResolve={onEmbedFetch}
               onToggleChecklist={handleToggleChecklist}
-              onBodyChange={(next) => { setDraftBody(next); onChange && onChange({ body: next }); }}
+              onBodyChange={changeBody}
               visitedEmbeds={new Set(note.id != null ? [note.id] : [])}
             />
           </div>

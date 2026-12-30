@@ -3,8 +3,11 @@
 - New: tables that work like a small spreadsheet, next to lists, notes and boards in the sidebar (🧮). Type in cells, move with the arrow keys, Tab and Enter, copy and paste to and from Excel or Google Sheets, insert and delete rows and columns, drag column borders, and undo with Ctrl+Z
 - Tables calculate formulas such as =SUM(B2:B9) and =B2*1,24. Functions: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, ROUND, ABS, IF, IFERROR, AND, OR, NOT, CONCAT, SUMIF and COUNTIF
 - A table can also be a card on a board (Add table), and its cells can be edited right there. It is the same table in both places
+- Lists, items, notes, boards, tables and the sidebar update by themselves within a few seconds when someone else changes them
+- Several people can write in the same note at once. Changes in different places are merged, and if two people change the same spot both versions are kept. Notes now save while you type
 - When two people edit a table at the same time, both edits are kept
 - Search finds text in tables
+- The sidebar is easier to read: a search field and one New button at the top, the other tools by name under More, and each folder's contents indented below it. Point at a folder or an item for its + and ⋯ buttons
 - A duplicated list, note or board card on a board no longer shows as deleted until the board is reloaded
 - Clicking an open menu in the board toolbar, such as Add list or Templates, closes it again, and so does clicking the canvas
 

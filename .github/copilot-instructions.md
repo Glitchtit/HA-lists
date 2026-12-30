@@ -117,7 +117,8 @@ AI plumbing lives in `app/ai/`: `provider.py` (Gemini/Claude/Ollama calls), `pro
 Unlike other apps in the ecosystem, Lists splits UI into components rather than a single `App.jsx`:
 
 - `App.jsx` — state root, loads folders/lists/notes/boards/persons, wires layout.
-- `components/Sidebar.jsx` — folder tree with lists, notes and boards.
+- `live.js` — polls `GET /api/changes`; views reload their data with `useLiveChanges`. A reload must never replace text being typed: note text goes through `components/notes/noteDoc.js`, merging through `merge.js`.
+- `components/Sidebar.jsx` — folder tree with lists, notes, boards and tables (`FolderSection` / `EntityRow`, per-kind differences in `KINDS`).
 - `components/ItemList.jsx` — items for selected list.
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
 - `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.

@@ -36,13 +36,14 @@ export default function TableGrid({ tableId }) {
 
   const values = useMemo(() => (data ? evaluate(data.cells) : null), [data?.cells]);
 
-  const changeEdit = (next) => { editRef.current = next; setEdit(next); };
+  const changeEdit = (next) => { editRef.current = next; store.typing = !!next; setEdit(next); };
 
   const finish = (save) => {
     const e = editRef.current;
     if (!e) return;
     changeEdit(null);
     if (save) store.apply((d) => (d.cells[e.r]?.[e.c] === undefined ? d : setBlock(d, e.r, e.c, [[e.value]])));
+    store.refresh();
   };
 
   // Leaving the page keeps what was being typed.

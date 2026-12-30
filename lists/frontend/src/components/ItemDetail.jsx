@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
+import { useLiveChanges } from '../live'
+import { merge } from '../merge'
 import AiJobToast from './AiJobToast'
 import ContextMenu from './ContextMenu'
 import ConfirmDialog from './ConfirmDialog'
@@ -20,12 +22,42 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
   const [menu, setMenu] = useState(null)           // { kind: 'subtask'|'tag', id|name, x, y }
   const [confirm, setConfirm] = useState(null)
   const [editingSubId, setEditingSubId] = useState(null)
+  const itemRef = useRef(null)
+  itemRef.current = item
+  const savedRef = useRef(null) // the item as the server last had it
+
+  // Show the server's copy, except for text still being typed. `sent` holds
+  // the fields this copy is the answer to.
+  function accept(fresh, sent = {}) {
+    const cur = itemRef.current
+    if (cur?.id !== fresh.id) return
+    const typing = Object.fromEntries(['title', 'notes', 'spiciness']
+      .filter(f => cur[f] !== savedRef.current[f] && cur[f] !== sent[f])
+      .map(f => [f, cur[f]]))
+    const base = Object.fromEntries(Object.keys(typing).map(f => [f, savedRef.current[f]]))
+    savedRef.current = { ...fresh, ...base }
+    itemRef.current = { ...fresh, ...typing }
+    setItem(itemRef.current)
+  }
+
+  useLiveChanges(async () => {
+    if (!itemId) return
+    try {
+      const [i, s] = await Promise.all([api.getItem(itemId), api.getSubtasks(itemId)])
+      if (itemRef.current?.id !== itemId) return
+      accept(i)
+      setSubtasks(s)
+    } catch (e) {
+      if (e.response?.status === 404 && itemRef.current?.id === itemId) onClose?.()
+    }
+  })
 
   useEffect(() => {
     if (!itemId) { setItem(null); setSubtasks([]); return }
     let active = true
     Promise.all([api.getItem(itemId), api.getSubtasks(itemId)]).then(([i, s]) => {
       if (!active) return
+      savedRef.current = i
       setItem(i)
       setSubtasks(s)
     })
@@ -42,7 +74,22 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
 
   async function patch(fields) {
     const next = await api.updateItem(item.id, fields)
-    setItem({ ...item, ...next })
+    accept(next, fields)
+    onChange?.()
+  }
+
+  // Leaving a field saves it only if it was changed.
+  function commit(field) {
+    if (item[field] !== savedRef.current[field]) return patch({ [field]: item[field] })
+  }
+
+  async function commitNotes() {
+    const mine = item.notes || ''
+    const base = savedRef.current.notes || ''
+    if (mine === base) return
+    const theirs = (await api.getItem(item.id)).notes || ''
+    const notes = merge(base, mine, theirs)
+    accept(await api.updateItem(item.id, { notes }), { notes: item.notes })
     onChange?.()
   }
 
@@ -207,7 +254,7 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
         <input
           value={item.title}
           onChange={e => setItem({ ...item, title: e.target.value })}
-          onBlur={() => patch({ title: item.title })}
+          onBlur={() => commit('title')}
           className="flex-1 bg-transparent text-lg font-semibold outline-none"
         />
         {onClose && (
@@ -221,7 +268,7 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
           <textarea
             value={item.notes || ''}
             onChange={e => setItem({ ...item, notes: e.target.value })}
-            onBlur={() => patch({ notes: item.notes })}
+            onBlur={commitNotes}
             rows={4}
             className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
           />
@@ -237,8 +284,8 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
             max={5}
             value={item.spiciness}
             onChange={e => setItem({ ...item, spiciness: Number(e.target.value) })}
-            onMouseUp={() => patch({ spiciness: item.spiciness })}
-            onTouchEnd={() => patch({ spiciness: item.spiciness })}
+            onMouseUp={() => commit('spiciness')}
+            onTouchEnd={() => commit('spiciness')}
             className="w-full spice"
           />
         </label>

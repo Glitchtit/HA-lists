@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import * as api from '../../api';
+import { useLiveChanges } from '../../live';
 import { createTableStore } from './tableStore.js';
 
 const stores = new Map();
@@ -13,13 +14,9 @@ export default function useTable(id) {
   const store = useMemo(() => getStore(id), [id]);
   const state = useSyncExternalStore(store.subscribe, store.getState);
 
-  // Pick up changes from other people when the view opens or gets focus again.
-  useEffect(() => {
-    store.refresh();
-    const onFocus = () => store.refresh();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [store]);
+  useEffect(() => { store.refresh(); }, [store]);
+  // Rows must not move under a cell being typed in; closing it refreshes too.
+  useLiveChanges(() => { if (!store.typing) store.refresh(); });
 
   return [store, state];
 }

@@ -23,7 +23,10 @@ import {
   updateBoardViewport,
   uploadBoardAttachment,
   createTable,
+  writes,
 } from '../../api';
+import { useLiveChanges } from '../../live';
+import { merge } from '../../merge';
 
 import ListNode from './nodes/ListNode';
 import NoteNode from './nodes/NoteNode';
@@ -121,6 +124,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   // without App wiring it up.
   const toast = useCallback((m) => { if (onToast) onToast(m); }, [onToast]);
 
+  const boardIdRef = useRef(boardId);
+  boardIdRef.current = boardId;
+
   const rf = useReactFlow();
   const wrapperRef = useRef(null);
 
@@ -169,11 +175,19 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     try { await deleteBoardNode(boardId, nodeId); } catch (e) { /* ignore */ }
   }, [boardId]);
 
-  const handleNodeUpdate = useCallback(async (nodeId, patch) => {
+  // baseBody: the text patch.body was edited from, to keep what others wrote meanwhile.
+  const handleNodeUpdate = useCallback(async (nodeId, patch, baseBody) => {
     setNodes((ns) => ns.map((n) => n.id === String(nodeId)
       ? { ...n, data: { ...n.data, ...patch } }
       : n));
     try {
+      if (baseBody !== undefined) {
+        const latest = (await getBoard(boardId)).nodes.find((n) => String(n.id) === String(nodeId));
+        const body = merge(baseBody, patch.body, latest?.body ?? baseBody);
+        await updateBoardNode(boardId, nodeId, { ...patch, body });
+        setNodes((ns) => ns.map((n) => (n.id === String(nodeId) ? { ...n, data: { ...n.data, body } } : n)));
+        return;
+      }
       await updateBoardNode(boardId, nodeId, patch);
     } catch (e) {
       toast(`Could not save the card: ${errorText(e)}`);
@@ -190,7 +204,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
                 data: {
                   ...fn.data,
                   onOpenEntity,
-                  onUpdate: (p) => handleNodeUpdate(nodeId, p),
+                  onUpdate: (p, base) => handleNodeUpdate(nodeId, p, base),
                   onDelete: () => handleNodeDelete(nodeId),
                 },
               }
@@ -211,7 +225,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const attachHandlers = useCallback((bn) => ({
     ...bn,
     onOpenEntity,
-    onUpdate: (patch) => handleNodeUpdate(bn.id, patch),
+    onUpdate: (patch, base) => handleNodeUpdate(bn.id, patch, base),
     onDelete: () => handleNodeDelete(bn.id),
   }), [onOpenEntity, handleNodeUpdate, handleNodeDelete]);
 
@@ -230,7 +244,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
           data: {
             ...fn.data,
             onOpenEntity,
-            onUpdate: (patch) => handleNodeUpdate(fn.id, patch),
+            onUpdate: (patch, base) => handleNodeUpdate(fn.id, patch, base),
             onDelete: () => handleNodeDelete(fn.id),
           },
         }));
@@ -248,6 +262,46 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardId]);
+
+  // ─ Live updates: take over what others changed ───────────
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const refreshTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(refreshTimerRef.current), [boardId]);
+
+  const refreshBoard = useCallback(async () => {
+    clearTimeout(refreshTimerRef.current);
+    const later = () => { refreshTimerRef.current = setTimeout(refreshBoard, 500); };
+    // While something here is moving or being saved, the server's copy is behind.
+    const busy = () => writes.active > 0 || pendingPositionsRef.current.size > 0
+      || nodesRef.current.some((n) => n.dragging || n.resizing);
+    if (busy()) { later(); return; }
+    const before = writes.started;
+    let fresh;
+    try {
+      fresh = await getBoard(boardId);
+    } catch (e) {
+      if (e?.response?.status === 404) setError('This board was deleted.');
+      return; // otherwise the next change tries again
+    }
+    if (fresh.board.id !== boardIdRef.current) return;
+    if (busy() || writes.started !== before) { later(); return; }
+    setNodes((ns) => fresh.nodes.map((bn) => {
+      const next = toFlowNode(attachHandlers(bn), {});
+      const old = ns.find((n) => n.id === next.id);
+      if (!old) return next;
+      const sameSize = ['width', 'height', 'auto_height'].every((k) => old.data[k] === bn[k]);
+      // Keep the measured size and selection unless the size itself was changed.
+      return sameSize
+        ? { ...old, position: next.position, data: next.data }
+        : { ...next, selected: old.selected };
+    }));
+    setEdges((es) => fresh.edges.map((be) => {
+      const next = toFlowEdge(be);
+      return { ...next, selected: es.find((e) => e.id === next.id)?.selected };
+    }));
+  }, [boardId, attachHandlers]);
+  useLiveChanges(() => { if (!loading) refreshBoard(); });
 
   // Apply loaded viewport once rf is ready
   useEffect(() => {
@@ -467,7 +521,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         // doesn't flash as "deleted" before the next full board reload.
         ref_summary: refSummary ?? fn.data.ref_summary ?? null,
         onOpenEntity,
-        onUpdate: (patch) => handleNodeUpdate(created.id, patch),
+        onUpdate: (patch, base) => handleNodeUpdate(created.id, patch, base),
         onDelete: () => handleNodeDelete(created.id),
       };
       setNodes((ns) => [...ns, fn]);

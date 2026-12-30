@@ -176,18 +176,28 @@ function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, visitedEmbeds }
 }
 
 export default function NotePreview({
-  body,
+  body: liveBody,
   onWikilinkClick,
   onWikilinkOpenInBackground,
   onNoteSelect,
   onEmbedResolve,
   onToggleChecklist,
-  onBodyChange,
+  onBodyChange: saveBody,
   visitedEmbeds,
   isEmbed = false,
   simplified = false,
   lightBg = false,
 }) {
+  const [editing, setEditing] = useState(null);
+  // Fields find their text by position, so the note stands still while one is
+  // open. What others changed meanwhile is merged in when it closes.
+  const shown = useRef(liveBody);
+  if (editing === null) shown.current = liveBody;
+  const body = shown.current;
+  const onBodyChange = saveBody && ((next) => {
+    shown.current = next; // Tab goes straight on to the next cell
+    saveBody(next, body || '');
+  });
   const { props, body: cleanBody } = useMemo(() => parseFrontmatter(body || ''), [body]);
   // The panel writes back only what parseFrontmatter understood, so it is
   // read-only when that would drop or rewrite lines (nested maps, comments).
@@ -208,7 +218,6 @@ export default function NotePreview({
     ],
     [shift, editable],
   );
-  const [editing, setEditing] = useState(null);
 
   // Read through a ref so `components` never changes: new component functions
   // would remount the whole note, closing an open field and losing clicks.

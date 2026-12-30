@@ -1,11 +1,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { history, defaultKeymap, historyKeymap } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { foldGutter, foldKeymap } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
+import { hunk } from '../../merge.js';
 
 const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onLinkAutocomplete, onTagAutocomplete, onSlashAutocomplete, className = '' }, ref) {
   const hostRef = useRef(null);
@@ -170,14 +171,17 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync external value changes (e.g. different note loaded) into the editor.
+  // Sync external value changes (e.g. someone else typing) into the editor.
+  // Only the changed part, so the cursor stays; and Ctrl+Z must not undo it.
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
     if ((value || '') === current) return;
+    const { start, end, text } = hunk(current, value || '');
     view.dispatch({
-      changes: { from: 0, to: current.length, insert: value || '' },
+      changes: { from: start, to: end, insert: text },
+      annotations: Transaction.addToHistory.of(false),
     });
   }, [value]);
 

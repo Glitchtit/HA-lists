@@ -240,6 +240,7 @@ class NoteCreate(BaseModel):
 class NoteUpdate(BaseModel):
     title: str | None = None
     body: str | None = None
+    base_body: str | None = None  # the text `body` was edited from
     folder_id: int | None = None
     icon: str | None = None
     color: str | None = None
