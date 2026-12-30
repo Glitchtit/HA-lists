@@ -41,6 +41,8 @@ import BacklinksDrawer from './BacklinksDrawer';
 import TemplatePicker from './TemplatePicker';
 import HelperLines from './HelperLines';
 import { getHelperLines, getResizeHelperLines } from './helperLines';
+import { followers, holdsContent, regroup } from './selection';
+import ConfirmDialog from '../ConfirmDialog';
 import './boards.css';
 
 const NODE_TYPES = {
@@ -60,7 +62,9 @@ const GROUP_DEFAULT_SIZE = { width: 420, height: 280 };
 const PORTAL_DEFAULT_SIZE = { width: 260, height: 150 };
 const TABLE_DEFAULT_SIZE = { width: 520, height: 320 };
 
+// True while keys and pastes belong to a field or a dialog, not to the board.
 function isEditableFocused() {
+  if (document.querySelector('[aria-modal="true"]')) return true;
   const el = document.activeElement;
   if (!el) return false;
   const tag = el.tagName;
@@ -118,14 +122,32 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const [templatePicker, setTemplatePicker] = useState(null); // {x,y,flow:{x,y}} | null
   const [helperLineH, setHelperLineH] = useState(undefined); // alignment guide (flow y)
   const [helperLineV, setHelperLineV] = useState(undefined); // alignment guide (flow x)
+  const [confirmDelete, setConfirmDelete] = useState(null); // {nodeIds, edgeIds} | null
   const cursorRef = useRef({ clientX: null, clientY: null });
 
   // Safe toast caller — onToast may be undefined when BoardCanvas is used
-  // without App wiring it up.
-  const toast = useCallback((m) => { if (onToast) onToast(m); }, [onToast]);
+  // without App wiring it up. A ref, as App passes a new function every render.
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const toast = useCallback((m) => { onToastRef.current?.(m); }, []);
 
+  // The board on screen, null once it is closed.
   const boardIdRef = useRef(boardId);
-  boardIdRef.current = boardId;
+  useEffect(() => {
+    boardIdRef.current = boardId;
+    return () => { boardIdRef.current = null; };
+  }, [boardId]);
+
+  // Tell the user a change was not saved and show the server's version again.
+  const refreshBoardRef = useRef(null);
+  const saveFailed = useCallback((what, e) => {
+    const onScreen = boardIdRef.current === boardId;
+    toast(`Could not ${what}${onScreen ? '' : ' on the board you left'}: ${errorText(e)}`);
+    if (onScreen) refreshBoardRef.current();
+  }, [boardId, toast]);
+
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
 
   const rf = useReactFlow();
   const wrapperRef = useRef(null);
@@ -134,18 +156,16 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const pendingPositionsRef = useRef(new Map());
   const positionTimerRef = useRef(null);
 
-  // Group drag tracking — when a group node is being dragged, capture the
-  // start position + child snapshot so we can cascade the delta to children
-  // and call /translate once on drag stop.
-  const groupDragRef = useRef(null);
+  // Drag tracking — where the drag started, and the start positions of the
+  // cards that follow a dragged group without being dragged themselves.
+  const dragRef = useRef(null);
 
   // Viewport autosave
   const viewportTimerRef = useRef(null);
 
-  const flushPositions = useCallback(() => {
-    const map = pendingPositionsRef.current;
-    if (!map || map.size === 0) return;
-    const positions = Array.from(map.entries()).map(([id, p]) => ({
+  // `patches` ({id, ...fields}) are saved along, so one action gives one error at most.
+  const flushPositions = useCallback(async (patches = [], midDrag = false) => {
+    const positions = Array.from(pendingPositionsRef.current.entries()).map(([id, p]) => ({
       id: Number(id),
       x: p.x,
       y: p.y,
@@ -155,26 +175,60 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       clearTimeout(positionTimerRef.current);
       positionTimerRef.current = null;
     }
-    bulkUpdateBoardNodePositions(boardId, positions).catch(() => {
-      // best-effort; keep client state as-is on failure
-    });
-  }, [boardId]);
+    const saves = patches.map(({ id, ...patch }) => updateBoardNode(boardId, id, patch));
+    if (positions.length) saves.push(bulkUpdateBoardNodePositions(boardId, positions));
+    const failed = (await Promise.allSettled(saves)).find((r) => r.status === 'rejected');
+    // Mid-drag nothing is lost: the drop or the end of the resize saves again.
+    if (failed && !midDrag) saveFailed('save the change', failed.reason);
+  }, [boardId, saveFailed]);
 
   const schedulePositionFlush = useCallback(() => {
     if (positionTimerRef.current) clearTimeout(positionTimerRef.current);
     positionTimerRef.current = setTimeout(() => {
       positionTimerRef.current = null;
-      flushPositions();
+      flushPositions([], nodesRef.current.some((n) => n.dragging || n.resizing));
     }, 300);
   }, [flushPositions]);
 
-  // ─ Update helpers injected into node data ────────────────
-  const handleNodeDelete = useCallback(async (nodeId) => {
-    setNodes((ns) => ns.filter((n) => n.id !== String(nodeId)));
-    setEdges((es) => es.filter((e) => e.source !== String(nodeId) && e.target !== String(nodeId)));
-    try { await deleteBoardNode(boardId, nodeId); } catch (e) { /* ignore */ }
-  }, [boardId]);
+  const setParents = useCallback((changes) => {
+    const parents = new Map(changes.map((c) => [c.id, c.parent_group_id]));
+    if (parents.size) {
+      setNodes((ns) => ns.map((n) => (parents.has(n.id)
+        ? { ...n, data: { ...n.data, parent_group_id: parents.get(n.id) } }
+        : n)));
+    }
+    flushPositions(changes);
+  }, [flushPositions]);
 
+  // ─ Deleting ──────────────────────────────────────────────
+  const deleteNow = useCallback(async (nodeIds, edgeIds) => {
+    const gone = new Set(nodeIds);
+    // The server drops the links of a deleted card and frees the cards of a deleted group.
+    setNodes((ns) => ns.filter((n) => !gone.has(n.id)).map((n) => (gone.has(String(n.data.parent_group_id))
+      ? { ...n, data: { ...n.data, parent_group_id: null } }
+      : n)));
+    setEdges((es) => es.filter((e) => !edgeIds.includes(e.id) && !gone.has(e.source) && !gone.has(e.target)));
+    const failed = (await Promise.allSettled([
+      ...nodeIds.map((id) => deleteBoardNode(boardId, id)),
+      ...edgeIds.filter((id) => !id.startsWith('tmp-')).map((id) => deleteBoardEdge(boardId, id)),
+    ])).find((r) => r.status === 'rejected');
+    if (failed) saveFailed(nodeIds.length ? 'delete the selection' : 'delete the link', failed.reason);
+  }, [boardId, saveFailed]);
+
+  // Asks first when something would be lost for good.
+  const requestDelete = useCallback((nodeIds, edgeIds = []) => {
+    if (nodesRef.current.some((n) => nodeIds.includes(n.id) && holdsContent(n))) setConfirmDelete({ nodeIds, edgeIds });
+    else if (nodeIds.length || edgeIds.length) deleteNow(nodeIds, edgeIds);
+  }, [deleteNow]);
+
+  // Stable, as the dialog puts the focus back on Cancel when these change.
+  const cancelDelete = useCallback(() => setConfirmDelete(null), []);
+  const doDelete = useCallback(() => {
+    setConfirmDelete(null);
+    deleteNow(confirmDelete.nodeIds, confirmDelete.edgeIds);
+  }, [confirmDelete, deleteNow]);
+
+  // ─ Update helpers injected into node data ────────────────
   // baseBody: the text patch.body was edited from, to keep what others wrote meanwhile.
   const handleNodeUpdate = useCallback(async (nodeId, patch, baseBody) => {
     setNodes((ns) => ns.map((n) => n.id === String(nodeId)
@@ -188,46 +242,27 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         setNodes((ns) => ns.map((n) => (n.id === String(nodeId) ? { ...n, data: { ...n.data, body } } : n)));
         return;
       }
-      await updateBoardNode(boardId, nodeId, patch);
     } catch (e) {
-      toast(`Could not save the card: ${errorText(e)}`);
-      // Roll back: refetch the board and restore the server's copy of this
-      // node's data, keeping its current position/size.
-      try {
-        const data = await getBoard(boardId);
-        const serverNode = (data.nodes || []).find((n) => String(n.id) === String(nodeId));
-        if (serverNode) {
-          const fn = toFlowNode(serverNode, {});
-          setNodes((ns) => ns.map((n) => n.id === String(nodeId)
-            ? {
-                ...n,
-                data: {
-                  ...fn.data,
-                  onOpenEntity,
-                  onUpdate: (p, base) => handleNodeUpdate(nodeId, p, base),
-                  onDelete: () => handleNodeDelete(nodeId),
-                },
-              }
-            : n));
-        }
-      } catch (err) {
-        // refetch failed; the toast above is the user-facing error
-      }
+      saveFailed('save the card', e);
+      return;
     }
-  }, [boardId, onOpenEntity, handleNodeDelete, toast]);
+    const id = String(nodeId);
+    const resized = patch.width && nodesRef.current.find((n) => n.id === id);
+    // A resize from the top or left also moves the card.
+    if (resized && !pendingPositionsRef.current.has(id)) pendingPositionsRef.current.set(id, resized.position);
+    await flushPositions([{ id, ...patch }]);
+  }, [boardId, saveFailed, flushPositions]);
 
   const nodeHandlers = useMemo(() => ({
     onOpenEntity,
     onUpdate: undefined, // attached per-node below
-    onDelete: undefined,
   }), [onOpenEntity]);
 
   const attachHandlers = useCallback((bn) => ({
     ...bn,
     onOpenEntity,
     onUpdate: (patch, base) => handleNodeUpdate(bn.id, patch, base),
-    onDelete: () => handleNodeDelete(bn.id),
-  }), [onOpenEntity, handleNodeUpdate, handleNodeDelete]);
+  }), [onOpenEntity, handleNodeUpdate]);
 
   // ─ Initial load ──────────────────────────────────────────
   useEffect(() => {
@@ -245,7 +280,6 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
             ...fn.data,
             onOpenEntity,
             onUpdate: (patch, base) => handleNodeUpdate(fn.id, patch, base),
-            onDelete: () => handleNodeDelete(fn.id),
           },
         }));
         setNodes(withHandlers);
@@ -264,14 +298,14 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [boardId]);
 
   // ─ Live updates: take over what others changed ───────────
-  const nodesRef = useRef(nodes);
-  nodesRef.current = nodes;
   const refreshTimerRef = useRef(null);
   useEffect(() => () => clearTimeout(refreshTimerRef.current), [boardId]);
 
   const refreshBoard = useCallback(async () => {
     clearTimeout(refreshTimerRef.current);
-    const later = () => { refreshTimerRef.current = setTimeout(refreshBoard, 500); };
+    const later = (ms = 500) => {
+      if (boardIdRef.current === boardId) refreshTimerRef.current = setTimeout(refreshBoard, ms);
+    };
     // While something here is moving or being saved, the server's copy is behind.
     const busy = () => writes.active > 0 || pendingPositionsRef.current.size > 0
       || nodesRef.current.some((n) => n.dragging || n.resizing);
@@ -282,7 +316,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       fresh = await getBoard(boardId);
     } catch (e) {
       if (e?.response?.status === 404) setError('This board was deleted.');
-      return; // otherwise the next change tries again
+      else later(5000); // the server may come back without a further change
+      return;
     }
     if (fresh.board.id !== boardIdRef.current) return;
     if (busy() || writes.started !== before) { later(); return; }
@@ -301,6 +336,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       return { ...next, selected: es.find((e) => e.id === next.id)?.selected };
     }));
   }, [boardId, attachHandlers]);
+  refreshBoardRef.current = refreshBoard;
   useLiveChanges(() => { if (!loading) refreshBoard(); });
 
   // Apply loaded viewport once rf is ready
@@ -371,83 +407,39 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     setEdges((es) => applyEdgeChanges(changes, es));
   }, []);
 
-  const onNodeDragStart = useCallback((_e, node) => {
-    if (node.data?.kind !== 'group') {
-      groupDragRef.current = null;
-      return;
-    }
-    const childSnapshot = nodes
-      .filter((n) => n.data?.parent_group_id === Number(node.id))
-      .map((n) => ({ id: n.id, startPos: { ...n.position } }));
-    groupDragRef.current = {
-      id: node.id,
-      startPos: { ...node.position },
-      children: childSnapshot,
+  // The last argument holds every dragged node, not only the grabbed one.
+  const onNodeDragStart = useCallback((_e, _node, dragged) => {
+    dragRef.current = {
+      start: dragged[0].position,
+      followers: followers(nodesRef.current, dragged).map((n) => ({ id: n.id, start: n.position })),
     };
-  }, [nodes]);
-
-  const onNodeDrag = useCallback((_e, node) => {
-    const ref = groupDragRef.current;
-    if (!ref || ref.id !== node.id) return;
-    const dx = node.position.x - ref.startPos.x;
-    const dy = node.position.y - ref.startPos.y;
-    if (!ref.children.length) return;
-    setNodes((ns) => ns.map((n) => {
-      const snap = ref.children.find((c) => c.id === n.id);
-      if (!snap) return n;
-      return { ...n, position: { x: snap.startPos.x + dx, y: snap.startPos.y + dy } };
-    }));
   }, []);
 
-  const _findContainingGroup = useCallback((node) => {
-    // Returns the smallest group whose bbox contains node's center, or null.
-    if (!node || node.data?.kind === 'group') return null;
-    const cx = node.position.x + (node.width || 240) / 2;
-    const cy = node.position.y + (node.height || 160) / 2;
-    let hit = null;
-    let hitArea = Infinity;
-    for (const n of nodes) {
-      if (n.data?.kind !== 'group') continue;
-      if (n.id === node.id) continue;
-      const w = n.width || n.data?.width || 0;
-      const h = n.height || n.data?.height || 0;
-      const x0 = n.position.x;
-      const y0 = n.position.y;
-      if (cx >= x0 && cx <= x0 + w && cy >= y0 && cy <= y0 + h) {
-        const area = w * h;
-        if (area < hitArea) { hit = n; hitArea = area; }
-      }
-    }
-    return hit;
-  }, [nodes]);
+  const followerPositions = (dragged) => {
+    const { start, followers: list } = dragRef.current;
+    const dx = dragged[0].position.x - start.x;
+    const dy = dragged[0].position.y - start.y;
+    return new Map(list.map((f) => [f.id, { x: f.start.x + dx, y: f.start.y + dy }]));
+  };
 
-  const onNodeDragStop = useCallback((_e, node) => {
+  const onNodeDrag = useCallback((_e, _node, dragged) => {
+    const positions = followerPositions(dragged);
+    if (!positions.size) return;
+    setNodes((ns) => ns.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id) } : n)));
+  }, []);
+
+  const onNodeDragStop = useCallback((_e, _node, dragged) => {
     setHelperLineH(undefined);
     setHelperLineV(undefined);
-    pendingPositionsRef.current.set(node.id, node.position);
-    const ref = groupDragRef.current;
-    if (ref && ref.id === node.id) {
-      const dx = node.position.x - ref.startPos.x;
-      const dy = node.position.y - ref.startPos.y;
-      // Persist children's new positions so a refresh sees them.
-      for (const snap of ref.children) {
-        pendingPositionsRef.current.set(snap.id, {
-          x: snap.startPos.x + dx,
-          y: snap.startPos.y + dy,
-        });
-      }
-      groupDragRef.current = null;
-    } else {
-      // Drop-to-group: a non-group node may have landed inside a group.
-      const target = _findContainingGroup(node);
-      const currentParent = node.data?.parent_group_id ?? null;
-      const targetId = target ? Number(target.id) : null;
-      if (targetId !== currentParent) {
-        handleNodeUpdate(node.id, { parent_group_id: targetId });
-      }
-    }
-    flushPositions();
-  }, [flushPositions, _findContainingGroup, handleNodeUpdate, boardId]);
+    for (const n of dragged) pendingPositionsRef.current.set(n.id, n.position);
+    for (const [id, position] of followerPositions(dragged)) pendingPositionsRef.current.set(id, position);
+    setParents(regroup(nodesRef.current, dragged));
+  }, [setParents]);
+
+  // Dragging the selection box: same, without a grabbed node.
+  const onSelectionDragStart = useCallback((e, dragged) => onNodeDragStart(e, null, dragged), [onNodeDragStart]);
+  const onSelectionDrag = useCallback((e, dragged) => onNodeDrag(e, null, dragged), [onNodeDrag]);
+  const onSelectionDragStop = useCallback((e, dragged) => onNodeDragStop(e, null, dragged), [onNodeDragStop]);
 
   const onConnect = useCallback(async (params) => {
     const tempId = `tmp-${Date.now()}`;
@@ -461,21 +453,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       setEdges((es) => es.map((e) => (e.id === tempId ? toFlowEdge(created) : e)));
     } catch (err) {
       setEdges((es) => es.filter((e) => e.id !== tempId));
+      saveFailed('add the link', err);
     }
-  }, [boardId]);
-
-  const onEdgesDelete = useCallback((deleted) => {
-    for (const e of deleted) {
-      if (String(e.id).startsWith('tmp-')) continue;
-      deleteBoardEdge(boardId, e.id).catch(() => {});
-    }
-  }, [boardId]);
-
-  const onNodesDelete = useCallback((deleted) => {
-    for (const n of deleted) {
-      deleteBoardNode(boardId, n.id).catch(() => {});
-    }
-  }, [boardId]);
+  }, [boardId, saveFailed]);
 
   const onMove = useCallback((_e, vp) => {
     if (viewportTimerRef.current) clearTimeout(viewportTimerRef.current);
@@ -514,6 +494,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const insertNode = useCallback(async (payload, refSummary = null) => {
     try {
       const created = await createBoardNode(boardId, payload);
+      const fixed = payload.auto_height === false;
+      if (fixed) created.auto_height = false;
       const fn = toFlowNode(created, {});
       fn.data = {
         ...fn.data,
@@ -522,15 +504,16 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         ref_summary: refSummary ?? fn.data.ref_summary ?? null,
         onOpenEntity,
         onUpdate: (patch, base) => handleNodeUpdate(created.id, patch, base),
-        onDelete: () => handleNodeDelete(created.id),
       };
       setNodes((ns) => [...ns, fn]);
+      // Creating knows no auto_height, so a card with a fixed size is locked afterwards.
+      if (fixed) handleNodeUpdate(created.id, { auto_height: false });
       return created;
     } catch (e) {
       toast(`Could not add the card: ${errorText(e)}`);
       return null;
     }
-  }, [boardId, onOpenEntity, handleNodeUpdate, handleNodeDelete, toast]);
+  }, [boardId, onOpenEntity, handleNodeUpdate, toast]);
 
   const onAddCard = useCallback(() => {
     const { x, y } = viewportCenter();
@@ -774,22 +757,18 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }
   }, [insertNode, insertTable, projectClient, uploadAndInsert, boardId]);
 
-  // ─ Keyboard: guard Delete/Backspace when focused in input ─
-  const [deleteKeys, setDeleteKeys] = useState(['Backspace', 'Delete']);
+  // ─ Keyboard: Delete/Backspace, except while typing or in a dialog ─
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Backspace' && e.key !== 'Delete') return;
-      if (isEditableFocused()) setDeleteKeys(null);
-      else setDeleteKeys(['Backspace', 'Delete']);
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isEditableFocused()) return;
+      const selected = (list) => list.filter((x) => x.selected).map((x) => x.id);
+      requestDelete(selected(rf.getNodes()), selected(rf.getEdges()));
     };
-    const onKeyUp = () => setDeleteKeys(['Backspace', 'Delete']);
     window.addEventListener('keydown', onKey, true);
-    window.addEventListener('keyup', onKeyUp, true);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('keyup', onKeyUp, true);
-    };
-  }, []);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [rf, requestDelete]);
 
   // ─ Quick capture: `t` opens template picker, `c` drops a blank card ─
   const insertFromTemplate = useCallback((tpl, flowPos = null) => {
@@ -852,12 +831,16 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const closeCtx = useCallback(() => setCtxMenu(null), []);
   useEffect(() => {
     if (!ctxMenu) return undefined;
-    const onDown = () => closeCtx();
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('scroll', onDown, true);
+    const onDown = (e) => { if (!e.target.closest?.('.board-ctx-menu')) closeCtx(); };
+    const onKey = (e) => { if (e.key === 'Escape') closeCtx(); };
+    // Capture: the canvas stops mousedown from bubbling up to here.
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('scroll', closeCtx, true);
+    window.addEventListener('keydown', onKey, true);
     return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('scroll', onDown, true);
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('scroll', closeCtx, true);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [ctxMenu, closeCtx]);
 
@@ -882,6 +865,12 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       color: base.color ?? undefined,
       width: base.width ?? undefined,
       height: base.height ?? undefined,
+      auto_height: base.auto_height,
+      parent_group_id: base.parent_group_id ?? undefined,
+      media_filename: base.media_filename ?? undefined,
+      media_mime: base.media_mime ?? undefined,
+      media_size: base.media_size ?? undefined,
+      media_alt: base.media_alt ?? undefined,
     };
     await insertNode(payload, base.ref_summary);
   }, [insertNode]);
@@ -915,11 +904,6 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }
   }, [boardId, toast]);
 
-  const deleteEdgeNow = useCallback(async (edge) => {
-    setEdges((es) => es.filter((e) => e.id !== edge.id));
-    try { await deleteBoardEdge(boardId, edge.id); } catch (err) { /* ignore */ }
-  }, [boardId]);
-
   // ─ Group / Ungroup actions ───────────────────────────────
   const groupSelection = useCallback(async () => {
     const selected = nodes.filter((n) => n.selected && n.data?.kind !== 'group');
@@ -946,19 +930,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       color: 'var(--brand-cobalt)',
     });
     if (!created) return;
-    for (const n of selected) {
-      handleNodeUpdate(n.id, { parent_group_id: Number(created.id) });
-    }
-  }, [nodes, insertNode, handleNodeUpdate]);
-
-  const ungroup = useCallback(async (groupNode) => {
-    const gid = Number(groupNode.id);
-    const children = nodes.filter((n) => n.data?.parent_group_id === gid);
-    for (const c of children) {
-      handleNodeUpdate(c.id, { parent_group_id: null });
-    }
-    await handleNodeDelete(groupNode.id);
-  }, [nodes, handleNodeUpdate, handleNodeDelete]);
+    setParents(selected.map((n) => ({ id: n.id, parent_group_id: Number(created.id) })));
+  }, [nodes, insertNode, setParents]);
 
   const removeFromGroup = useCallback(async (node) => {
     handleNodeUpdate(node.id, { parent_group_id: null });
@@ -1005,14 +978,15 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
+        onSelectionDragStart={onSelectionDragStart}
+        onSelectionDrag={onSelectionDrag}
+        onSelectionDragStop={onSelectionDragStop}
         onConnect={onConnect}
-        onEdgesDelete={onEdgesDelete}
-        onNodesDelete={onNodesDelete}
         onMove={onMove}
         onNodeContextMenu={onNodeContextMenu}
         onEdgeContextMenu={onEdgeContextMenu}
         connectionMode="strict"
-        deleteKeyCode={deleteKeys}
+        deleteKeyCode={null}
         fitView={!viewport}
         defaultViewport={viewport || undefined}
         proOptions={{ hideAttribution: true }}
@@ -1029,7 +1003,6 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         <div
           className="board-ctx-menu"
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
           {ctxMenu.type === 'node' ? (
@@ -1040,7 +1013,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
               <button onClick={() => { duplicateNode(ctxMenu.target); closeCtx(); }}>Duplicate</button>
               <button onClick={() => { changeColor(ctxMenu.target); closeCtx(); }}>Change colour…</button>
               {ctxMenu.target.data?.kind === 'group' && (
-                <button onClick={() => { ungroup(ctxMenu.target); closeCtx(); }}>
+                <button onClick={() => { deleteNow([ctxMenu.target.id], []); closeCtx(); }}>
                   Ungroup
                 </button>
               )}
@@ -1056,7 +1029,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
                 </button>
               )}
               <hr />
-              <button className="danger" onClick={() => { handleNodeDelete(ctxMenu.target.id); closeCtx(); }}>
+              <button className="danger" onClick={() => { requestDelete([ctxMenu.target.id]); closeCtx(); }}>
                 Delete
               </button>
             </>
@@ -1064,7 +1037,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
             <>
               <button onClick={() => { renameEdgeLabel(ctxMenu.target); closeCtx(); }}>Rename label…</button>
               <hr />
-              <button className="danger" onClick={() => { deleteEdgeNow(ctxMenu.target); closeCtx(); }}>
+              <button className="danger" onClick={() => { deleteNow([], [ctxMenu.target.id]); closeCtx(); }}>
                 Delete
               </button>
             </>
@@ -1083,6 +1056,17 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         anchor={templatePicker}
         onPick={(tpl) => insertFromTemplate(tpl, templatePicker?.flow)}
         onClose={() => setTemplatePicker(null)}
+      />
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title={confirmDelete?.nodeIds.length === 1 ? 'Delete this card?' : `Delete ${confirmDelete?.nodeIds.length} items?`}
+        message={confirmDelete?.nodeIds.length === 1
+          ? 'What is on it will be deleted for good.'
+          : 'The text, images and files on them will be deleted for good.'}
+        confirmLabel="Delete"
+        danger
+        onConfirm={doDelete}
+        onCancel={cancelDelete}
       />
     </div>
   );

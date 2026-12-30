@@ -312,6 +312,8 @@
   left: 12px;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100% - 129px); /* leaves room for the backlinks button */
   gap: 6px;
   background: var(--bg-2);
   border: 1px solid var(--line-1);
@@ -343,6 +345,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   user-select: none;
 }
 .board-toolbar-btn[draggable="true"] {
@@ -866,4 +869,31 @@
   border-top: 1px solid var(--line-1, #374151);
   font-size: 10px;
   color: var(--ink-3, #9ca3af);
+}
+
+/* ── Phone: one row of icons, pickers over the whole screen ─────── */
+@media (max-width: 767px) {
+  .board-toolbar {
+    flex-wrap: nowrap;
+    max-width: none;
+    gap: 4px;
+    z-index: 20; /* its pickers go over the backlinks button */
+  }
+  .board-toolbar-btn { height: 34px; }
+  .board-toolbar button.board-toolbar-btn { padding: 0 8px; }
+  .board-toolbar-btn,
+  .board-backlinks-toggle { gap: 0; }
+  /* Not display: none, so screen readers still get the names. */
+  .board-toolbar-btn > span:not(.board-toolbar-icon),
+  .board-backlinks-toggle > span + span { font-size: 0; }
+  .board-backlinks-toggle { top: 12px; padding: 0 7px; height: 48px; }
+  .board-picker,
+  .board-template-picker {
+    position: fixed;
+    top: 12px !important; /* the template picker has its place inline */
+    left: 12px !important;
+    right: 12px;
+    width: auto;
+    max-height: min(360px, calc(100% - 24px)); /* leaves room to tap beside it */
+  }
 }
