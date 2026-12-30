@@ -358,15 +358,15 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
 
   return (
     <aside className="w-full lg:w-96 bg-surface-1 border-l border-line-1 overflow-y-auto">
-      <div className="p-4 border-b border-line-1 flex items-start gap-2">
+      <div className="p-4 max-md:py-1 border-b border-line-1 flex items-start touch:items-center gap-2">
         <input
           value={item.title}
           onChange={e => edit({ title: e.target.value })}
           onBlur={() => commit('title')}
-          className="flex-1 bg-transparent text-lg font-semibold outline-none"
+          className="flex-1 min-w-0 bg-transparent text-lg font-semibold outline-none"
         />
         {onClose && (
-          <button onClick={onClose} className="text-ink-4 hover:text-white lg:hidden">✕</button>
+          <button onClick={onClose} aria-label="Close" className="touch:w-11 touch:h-11 touch:-mr-2 text-ink-4 hover:text-white lg:hidden">✕</button>
         )}
       </div>
 
@@ -428,10 +428,10 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
               <span
                 key={t}
                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ kind: 'tag', name: t, x: e.clientX, y: e.clientY }) }}
-                className="inline-flex items-center gap-1 px-2 py-0.5 bg-surface-2 border border-line-1 rounded text-xs cursor-context-menu"
+                className="long-press inline-flex items-center gap-1 px-2 py-0.5 touch:py-0 touch:pr-0 touch:text-sm bg-surface-2 border border-line-1 rounded text-xs cursor-context-menu"
               >
                 #{t}
-                <button onClick={() => removeTag(t)} className="text-ink-4 hover:text-white">×</button>
+                <button onClick={() => removeTag(t)} aria-label={`Remove tag ${t}`} className="text-ink-4 hover:text-white">×</button>
               </span>
             ))}
           </div>
@@ -492,11 +492,13 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
             {subtasks.map(st => (
               <li
                 key={st.id}
-                className="flex items-center gap-2 text-sm"
+                className="long-press flex items-center gap-2 touch:gap-3 touch:min-h-11 text-sm"
                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ kind: 'subtask', id: st.id, x: e.clientX, y: e.clientY }) }}
               >
                 <input
                   type="checkbox"
+                  aria-label={`Done: ${st.title}`}
+                  className="touch:shrink-0 touch:w-5 touch:h-5"
                   checked={st.status === 'completed'}
                   onChange={() => toggleSub(st)}
                 />

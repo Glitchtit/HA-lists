@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { isTouch } from '../touch'
 
 /**
  * PC-style context menu rendered via portal.
@@ -12,7 +13,8 @@ import { createPortal } from 'react-dom'
  *
  * Only one submenu is open at a time per menu level: hovering any row sets this
  * menu's `openIndex`, so moving to a sibling closes the previous submenu instead
- * of leaving it stranded behind the new one.
+ * of leaving it stranded behind the new one. On touch screens a submenu takes the
+ * place of its parent, with a row to go back.
  */
 export default function ContextMenu({ open, x, y, items, onClose, onLeave, _depth = 0 }) {
   const ref = useRef(null)
@@ -27,7 +29,7 @@ export default function ContextMenu({ open, x, y, items, onClose, onLeave, _dept
     if (nx + rect.width > window.innerWidth - 4) nx = Math.max(4, window.innerWidth - rect.width - 4)
     if (ny + rect.height > window.innerHeight - 4) ny = Math.max(4, window.innerHeight - rect.height - 4)
     setPos({ x: nx, y: ny })
-  }, [open, x, y, items])
+  }, [open, x, y, items, openIndex])
 
   // Drop any open submenu whenever this menu closes/reopens.
   useEffect(() => { if (!open) setOpenIndex(null) }, [open])
@@ -52,12 +54,18 @@ export default function ContextMenu({ open, x, y, items, onClose, onLeave, _dept
 
   if (!open) return null
 
+  const parent = isTouch() ? items[openIndex] : null
+  const rows = parent ? [{ label: parent.label, icon: '‹', back: true }, { separator: true }, ...parent.children] : items
+
   return createPortal(
+    <>
+    {/* A tap beside the menu only closes it. */}
+    <div className="hidden touch:block fixed inset-0 z-[99]" data-ctx-menu="true" onClick={(e) => { e.stopPropagation(); onClose() }} />
     <div
       ref={ref}
       data-ctx-menu="true"
       role="menu"
-      className="fixed z-[100] min-w-[200px] py-1 rounded-md bg-surface-3 border border-line-1 shadow-xl animate-slide-up text-sm"
+      className="fixed z-[100] min-w-[200px] touch:min-w-[240px] max-w-[calc(100vw-8px)] max-h-[calc(100dvh-8px)] overflow-y-auto py-1 rounded-md bg-surface-3 border border-line-1 shadow-xl animate-slide-up text-sm"
       style={{ left: pos.x, top: pos.y }}
       onContextMenu={(e) => e.preventDefault()}
       onMouseLeave={(e) => {
@@ -70,18 +78,19 @@ export default function ContextMenu({ open, x, y, items, onClose, onLeave, _dept
         }
       }}
     >
-      {items.map((it, i) => (
+      {rows.map((it, i) => (
         <MenuItem
-          key={i}
+          key={parent ? `sub-${i}` : i}
           item={it}
           index={i}
-          isOpen={openIndex === i}
+          isOpen={!parent && openIndex === i}
           onHover={setOpenIndex}
           onClose={onClose}
           _depth={_depth}
         />
       ))}
-    </div>,
+    </div>
+    </>,
     document.body,
   )
 }
@@ -97,8 +106,10 @@ function MenuItem({ item, index, isOpen, onHover, onClose, _depth = 0 }) {
   const hasChildren = Array.isArray(item.children) && item.children.length > 0
 
   function click(e) {
-    if (item.disabled || hasChildren) return
+    if (item.disabled) return
     e.stopPropagation()
+    if (item.back) { onHover(null); return }
+    if (hasChildren) { enter(); return }
     onClose()
     item.onClick?.()
   }
@@ -121,17 +132,17 @@ function MenuItem({ item, index, isOpen, onHover, onClose, _depth = 0 }) {
       aria-disabled={item.disabled || undefined}
       aria-haspopup={hasChildren || undefined}
       aria-expanded={hasChildren ? isOpen : undefined}
-      onMouseEnter={enter}
+      onPointerEnter={(e) => { if (e.pointerType !== 'touch') enter() }}
       onClick={click}
       className={[
-        'relative flex items-center gap-2 px-3 py-1.5 cursor-pointer select-none',
+        'relative flex items-center gap-2 px-3 py-1.5 touch:min-h-11 cursor-pointer select-none',
         item.disabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-surface-4',
         item.danger ? 'text-semantic-danger' : 'text-ink-1',
       ].join(' ')}
     >
       <span className="w-4 text-center text-ink-3">{item.icon || ''}</span>
       <span className="flex-1 truncate">{item.label}</span>
-      {item.hint && <span className="text-xs text-ink-4 ml-2">{item.hint}</span>}
+      {item.hint && <span className="touch:hidden text-xs text-ink-4 ml-2">{item.hint}</span>}
       {hasChildren && <span className="text-ink-4 ml-1">▸</span>}
       {hasChildren && isOpen && (
         <ContextMenu

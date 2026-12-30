@@ -1,3 +1,16 @@
+## 1.8.0
+
+- Phones: the side menu is now a panel you open with ☰, so what you have open gets the whole screen. The bar on top shows its name and a search button.
+- Touch: press and hold opens the same menus as a right-click, on folders, lists, notes, items, subtasks, tags, cards and table headers. The ⋯ buttons are always visible.
+- Touch: submenus open in place with a way back, and menus stay inside the screen.
+- Phones: task details, the note side pane and the dialogs use the full width and scroll inside. A new Outline button opens the note side pane.
+- Touch: larger buttons, checkboxes and menu rows, and text fields large enough that iPhones should not zoom in when you type.
+- Phones: long item titles wrap instead of being cut off.
+- Boards on touch: pinch to zoom also on top of cards, larger handles, a compact toolbar and Edit text in the card menu. Tap a card first, then drag from its dot to link it.
+- Boards on phones: a board opens fitted to the screen and leaves the saved position alone, and new cards appear in the middle of the screen.
+- Tables on touch: tap to select, tap again to edit, swipe to scroll, and a ⋯ button for the row and column menu.
+- Phones: the note graph is shown at a readable size and can be scrolled.
+
 ## 1.7.2
 
 - Boards: dragging a group takes along every card lying in it, also cards that were created, pasted or left there and never became part of the group

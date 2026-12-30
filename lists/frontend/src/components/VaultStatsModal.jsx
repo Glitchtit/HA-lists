@@ -35,12 +35,12 @@ export default function VaultStatsModal({ open, onClose }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
     >
-      <div className="w-full max-w-2xl flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
+      <div className="w-full max-w-2xl max-h-full flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
           <div className="text-base font-display text-ink-1">📊 Vault stats</div>
           <button onClick={onClose} className="text-ink-3 hover:text-ink-1" aria-label="Close">✕</button>
         </div>
-        <div className="p-4">
+        <div className="min-h-0 overflow-y-auto p-4">
           {error && <div className="text-sm text-semantic-danger">{error}</div>}
           {!data && !error && <div className="text-sm text-ink-3">Loading…</div>}
           {data && (

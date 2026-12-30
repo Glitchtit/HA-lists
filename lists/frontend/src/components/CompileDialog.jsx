@@ -31,15 +31,15 @@ export default function CompileDialog({ listId, listName, onClose, onRefresh }) 
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/60 flex items-center justify-center p-4"
+        className="fixed inset-0 z-40 bg-black/60 flex items-start md:items-center justify-center p-2 md:p-4"
         onMouseDown={e => { if (e.target === e.currentTarget) closeIfEmpty() }}
       >
-        <div className="w-full max-w-lg bg-surface-1 border border-line-1 rounded-xl shadow-2xl">
+        <div className="w-full max-w-lg max-h-full overflow-y-auto bg-surface-1 border border-line-1 rounded-xl shadow-2xl">
           <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
             <h2 className="text-base font-semibold flex items-center gap-2">
               ✨ Compile brain-dump → {listName || 'list'}
             </h2>
-            <button onClick={onClose} className="text-ink-4 hover:text-white">✕</button>
+            <button onClick={onClose} aria-label="Close" className="text-ink-4 hover:text-white">✕</button>
           </div>
 
           <form onSubmit={submit} className="p-4 space-y-3">

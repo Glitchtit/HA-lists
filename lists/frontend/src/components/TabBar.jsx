@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { keepOnScreen } from '../touch';
 
 export default function TabBar({ tabs, activeEntity, lists, notes, boards, tables, onSelect, onClose, onTogglePin }) {
   const [menu, setMenu] = useState(null);
@@ -32,7 +33,7 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
 
   return (
     <>
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-line-1 bg-surface-2 px-2 py-1">
+      <div className="hidden md:flex items-center gap-1 overflow-x-auto border-b border-line-1 bg-surface-2 px-2 py-1">
         {sorted.map((t) => {
           const m = meta(t);
           const isActive = activeEntity?.kind === t.kind && activeEntity.id === t.id;
@@ -43,7 +44,7 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
                 e.preventDefault();
                 setMenu({ tab: t, x: e.clientX, y: e.clientY });
               }}
-              className={`group flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap max-w-[220px] ${
+              className={`long-press group flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap max-w-[220px] ${
                 isActive
                   ? 'bg-surface-1 border-brand-cobalt text-ink-1'
                   : 'bg-surface-2 border-line-1 text-ink-3 hover:bg-surface-3 hover:text-ink-1'
@@ -79,18 +80,19 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
           onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}
         >
           <div
+            ref={keepOnScreen}
             style={{ position: 'fixed', left: menu.x, top: menu.y }}
             className="rounded-lg border border-line-1 bg-surface-2 py-1 shadow-glow-cobalt min-w-[160px]"
             onClick={(e) => e.stopPropagation()}
           >
             <button
-              className="block w-full px-3 py-1 text-left text-xs text-ink-1 hover:bg-surface-3"
+              className="block w-full px-3 py-1 touch:py-3 text-left text-xs touch:text-sm text-ink-1 hover:bg-surface-3"
               onClick={() => { onTogglePin && onTogglePin(menu.tab); setMenu(null); }}
             >
               {menu.tab.pinned ? '📌 Unpin tab' : '📌 Pin tab'}
             </button>
             <button
-              className="block w-full px-3 py-1 text-left text-xs text-ink-1 hover:bg-surface-3"
+              className="block w-full px-3 py-1 touch:py-3 text-left text-xs touch:text-sm text-ink-1 hover:bg-surface-3"
               onClick={() => { onClose && onClose(menu.tab); setMenu(null); }}
             >
               ✕ Close

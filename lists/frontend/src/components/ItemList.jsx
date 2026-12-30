@@ -3,6 +3,7 @@ import * as api from '../api'
 import ContextMenu from './ContextMenu'
 import ConfirmDialog from './ConfirmDialog'
 import InlineEditLabel from './InlineEditLabel'
+import { isTouch } from '../touch'
 
 // 'archived' is where Home Assistant's "Clear completed" puts ticked items: show them as done.
 const isDone = item => item.status === 'completed' || item.status === 'archived'
@@ -83,7 +84,8 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
 
   function openMenu(e, id) {
     e.preventDefault(); e.stopPropagation()
-    onSelectItem(id)
+    // On a small screen the details would take the place of the list, and Rename with it.
+    if (window.innerWidth >= 768 && !isTouch()) onSelectItem(id)
     setMenu({ id, x: e.clientX, y: e.clientY })
   }
 
@@ -145,11 +147,11 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
 
   return (
     <section className={`flex-1 flex-col border-r border-line-1 min-w-0 ${activeItemId ? 'hidden lg:flex' : 'flex'}`}>
-      <header className="p-4 border-b border-line-1 flex items-center justify-between gap-2 bg-surface-1/80 backdrop-blur-md">
-        <h2 className="text-lg font-semibold truncate font-display tracking-tight">
+      <header className="px-4 py-2 md:p-4 border-b border-line-1 flex items-center justify-between gap-2 bg-surface-1/80 backdrop-blur-md">
+        <h2 className="hidden md:block text-lg font-semibold truncate font-display tracking-tight">
           {list.icon || '📝'} {list.name}
         </h2>
-        <div className="flex items-center gap-2">
+        <div className="flex-1 md:flex-none flex items-center justify-between gap-2">
           {onCompile && (
             <button
               onClick={onCompile}
@@ -159,10 +161,11 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
               ✨ Compile
             </button>
           )}
-          <label className="text-xs text-ink-3 flex items-center gap-1">
+          <label className="text-xs touch:text-sm text-ink-3 flex items-center gap-1 touch:gap-2 touch:min-h-11">
             <input
               type="checkbox"
               checked={showCompleted}
+              className="touch:w-5 touch:h-5"
               onChange={e => setShowCompleted(e.target.checked)}
             />
             Show completed
@@ -186,45 +189,50 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
         {visible.map(item => (
           <li
             key={item.id}
-            className={`group flex items-center gap-3 px-4 py-2 border-b border-gray-800 cursor-pointer hover:bg-surface-2 ${
+            className={`long-press group flex items-center gap-3 px-4 py-2 touch:py-0.5 touch:pr-1 touch:min-h-12 border-b border-gray-800 cursor-pointer hover:bg-surface-2 ${
               item.id === activeItemId ? 'bg-surface-2' : ''
             }`}
             onClick={() => onSelectItem(item.id)}
             onContextMenu={(e) => openMenu(e, item.id)}
           >
-            <input
-              type="checkbox"
-              checked={isDone(item)}
-              onChange={e => { e.stopPropagation(); toggle(item) }}
-              onClick={e => e.stopPropagation()}
-              className="w-4 h-4"
-            />
-            {editingId === item.id ? (
-              <InlineEditLabel
-                value={item.title}
-                editing
-                onCommit={async (title) => { await api.updateItem(item.id, { title }); setEditingId(null); onRefresh() }}
-                onCancel={() => setEditingId(null)}
-                inputClassName="flex-1 px-1 py-0 bg-surface-3 border border-brand-cobalt rounded outline-none text-sm"
+            <label className="flex touch:p-3 touch:-m-3" onClick={e => e.stopPropagation()}>
+              <input
+                type="checkbox"
+                aria-label={`Done: ${item.title}`}
+                checked={isDone(item)}
+                onChange={e => { e.stopPropagation(); toggle(item) }}
+                className="w-4 h-4 touch:w-5 touch:h-5"
               />
-            ) : (
-              <span
-                className={`flex-1 truncate ${isDone(item) ? 'line-through text-ink-4' : ''}`}
-              >
-                {item.title}
-              </span>
-            )}
-            {item.spiciness > 1 && (
-              <span className="text-xs" title={`Spiciness ${item.spiciness}`}>
-                {'🌶️'.repeat(Math.min(item.spiciness, 5))}
-              </span>
-            )}
-            {item.tags?.length > 0 && (
-              <span className="text-xs text-ink-3">{item.tags.map(t => `#${t}`).join(' ')}</span>
-            )}
+            </label>
+            {/* Phones: chillies and tags follow the text instead of squeezing it. */}
+            <div className="flex-1 min-w-0 max-md:py-2 md:contents">
+              {editingId === item.id ? (
+                <InlineEditLabel
+                  value={item.title}
+                  editing
+                  onCommit={async (title) => { await api.updateItem(item.id, { title }); setEditingId(null); onRefresh() }}
+                  onCancel={() => setEditingId(null)}
+                  inputClassName="max-md:w-full flex-1 px-1 py-0 bg-surface-3 border border-brand-cobalt rounded outline-none text-sm"
+                />
+              ) : (
+                <span
+                  className={`flex-1 min-w-0 max-md:mr-2 break-words md:truncate ${isDone(item) ? 'line-through text-ink-4' : ''}`}
+                >
+                  {item.title}
+                </span>
+              )}
+              {item.spiciness > 1 && (
+                <span className="max-md:mr-2 max-md:whitespace-nowrap text-xs" title={`Spiciness ${item.spiciness}`}>
+                  {'🌶️'.repeat(Math.min(item.spiciness, 5))}
+                </span>
+              )}
+              {item.tags?.length > 0 && (
+                <span className="text-xs text-ink-3">{item.tags.map(t => `#${t}`).join(' ')}</span>
+              )}
+            </div>
             <button
               onClick={(e) => openMenu(e, item.id)}
-              className="opacity-0 group-hover:opacity-100 md:opacity-0 text-ink-4 hover:text-white text-xs px-1"
+              className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 touch:w-11 touch:h-11 touch:text-base text-ink-4 hover:text-white text-xs px-1"
               title="Actions"
               aria-label="Actions"
             >

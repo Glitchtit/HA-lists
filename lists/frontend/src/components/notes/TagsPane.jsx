@@ -81,7 +81,7 @@ export default function TagsPane({ onSelect, onRenamed }) {
                       window.alert(e?.response?.data?.detail || e.message || 'Rename failed')
                     }
                   }}
-                  className="shrink-0 ml-1 text-ink-4 hover:text-ink-1 opacity-0 group-hover:opacity-100 text-xs"
+                  className="shrink-0 ml-1 text-ink-4 hover:text-ink-1 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 text-xs"
                   aria-label={`Rename tag #${entry.tag}`}
                   title="Rename tag"
                 >

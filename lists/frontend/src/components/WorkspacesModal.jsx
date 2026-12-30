@@ -56,7 +56,7 @@ export default function WorkspacesModal({ open, onClose, tabs, activeEntity, onR
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
     >
-      <div className="w-full max-w-md flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
+      <div className="w-full max-w-md max-h-full flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
           <div className="text-base font-display text-ink-1">💼 Workspaces</div>
           <button onClick={onClose} className="text-ink-3 hover:text-ink-1" aria-label="Close">✕</button>

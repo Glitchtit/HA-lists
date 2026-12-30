@@ -145,7 +145,7 @@ export default function NoteEditor({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-3 border-b border-line-1 bg-surface-1 px-4 py-2">
+      <div className="flex items-center justify-between gap-3 border-b border-line-1 bg-surface-1 px-4 py-1 md:py-2">
         <input
           className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-ink-1 outline-none placeholder:text-ink-4"
           value={draftTitle ?? note.title ?? ''}
@@ -168,9 +168,9 @@ export default function NoteEditor({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex flex-col md:flex-row min-h-0 flex-1">
         {mode !== 'view' && (
-          <div className={`min-w-0 ${mode === 'split' ? 'w-1/2 border-r border-line-1' : 'w-full'}`}>
+          <div className={`min-w-0 ${mode === 'split' ? 'h-1/2 border-b md:h-auto md:border-b-0 md:w-1/2 md:border-r border-line-1' : 'h-full w-full md:h-auto'}`}>
             <NoteSource
               ref={sourceRef}
               value={draftBody}
@@ -189,7 +189,7 @@ export default function NoteEditor({
           </div>
         )}
         {mode !== 'source' && (
-          <div className={`min-w-0 overflow-auto px-6 py-4 ${mode === 'split' ? 'w-1/2' : 'w-full'}`}>
+          <div className={`min-w-0 overflow-auto px-4 md:px-6 py-4 ${mode === 'split' ? 'h-1/2 md:h-auto md:w-1/2' : 'h-full w-full md:h-auto'}`}>
             <NotePreview
               body={draftBody}
               onWikilinkClick={onWikilinkClick}

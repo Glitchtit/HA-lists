@@ -43,6 +43,7 @@ import HelperLines from './HelperLines';
 import { getHelperLines, getResizeHelperLines } from './helperLines';
 import { followers, holdsContent, regroup } from './selection';
 import ConfirmDialog from '../ConfirmDialog';
+import { isTouch, keepOnScreen } from '../../touch';
 import './boards.css';
 
 const NODE_TYPES = {
@@ -61,6 +62,10 @@ const FILE_DEFAULT_SIZE = { width: 240, height: 120 };
 const GROUP_DEFAULT_SIZE = { width: 420, height: 280 };
 const PORTAL_DEFAULT_SIZE = { width: 260, height: 150 };
 const TABLE_DEFAULT_SIZE = { width: 520, height: 320 };
+
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 2;
+const PHONE_FIT = { maxZoom: 1 }; // or one card would fill the screen
 
 // True while keys and pastes belong to a field or a dialog, not to the board.
 function isEditableFocused() {
@@ -285,7 +290,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         setNodes(withHandlers);
         setEdges((data.edges || []).map(toFlowEdge));
         const vp = data.board?.viewport;
-        if (vp && typeof vp === 'object') setViewport(vp);
+        // Phones fit the board on the screen instead: this place was saved on a larger one.
+        if (vp && typeof vp === 'object' && window.innerWidth >= 768) setViewport(vp);
         setLoading(false);
       })
       .catch((e) => {
@@ -460,6 +466,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [boardId, saveFailed]);
 
   const onMove = useCallback((_e, vp) => {
+    if (window.innerWidth < 768) return;
     if (viewportTimerRef.current) clearTimeout(viewportTimerRef.current);
     viewportTimerRef.current = setTimeout(() => {
       viewportTimerRef.current = null;
@@ -470,6 +477,35 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const onMapClick = (_e, { x, y }) => {
     rf.setCenter(x, y, { zoom: rf.getZoom() });
     onMove(null, rf.getViewport()); // ReactFlow only reports moves made on the canvas
+  };
+
+  // ─ Pinch ─────────────────────────────────────────────────
+  // ReactFlow only zooms with both fingers beside the cards, and a phone has little room there.
+  const pinchRef = useRef(null); // what was between the fingers at the start; kept until all are up
+  const fingers = ([a, b]) => {
+    const { left, top } = wrapperRef.current.getBoundingClientRect();
+    return {
+      x: (a.clientX + b.clientX) / 2 - left,
+      y: (a.clientY + b.clientY) / 2 - top,
+      distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+    };
+  };
+  const onPinchStart = (e) => {
+    if (e.touches.length === 1) pinchRef.current = null;
+    if (e.touches.length !== 2) return;
+    e.stopPropagation();
+    const vp = rf.getViewport();
+    const f = fingers(e.touches);
+    pinchRef.current = { x: (f.x - vp.x) / vp.zoom, y: (f.y - vp.y) / vp.zoom, perPixel: vp.zoom / f.distance };
+  };
+  const onPinchMove = (e) => {
+    const start = pinchRef.current;
+    if (!start) return;
+    e.stopPropagation();
+    if (e.touches.length !== 2) return;
+    const f = fingers(e.touches);
+    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, start.perPixel * f.distance));
+    rf.setViewport({ x: f.x - start.x * zoom, y: f.y - start.y * zoom, zoom });
   };
 
   // ─ Node creation helpers ─────────────────────────────────
@@ -487,6 +523,17 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }
     return { x: 0, y: 0 };
   }, [rf]);
+
+  // Where the toolbar puts a new card. A phone has no room for one that starts in the middle.
+  const newSpot = useCallback(() => {
+    let { x, y } = viewportCenter();
+    if (window.innerWidth >= 768) return { x, y };
+    x -= PORTAL_DEFAULT_SIZE.width / 2;
+    y -= PORTAL_DEFAULT_SIZE.height / 2;
+    const taken = (n) => Math.abs(n.position.x - x) < 24 && Math.abs(n.position.y - y) < 24;
+    while (rf.getNodes().some(taken)) { x += 24; y += 24; }
+    return { x, y };
+  }, [rf, viewportCenter]);
 
   const projectClient = useCallback((clientX, clientY) => {
     if (rf && typeof rf.screenToFlowPosition === 'function') {
@@ -523,12 +570,12 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [boardId, onOpenEntity, handleNodeUpdate, toast]);
 
   const onAddCard = useCallback(() => {
-    const { x, y } = viewportCenter();
+    const { x, y } = newSpot();
     insertNode({ kind: 'card', x, y, title: '', body: '' });
-  }, [insertNode, viewportCenter]);
+  }, [insertNode, newSpot]);
 
   const onAddList = useCallback((item) => {
-    const { x, y } = viewportCenter();
+    const { x, y } = newSpot();
     const refSummary = {
       id: item.id,
       name: item.name || 'Untitled list',
@@ -538,10 +585,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       completed_count: item.completed_count ?? 0,
     };
     insertNode({ kind: 'list', ref_id: item.id, x, y }, refSummary);
-  }, [insertNode, viewportCenter]);
+  }, [insertNode, newSpot]);
 
   const onAddNote = useCallback((item) => {
-    const { x, y } = viewportCenter();
+    const { x, y } = newSpot();
     const refSummary = {
       id: item.id,
       title: item.title || 'Untitled note',
@@ -549,7 +596,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       body_preview: (item.body || '').slice(0, 400),
     };
     insertNode({ kind: 'note', ref_id: item.id, x, y }, refSummary);
-  }, [insertNode, viewportCenter]);
+  }, [insertNode, newSpot]);
 
   const onAddBoard = useCallback((item) => {
     if (!item?.id || item.id === boardId) return;
@@ -636,9 +683,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [boardId, insertNode, toast]);
 
   const onToolbarUpload = useCallback((files) => {
-    const { x, y } = viewportCenter();
+    const { x, y } = newSpot();
     uploadAndInsert(files, x, y);
-  }, [uploadAndInsert, viewportCenter]);
+  }, [uploadAndInsert, newSpot]);
 
   const onCanvasPaste = useCallback((e) => {
     if (isEditableFocused()) return;
@@ -891,6 +938,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }
   }, [handleNodeUpdate]);
 
+  // For fingers: iOS does not always turn a double tap into the double-click the card waits for.
+  const editText = (node) => document.querySelector(`.react-flow__node[data-id="${node.id}"] .bn-body`)
+    ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
   const changeColor = useCallback(async (node) => {
     // eslint-disable-next-line no-alert
     const next = window.prompt('Colour (CSS value or preset name)', node.data?.color || '');
@@ -959,6 +1010,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       ref={wrapperRef}
       className="board-canvas"
       style={{ position: 'relative', height: '100%' }}
+      onTouchStartCapture={onPinchStart}
+      onTouchMoveCapture={onPinchMove}
       onDragOver={onCanvasDragOver}
       onDrop={onCanvasDrop}
     >
@@ -1001,8 +1054,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         onEdgeContextMenu={onEdgeContextMenu}
         connectionMode="strict"
         deleteKeyCode={null}
-        minZoom={0.1}
         fitView={!viewport}
+        fitViewOptions={window.innerWidth < 768 ? PHONE_FIT : undefined}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
         defaultViewport={viewport || undefined}
         proOptions={{ hideAttribution: true }}
       >
@@ -1017,12 +1072,17 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       </ReactFlow>
       {ctxMenu && (
         <div
+          key={`${ctxMenu.x}-${ctxMenu.y}`}
+          ref={keepOnScreen}
           className="board-ctx-menu"
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) closeCtx(); }}
         >
           {ctxMenu.type === 'node' ? (
             <>
+              {ctxMenu.target.data?.kind === 'card' && isTouch() && (
+                <button onClick={() => { editText(ctxMenu.target); closeCtx(); }}>Edit text</button>
+              )}
               {ctxMenu.target.data?.kind === 'card' && (
                 <button onClick={() => { renameCard(ctxMenu.target); closeCtx(); }}>Rename…</button>
               )}

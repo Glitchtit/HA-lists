@@ -95,7 +95,7 @@ export default function WhatsNewModal() {
       onClick={dismiss}
     >
       <div
-        className="bg-gray-900 border border-orange-500/40 rounded-2xl max-w-xl w-full max-h-[80vh] overflow-y-auto shadow-2xl"
+        className="bg-gray-900 border border-orange-500/40 rounded-2xl max-w-xl w-full max-h-[80dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 bg-gray-900/95 backdrop-blur-md border-b border-gray-800 px-6 pt-5 pb-3 flex items-center justify-between">

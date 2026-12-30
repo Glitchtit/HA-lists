@@ -50,7 +50,7 @@ export default function ConfirmDialog({
       aria-labelledby="confirm-title"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel?.() }}
     >
-      <div className="w-[360px] max-w-[90vw] rounded-lg bg-surface-2 border border-line-1 shadow-2xl p-5 animate-slide-up">
+      <div className="w-[360px] max-w-[90vw] max-h-full overflow-y-auto break-words rounded-lg bg-surface-2 border border-line-1 shadow-2xl p-5 animate-slide-up">
         <h3 id="confirm-title" className="text-lg font-semibold font-display tracking-tight mb-2">
           {title}
         </h3>
@@ -59,7 +59,7 @@ export default function ConfirmDialog({
           <button
             ref={cancelRef}
             onClick={onCancel}
-            className="px-3 py-1.5 text-sm rounded bg-surface-3 hover:bg-surface-4 text-ink-1"
+            className="px-3 py-1.5 touch:min-h-11 touch:px-5 text-sm rounded bg-surface-3 hover:bg-surface-4 text-ink-1"
           >
             {cancelLabel}
           </button>
@@ -67,7 +67,7 @@ export default function ConfirmDialog({
             ref={confirmRef}
             onClick={onConfirm}
             className={[
-              'px-3 py-1.5 text-sm rounded font-medium',
+              'px-3 py-1.5 touch:min-h-11 touch:px-5 text-sm rounded font-medium',
               danger
                 ? 'bg-semantic-danger hover:opacity-90 text-white'
                 : 'bg-brand-cobalt hover:bg-brand-cobalt-400 text-white',

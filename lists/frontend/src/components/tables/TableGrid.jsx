@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ContextMenu from '../ContextMenu';
+import { isTouch } from '../../touch';
 import useTable from './useTable';
 import { colName, evaluate, format, FormulaError } from './formula';
 import {
@@ -8,7 +9,7 @@ import {
 } from './grid';
 import './tables.css';
 
-const ROW_H = 28; // keep in step with tables.css
+const ROW_H = isTouch() ? 36 : 28; // keep in step with tables.css
 const HEAD_W = 44;
 const MIN_COL_W = 40;
 const MAX_COL_W = 1000;
@@ -32,6 +33,7 @@ export default function TableGrid({ tableId }) {
   const scrollRef = useRef(null);
   const barRef = useRef(null);
   const dragging = useRef(false);
+  const tapToEdit = useRef(false); // the finger is on the cell that was already selected
   const uid = useId();
 
   const values = useMemo(() => (data ? evaluate(data.cells) : null), [data?.cells]);
@@ -229,21 +231,23 @@ export default function TableGrid({ tableId }) {
     return true;
   };
 
-  const onMouseDown = (e) => {
+  const onMouseDown = (e, button = e.button) => {
     if (isInput(e)) return;
     const at = cellAt(e);
     if (!at) return;
-    if (at.r !== null && at.c !== null && e.button === 0 && pickReference(e, at)) return;
+    if (at.r !== null && at.c !== null && button === 0 && pickReference(e, at)) return;
     finish(true);
     const inside = (at.r === null || (at.r >= box.r1 && at.r <= box.r2))
       && (at.c === null || (at.c >= box.c1 && at.c <= box.c2));
-    if (e.button !== 0 && inside) return; // right-click keeps the selection
+    // Right-click keeps the selection. A finger on a header has not selected it yet.
+    const header = at.r === null || at.c === null;
+    if (button !== 0 && inside && !(header && isTouch())) return;
     const start = e.shiftKey ? sel : { r: at.r ?? 0, c: at.c ?? 0 };
     if (at.r === null) setSelection({ r: 0, c: start.c, r2: rows - 1, c2: at.c });
     else if (at.c === null) setSelection({ r: start.r, c: 0, r2: at.r, c2: cols - 1 });
     else {
       setSelection({ ...start, r2: at.r, c2: at.c });
-      dragging.current = e.button === 0;
+      dragging.current = button === 0;
     }
   };
 
@@ -252,6 +256,12 @@ export default function TableGrid({ tableId }) {
     if (!dragging.current) return;
     const at = cellAt(e);
     if (at && at.r !== null && at.c !== null) setSelection({ ...sel, r2: at.r, c2: at.c });
+  };
+
+  // There is no F2 or typing over a cell without a keyboard: a second tap opens the editor.
+  const onPointerDown = (e) => {
+    const at = e.pointerType !== 'mouse' && !isInput(e) && cellAt(e);
+    tapToEdit.current = !!at && nRows === 1 && nCols === 1 && at.r === sel.r && at.c === sel.c;
   };
 
   const startResize = (e, c) => {
@@ -318,6 +328,14 @@ export default function TableGrid({ tableId }) {
         />
         <button type="button" className="tg-btn" title="Add a row at the bottom" onClick={() => addRows(rows, 1)}>+ Row</button>
         <button type="button" className="tg-btn" title="Add a column on the right" onClick={() => addCols(cols, 1)}>+ Column</button>
+        <button
+          type="button"
+          className="tg-btn tg-more"
+          aria-label="Rows, columns and cells"
+          onClick={(e) => { const { left, bottom } = e.currentTarget.getBoundingClientRect(); setMenu({ x: left, y: bottom + 4 }); }}
+        >
+          ⋯
+        </button>
       </div>
       {unsaved && error && (
         <div className="tg-alert" role="alert">
@@ -342,13 +360,16 @@ export default function TableGrid({ tableId }) {
         onCopy={onCopy}
         onCut={onCopy}
         onPaste={onPaste}
-        onMouseDown={onMouseDown}
+        onPointerDown={onPointerDown}
+        onMouseDown={(e) => onMouseDown(e)}
+        onClick={(e) => { if (tapToEdit.current && !isInput(e)) startEdit(data.cells[sel.r][sel.c]); }}
         onMouseOver={onMouseOver}
         onDoubleClick={(e) => { const at = cellAt(e); if (!isInput(e) && at && at.r !== null && at.c !== null) startEdit(data.cells[sel.r][sel.c]); }}
         onContextMenu={(e) => {
           if (isInput(e) || !cellAt(e)) return;
           e.preventDefault();
           e.stopPropagation();
+          onMouseDown(e, 2); // a long press comes without a mousedown
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       >

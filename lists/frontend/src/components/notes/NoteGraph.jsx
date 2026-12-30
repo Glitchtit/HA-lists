@@ -3,6 +3,7 @@ import * as api from '../../api';
 
 const W = 900;
 const H = 640;
+const centre = (el) => { if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; };
 const ITERATIONS = 220;
 const REPEL = 1800;
 const SPRING = 0.04;
@@ -135,10 +136,11 @@ export default function NoteGraph({ onSelect }) {
   }
 
   return (
-    <div className="h-full w-full overflow-auto bg-surface-1">
+    // Phones: at full size, to be scrolled from the middle; fitted, nobody could read it.
+    <div className="h-full w-full overflow-auto bg-surface-1" ref={centre}>
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="block w-full h-full"
+        className="block w-full h-full max-md:min-w-[900px]"
         style={{ minHeight: H }}
       >
         <g stroke="var(--line-2, #2a2f3a)" strokeWidth="1">

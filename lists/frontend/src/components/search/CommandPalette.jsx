@@ -90,7 +90,7 @@ export default function CommandPalette({ open, onClose, onJump }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-2 px-2 md:pt-20 md:px-4"
       style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
@@ -106,11 +106,12 @@ export default function CommandPalette({ open, onClose, onJump }) {
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Search everything…"
-            className="flex-1 bg-transparent outline-none text-ink-1 placeholder-ink-3 text-base"
+            className="flex-1 min-w-0 bg-transparent outline-none text-ink-1 placeholder-ink-3 text-base"
           />
-          <span className="text-xs text-ink-3">Esc</span>
+          <span className="touch:hidden text-xs text-ink-3">Esc</span>
+          <button onClick={onClose} aria-label="Close" className="hidden touch:block w-11 h-11 -my-2 -mr-2 text-ink-3">✕</button>
         </div>
-        <div className="max-h-[50vh] overflow-y-auto">
+        <div className="max-h-[50dvh] overflow-y-auto">
           {results.map((r, i) => {
             const meta = TYPE_META[r.type] || { icon: '•', label: r.type };
             const activeRow = i === active;
@@ -141,7 +142,7 @@ export default function CommandPalette({ open, onClose, onJump }) {
         </div>
         <div className="px-3 py-1.5 text-xs text-ink-3 border-t border-line-1 flex items-center justify-between">
           <span>{hint}</span>
-          <span>↑↓ navigate · ↵ open</span>
+          <span className="touch:hidden">↑↓ navigate · ↵ open</span>
         </div>
       </div>
     </div>

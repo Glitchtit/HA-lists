@@ -223,3 +223,21 @@ input[type="range"].spice::-moz-range-thumb {
 /* CodeMirror host fills parent */
 .note-source, .note-source .cm-editor { height: 100%; }
 .note-source .cm-editor { outline: none; }
+
+/* ── Touch screens (same condition as `touch:` in tailwind.config.js) ──── */
+@media (hover: none), (pointer: coarse) {
+  /* iOS zooms the page in on smaller text. */
+  input:not(.text-lg), select, textarea:not(.note-edit-field), .cm-editor .cm-content { font-size: 16px !important; }
+  textarea:not(.note-edit-field) { line-height: 1.5 !important; }
+  button { min-height: 36px; }
+  button[aria-label] { min-width: 36px; } /* the icon-only ones */
+  input:not([type="checkbox"], [type="range"]), select { min-height: 36px; }
+  .note-preview input[type="checkbox"] { width: 20px; height: 20px; vertical-align: -4px; }
+  /* These open a menu on a long press: no text selection or link preview instead. */
+  .long-press, .react-flow__node, .react-flow__edge {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .react-flow__node :is(input, textarea) { -webkit-user-select: text; user-select: text; }
+}

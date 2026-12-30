@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, useReactFlow } from 'reactflow';
 import NotePreview from '../../notes/NotePreview';
+import { isTouch } from '../../../touch';
 
 const PRESET_COLORS = [
   { name: 'gray',   value: 'var(--bg-3)' },
@@ -168,11 +169,11 @@ function CardNode({ data, selected, id }) {
             onChange={(e) => setDraft({ ...draft, text: e.target.value })}
             onBlur={commitBody}
             onKeyDown={handleBodyKey}
-            placeholder="Write something… (Ctrl+Enter to save)"
+            placeholder={isTouch() ? 'Write something…' : 'Write something… (Ctrl+Enter to save)'}
           />
         ) : (
           <div className="bn-note-body nowheel">
-            <NotePreview body={body || '*Double-click to edit*'} onToggleChecklist={handleToggleChecklist} lightBg={light} />
+            <NotePreview body={body || `*Double-${isTouch() ? 'tap' : 'click'} to edit*`} onToggleChecklist={handleToggleChecklist} lightBg={light} />
           </div>
         )}
       </div>

@@ -1,3 +1,5 @@
+import plugin from 'tailwindcss/plugin'
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -59,5 +61,6 @@ export default {
       },
     },
   },
-  plugins: [],
+  // Fingers instead of a mouse; same condition as isTouch in src/touch.js.
+  plugins: [plugin(({ addVariant }) => addVariant('touch', '@media (hover: none), (pointer: coarse)'))],
 }

@@ -32,19 +32,23 @@ function parseHeadings(body) {
   return out;
 }
 
-export default function Outline({ body }) {
+export default function Outline({ body, onJump }) {
   const headings = useMemo(() => parseHeadings(body), [body]);
 
   const handleClick = ({ id, nth }) => (e) => {
     e.preventDefault();
-    // Find the heading inside the nearest `.note-preview` on the page.
-    const preview = document.querySelector('.note-preview');
-    const same = [...(preview?.querySelectorAll(`[data-heading-slug="${CSS.escape(id)}"]`) || [])]
-      .filter((el) => el.closest('.note-preview') === preview); // not those of embedded notes
-    const target = same[nth] || same.at(-1);
-    if (target && target.scrollIntoView) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    onJump?.();
+    // A frame later, as onJump may have switched to the view.
+    requestAnimationFrame(() => {
+      // Find the heading inside the nearest `.note-preview` on the page.
+      const preview = document.querySelector('.note-preview');
+      const same = [...(preview?.querySelectorAll(`[data-heading-slug="${CSS.escape(id)}"]`) || [])]
+        .filter((el) => el.closest('.note-preview') === preview); // not those of embedded notes
+      const target = same[nth] || same.at(-1);
+      if (target && target.scrollIntoView) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
   };
 
   return (
@@ -62,7 +66,7 @@ export default function Outline({ body }) {
                 <a
                   href={`#${h.id}`}
                   onClick={handleClick(h)}
-                  className="block truncate rounded px-1.5 py-0.5 text-xs text-ink-2 hover:bg-surface-2 hover:text-ink-1"
+                  className="block truncate rounded px-1.5 py-0.5 touch:py-2.5 text-xs touch:text-sm text-ink-2 hover:bg-surface-2 hover:text-ink-1"
                 >
                   {h.text}
                 </a>

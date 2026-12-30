@@ -41,6 +41,7 @@ export default function InlineEditLabel({
 
   return (
     <input
+      autoFocus // iOS shows the keyboard only for a focus made right in the tap
       ref={ref}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}

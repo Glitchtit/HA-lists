@@ -65,6 +65,8 @@ export default function App() {
   const [cssOpen, setCssOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false) // phones: the sidebar over what is open
+  const [notePaneOpen, setNotePaneOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(() => {
     try { return localStorage.getItem('lists_show_archived') === '1' } catch { return false }
   })
@@ -266,8 +268,14 @@ export default function App() {
     setTimeout(() => setToast(null), 3000)
   }
 
+  // For what the side menu opens.
+  function openFromMenu(entity) {
+    setActiveEntity(entity)
+    setMenuOpen(false)
+  }
+
   function onSelect({ kind, id, itemId = null }) {
-    setActiveEntity({ kind, id })
+    openFromMenu({ kind, id })
     setActiveItemId(itemId)
   }
 
@@ -345,8 +353,8 @@ export default function App() {
   // Claude must read what is on screen, so save what is still being typed.
   async function flushNote() { await activeDoc()?.flush() }
 
-  // On phones the chat covers the note it opens.
-  const closeChatOnPhone = () => { if (window.innerWidth < 768) setChatOpen(false) }
+  // On phones the chat and the side pane cover the note they open.
+  const closeOnPhone = (setOpen) => { if (window.innerWidth < 768) setOpen(false) }
 
   async function handleChatChangedNotes() {
     await loadTopLevel()
@@ -357,7 +365,7 @@ export default function App() {
     try {
       const n = await api.getOrCreateDailyNote(date)
       await loadTopLevel()
-      setActiveEntity({ kind: 'note', id: n.id })
+      openFromMenu({ kind: 'note', id: n.id })
     } catch (e) {
       setError(errorText(e))
     }
@@ -410,7 +418,7 @@ export default function App() {
       const others = pool.filter((n) => n.id !== activeEntity.id)
       pick = others[Math.floor(Math.random() * others.length)]
     }
-    setActiveEntity({ kind: 'note', id: pick.id })
+    openFromMenu({ kind: 'note', id: pick.id })
     flashToast(`🎲 ${pick.title || 'Untitled note'}`)
   }
 
@@ -467,7 +475,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [activeEntity?.kind, activeEntity?.id, activeNote, activeList, editorMode])
 
-  useEscape(() => {
+  useEscape((e) => {
+    if (!e.defaultPrevented) setMenuOpen(false) // Escape may have ended a rename instead
     setHotkeysOpen(false)
     setWorkspacesOpen(false)
     setCssOpen(false)
@@ -477,10 +486,33 @@ export default function App() {
 
   const error = [...new Set(Object.values(errors).filter(Boolean))].join('\n')
 
+  const openRow = { list: lists, note: notes, board: boards, table: tables }[activeEntity?.kind]?.find((r) => r.id === activeEntity.id)
+
   return (
-    <div className="h-full flex flex-col md:flex-row">
+    <div className="relative h-full flex flex-col md:flex-row">
+      {/* Phones only: the sidebar opens below this bar. */}
+      <header className="md:hidden shrink-0 h-12 flex items-center gap-1 px-1 border-b border-line-1 bg-surface-2">
+        {activeEntity && (
+          <button
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="Open menu"
+            aria-expanded={menuOpen}
+            className="shrink-0 w-11 h-11 text-xl text-ink-2 rounded-lg"
+          >
+            ☰
+          </button>
+        )}
+        <div className={`flex-1 min-w-0 truncate font-semibold font-display tracking-tight ${activeEntity ? '' : 'pl-3'}`}>
+          {!activeEntity ? 'Lists' : activeEntity.kind === 'graph' ? '🕸️ Note graph' : openRow && `${openRow.icon || { list: '📋', note: '📝', board: '🧩', table: '🧮' }[activeEntity.kind]} ${openRow.name || openRow.title || 'Untitled'}`}
+        </div>
+        <button onClick={() => setPaletteOpen(true)} aria-label="Search" className="shrink-0 w-11 h-11 text-lg rounded-lg">🔍</button>
+      </header>
+      {menuOpen && activeEntity && (
+        <div className="md:hidden absolute inset-0 top-12 z-30 bg-black/60" onClick={() => setMenuOpen(false)} />
+      )}
       <WhatsNewModal />
       <Sidebar
+        className={!activeEntity ? 'w-full' : menuOpen ? 'w-[85%] max-w-sm shadow-2xl' : 'hidden'}
         folders={visible(folders)}
         lists={visible(lists)}
         notes={visible(notes)}
@@ -503,7 +535,7 @@ export default function App() {
         onToggleArchived={toggleShowArchived}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         <TabBar
           tabs={tabs}
           activeEntity={activeEntity}
@@ -519,7 +551,7 @@ export default function App() {
 
       {activeEntity?.kind === 'graph' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <div className="border-b border-line-1 bg-surface-1 px-4 py-2 text-sm text-ink-2">
+          <div className="hidden md:block border-b border-line-1 bg-surface-1 px-4 py-2 text-sm text-ink-2">
             🕸️ Note graph
           </div>
           <div className="flex-1 min-h-0">
@@ -534,7 +566,7 @@ export default function App() {
         <TableGrid key={activeEntity.id} tableId={activeEntity.id} />
       ) : activeEntity?.kind === 'note' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} />
+          <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} onOpenPane={() => setNotePaneOpen(true)} />
           <div className="flex-1 min-h-0" data-note-pane>
             {!activeNote ? <div className="p-4 text-sm text-ink-4">Loading…</div> : <NoteEditor
               key={activeNote.id}
@@ -567,7 +599,14 @@ export default function App() {
       {['board', 'table', 'graph'].includes(activeEntity?.kind) ? null : activeEntity?.kind === 'note' ? (
         <NotesRightPane
           note={activeNote}
-          onSelect={(id) => setActiveEntity({ kind: 'note', id })}
+          visible={notePaneOpen}
+          onVisible={setNotePaneOpen}
+          onJump={() => {
+            if (window.innerWidth >= 768) return
+            setNotePaneOpen(false)
+            if (editorMode === 'source') setEditorMode('view') // headings are only found there
+          }}
+          onSelect={(id) => { closeOnPhone(setNotePaneOpen); setActiveEntity({ kind: 'note', id }) }}
           onTagRenamed={reloadActiveNote}
         />
       ) : (
@@ -586,8 +625,8 @@ export default function App() {
           note={activeEntity?.kind === 'note' ? activeNote : null}
           saveNow={flushNote}
           onNotesChanged={handleChatChangedNotes}
-          onOpenNote={(id) => { closeChatOnPhone(); setActiveEntity({ kind: 'note', id }) }}
-          onWikilinkClick={(title, anchor) => { closeChatOnPhone(); handleWikilinkClick(title, anchor) }}
+          onOpenNote={(id) => { closeOnPhone(setChatOpen); setActiveEntity({ kind: 'note', id }) }}
+          onWikilinkClick={(title, anchor) => { closeOnPhone(setChatOpen); handleWikilinkClick(title, anchor) }}
           onEmbedFetch={handleEmbedFetch}
           onClose={() => setChatOpen(false)}
         />
@@ -631,7 +670,7 @@ export default function App() {
           const rows = { list: lists, note: notes, board: boards, table: tables }
           const exists = (t) => rows[t.kind]?.some((row) => row.id === t.id)
           setTabs((w.tabs || []).filter(exists))
-          setActiveEntity(w.activeEntity?.kind === 'graph' || (w.activeEntity && exists(w.activeEntity)) ? w.activeEntity : null)
+          openFromMenu(w.activeEntity?.kind === 'graph' || (w.activeEntity && exists(w.activeEntity)) ? w.activeEntity : null)
           setActiveItemId(null)
         }}
       />
@@ -643,7 +682,7 @@ export default function App() {
           null
         }
         onClose={() => setTemplatePickerOpen(false)}
-        onCreated={async (n) => { await loadTopLevel(); setActiveEntity({ kind: 'note', id: n.id }); }}
+        onCreated={async (n) => { await loadTopLevel(); openFromMenu({ kind: 'note', id: n.id }); }}
       />
       {compileOpen && activeList && (
         <CompileDialog

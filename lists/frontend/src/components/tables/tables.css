@@ -89,9 +89,23 @@
 .tg-resize { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; touch-action: none; }
 .tg-resize:hover { background: var(--brand-cobalt-400); }
 
-/* On phones the page itself scrolls, so nothing else limits the height and
-   every row of a long table would be drawn. */
+.tg-more { display: none; }
+
+@media (hover: none), (pointer: coarse) {
+  .tg-more { display: block; }
+  .tg-btn { padding: 0 12px; }
+  .tg-scroll { font-size: 15px; }
+  .tg-scroll th, .tg-scroll td { height: 36px; line-height: 35px; }
+  .tg-scroll th { font-size: 13px; }
+  .tg-resize { width: 20px; }
+  .tg-resize::after { content: ''; position: absolute; top: 25%; bottom: 25%; right: 3px; border-right: 2px solid var(--fg-4); }
+}
+
+/* Phones: the formula gets a line of its own, the buttons go below it. */
 @media (max-width: 767px) {
-  .tg { max-height: 85vh; }
-  .bn-table .tg { max-height: none; }
+  .tg-bar { flex-wrap: wrap; }
+  .tg-formula { flex-basis: calc(100% - 60px); }
+  .tg-more { margin-left: auto; }
+  .bn-table .tg-bar { flex-wrap: nowrap; }
+  .bn-table .tg-formula { flex-basis: 0; }
 }

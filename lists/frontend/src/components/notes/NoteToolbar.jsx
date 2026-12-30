@@ -24,7 +24,7 @@ function exportNote(note) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
+export default function NoteToolbar({ note, chatOpen, onToggleChat, onOpenPane }) {
   const [hasSelection, setHasSelection] = useState(false);
   useEffect(() => {
     const on = (e) => setHasSelection(e.detail);
@@ -33,7 +33,7 @@ export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
   }, []);
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-line-1 bg-surface-1 px-4 py-2">
+    <div className="flex flex-wrap items-center gap-2 border-b border-line-1 bg-surface-1 px-4 py-1 md:py-2">
       <button
         type="button"
         aria-pressed={chatOpen}
@@ -48,7 +48,7 @@ export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
         ✨ AI chat
       </button>
 
-      <span className="ml-2 text-[11px] uppercase tracking-wider text-ink-3">Refactor</span>
+      <span className="hidden md:inline ml-2 text-[11px] uppercase tracking-wider text-ink-3">Refactor</span>
       <button
         type="button"
         disabled={!note || !hasSelection}
@@ -61,7 +61,7 @@ export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
         ✂️ Extract
       </button>
 
-      <span className="ml-2 text-[11px] uppercase tracking-wider text-ink-3">Export</span>
+      <span className="hidden md:inline ml-2 text-[11px] uppercase tracking-wider text-ink-3">Export</span>
       <button
         type="button"
         disabled={!note}
@@ -70,6 +70,14 @@ export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
         title="Download note as .md"
       >
         ⬇️ .md
+      </button>
+      <button
+        type="button"
+        onClick={onOpenPane}
+        className="md:hidden ml-auto rounded-md border border-line-1 bg-surface-2 px-2.5 py-1 text-xs text-ink-2"
+        title="Show outline & backlinks"
+      >
+        📑 Outline
       </button>
     </div>
   );

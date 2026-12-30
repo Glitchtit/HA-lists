@@ -3,6 +3,7 @@ import * as api from '../api'
 import ContextMenu from './ContextMenu'
 import ConfirmDialog from './ConfirmDialog'
 import InlineEditLabel from './InlineEditLabel'
+import { isTouch } from '../touch'
 
 const ICON_CHOICES = ['📁', '📋', '📝', '🛒', '🏠', '💼', '🎯', '🔧', '🌱', '🍽️', '🎨', '🏃']
 const NOTE_ICON_CHOICES = ['📝', '📓', '📒', '📕', '📗', '📘', '📙', '🗒️', '📄', '🧠', '💡', '⭐']
@@ -37,7 +38,7 @@ function buildIconChildren(choices, apply) {
   ]
 }
 
-export default function Sidebar({ folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
+export default function Sidebar({ className, folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
   // Where the add form is and what it makes: { kind, at } with `at` 'top',
   // 'unfiled' or a folder id.
   const [adding, setAdding] = useState(null)
@@ -484,21 +485,21 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
   ]
 
   return (
-    <aside className="w-full md:w-64 bg-surface-2 border-r border-line-1 p-3 overflow-y-auto" onKeyDown={onRowKey}>
+    <aside className={`${className} absolute top-12 bottom-0 left-0 z-40 md:static md:z-auto md:block md:w-64 md:max-w-none md:shadow-none bg-surface-2 border-r border-line-1 p-3 overflow-y-auto`} onKeyDown={onRowKey}>
       <div className="flex gap-2 mb-2">
         <button
           onClick={onOpenSearch}
-          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 text-sm text-ink-3 bg-surface-1 border border-line-1 rounded-lg hover:text-ink-1"
+          className="hidden md:flex flex-1 min-w-0 items-center gap-2 px-2 py-1.5 text-sm text-ink-3 bg-surface-1 border border-line-1 rounded-lg hover:text-ink-1"
         >
           <span>🔍</span>
           <span className="flex-1 text-left">Search</span>
-          <kbd className="hidden md:inline text-[10px] text-ink-4 font-mono">Ctrl K</kbd>
+          <kbd className="touch:hidden text-[10px] text-ink-4 font-mono">Ctrl K</kbd>
         </button>
         <button
           onMouseDown={keepMenuOpen}
           onClick={(e) => toggleMenu(e, 'new')}
           aria-haspopup="menu"
-          className="shrink-0 px-3 py-1.5 text-sm font-medium bg-brand-cobalt text-white rounded-lg hover:bg-brand-cobalt-400"
+          className="flex-1 md:flex-none shrink-0 px-3 py-1.5 touch:min-h-11 text-sm font-medium bg-brand-cobalt text-white rounded-lg hover:bg-brand-cobalt-400"
         >
           + New
         </button>
@@ -508,7 +509,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
       <div className="flex gap-1 mb-3">
         <button
           onClick={() => onOpenDailyNote()}
-          className="flex-1 flex items-center gap-2 px-2 py-1.5 text-sm text-ink-2 rounded-lg hover:bg-surface-3 hover:text-ink-1"
+          className="flex-1 flex items-center gap-2 px-2 py-1.5 touch:min-h-11 text-sm text-ink-2 rounded-lg hover:bg-surface-3 hover:text-ink-1"
           title="Open today's daily note (Ctrl+Alt+T)"
         >
           <span>📅</span>
@@ -539,7 +540,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
               key={`${l.kind}-${l.id}`}
               onClick={() => onSelect({ kind: l.kind, id: l.id })}
               title={l.title}
-              className="w-full flex items-center gap-2 pl-5 pr-2 py-1 text-sm text-ink-3 rounded-lg hover:bg-surface-3 hover:text-ink-1"
+              className="w-full flex items-center gap-2 pl-5 pr-2 py-1 touch:min-h-11 text-sm text-ink-3 rounded-lg hover:bg-surface-3 hover:text-ink-1"
             >
               <span className="shrink-0">{l.icon}</span>
               <span className="truncate">{l.title}</span>
@@ -597,7 +598,7 @@ const keepMenuOpen = (e) => e.stopPropagation()
 
 const RENAME_INPUT = 'flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm'
 // Quiet until the row is pointed at; always visible on touch screens.
-const ROW_BUTTON = 'shrink-0 w-6 h-6 overflow-hidden rounded hover:bg-surface-4 [@media(hover:hover)]:w-0 group-hover:w-6 focus-visible:w-6'
+const ROW_BUTTON = 'shrink-0 w-6 h-6 touch:w-11 touch:h-11 overflow-hidden rounded hover:bg-surface-4 [@media(hover:hover)]:w-0 group-hover:w-6 focus-visible:w-6'
 
 function Chevron({ collapsed }) {
   return <span className="w-3 text-center text-[10px] select-none" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
@@ -622,7 +623,7 @@ function AddForm({ kind, onAdd, onCancel }) {
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Escape') onCancel() }}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel() } }}
         onBlur={() => { if (!name.trim()) onCancel() }}
         placeholder={label}
         aria-label={label}
@@ -651,7 +652,7 @@ function FolderSection({
       onDrop={onDrop}
     >
       <div
-        className={`group flex items-center gap-1 px-1 py-1 text-sm font-semibold text-ink-1 rounded-lg hover:bg-surface-3 ${folder?.archived ? 'opacity-50' : ''}`}
+        className={`long-press group flex items-center gap-1 px-1 py-1 touch:min-h-11 text-sm font-semibold text-ink-1 rounded-lg hover:bg-surface-3 ${folder?.archived ? 'opacity-50' : ''}`}
         title={folder?.archived ? 'Archived' : undefined}
         data-row={folder ? `folder-${folder.id}` : undefined}
         onContextMenu={folder ? (e) => openMenu(e, 'folder', folder.id) : undefined}
@@ -765,9 +766,9 @@ function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, ed
     <div
       data-row={`${kind}-${entity.id}`}
       onContextMenu={onContextMenu}
-      draggable={!editing}
+      draggable={!editing && !isTouch()} // a touch drag would get in the way of the long press
       onDragStart={onDragStart}
-      className={`group flex items-center gap-1 pr-1 rounded-lg text-sm ${
+      className={`long-press group flex items-center gap-1 pr-1 touch:min-h-11 rounded-lg text-sm ${
         active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3 hover:text-ink-1'
       } ${entity.archived ? 'opacity-50' : ''}`}
       title={entity.archived ? `${name} (archived)` : name}
@@ -785,7 +786,7 @@ function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, ed
           aria-current={active ? 'page' : undefined}
           onClick={onClick}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
-          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1 cursor-pointer"
+          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1 touch:min-h-11 cursor-pointer"
         >
           <span className="shrink-0">{entity.icon || KINDS[kind].icon}</span>
           <span className="truncate">{name || 'Untitled'}</span>
