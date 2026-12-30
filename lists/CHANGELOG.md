@@ -1,3 +1,15 @@
+## 1.10.0
+
+- Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes what you did, on every screen: deleted, moved, edited, ticked, added or duplicated folders, lists, tasks, subtasks, tags, notes, boards, cards, links and tables. Text fields, the note editor and table cells keep their own undo
+- After a delete a message with an Undo button is shown, also on phones
+- Undoing the delete of something that was open opens it again
+- Undo never overwrites what somebody else changed later: it tells you instead
+- Boards: Ctrl+A selects everything, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste cards with their links and groups, also to another board, and Ctrl+D duplicates the selection
+- Boards: the arrow keys move the selection (further with Shift), Esc clears it, and Shift+click adds a card to it
+- Boards: duplicating a group also duplicates its cards
+- Boards: C adds the new card at the mouse cursor instead of in the middle
+- Pictures and files of deleted cards and boards are kept while the delete can still be undone (24 hours, the last 300 changes), then removed
+
 ## 1.9.0
 
 - Changes by other people now show up at once on every screen, instead of after a few seconds

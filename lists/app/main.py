@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import database
 import live
+import undo
 from ha_client import get_ha_timezone
 
 logger = logging.getLogger("lists")
@@ -82,6 +83,9 @@ async def lifespan(app: FastAPI):
     db_tables = database.initialize()
     logger.info("Database ready (%d tables)", db_tables)
 
+    undo.prune(database.get_connection())
+    boards.sweep_media(database.get_connection())
+
     from ai import chat
     from routers.persons import sync_persons_from_ha
     try:
@@ -131,6 +135,26 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def record_undo(request: Request, call_next):
+    """Record what a request changes if it asks for that; see undo.py."""
+    step = request.headers.get(undo.HEADER)
+    # The note chat has an undo of its own.
+    if not step or request.method == "GET" or request.url.path.startswith(("/api/undo", "/api/ai/chats")):
+        return await call_next(request)
+    if not undo.VALID_ID.fullmatch(step):
+        return JSONResponse(status_code=400, content={"detail": f"{undo.HEADER} must be 16-64 letters, digits, - or _"})
+    undo.current.set(step)
+    response = await call_next(request)
+    conn = database.get_connection()
+    if undo.recorded(conn, step):
+        response.headers[undo.HEADER] = step
+        if undo.prune(conn):
+            boards.sweep_media(conn)
+    return response
+
+
+# Added after record_undo, so it runs first and the path above has no prefix.
+@app.middleware("http")
 async def ingress_strip(request: Request, call_next):
     """Strip the HA ingress path prefix so routes match regardless of ingress token."""
     ingress_path = request.headers.get("X-Ingress-Path", "")
@@ -152,6 +176,7 @@ from routers import ai_chat
 from routers import boards
 from routers import search as search_router
 from routers import tables
+from routers import undo as undo_router
 from routers import board_templates
 from routers import note_templates
 
@@ -171,6 +196,7 @@ app.include_router(tables.router)
 app.include_router(search_router.router)
 app.include_router(board_templates.router)
 app.include_router(note_templates.router)
+app.include_router(undo_router.router)
 
 
 if __name__ == "__main__":

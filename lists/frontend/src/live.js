@@ -35,6 +35,9 @@ export function useLiveConnection() {
   }, []);
 }
 
+// For a change made here that every open view has to show at once.
+export const announceChange = () => window.dispatchEvent(new Event(EVENT));
+
 // Calls `fn` whenever something in the database changed, this page's own saves included.
 // One reload at a time: answers that overtake each other would leave old data on screen.
 export function useLiveChanges(fn) {

@@ -9,6 +9,7 @@ from datetime import date as date_cls, datetime
 
 from fastapi import APIRouter, HTTPException
 
+import undo
 from database import get_connection
 from models import BacklinkEntry, Note, NoteCreate, NoteUpdate
 from routers._crud import apply_update, coerce_bool_cols
@@ -652,6 +653,8 @@ async def update_note(note_id: int, body: NoteUpdate):
     updates: dict = {}
     raw = body.model_dump(exclude_unset=True)
     base_body = raw.pop("base_body", None)
+    if base_body is not None:
+        undo.current.set(None)  # typing: the editor undoes that itself
     if base_body is not None and base_body != (existing["body"] or ""):
         raise HTTPException(409, "The note was changed somewhere else")
     if "title" in raw:

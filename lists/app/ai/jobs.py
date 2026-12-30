@@ -10,6 +10,7 @@ Capped at _MAX_TASKS with done/error entries evicted FIFO.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 import time
@@ -106,7 +107,11 @@ def start_job(
                 if _running_by_key.get(key) == task_id:
                     _running_by_key.pop(key, None)
 
-    thread = threading.Thread(target=_run, daemon=True, name=f"ai-{kind}-{task_id}")
+    thread = threading.Thread(
+        # With the request's context, so what the job changes is in its undo step.
+        target=contextvars.copy_context().run, args=(_run,), daemon=True,
+        name=f"ai-{kind}-{task_id}",
+    )
     thread.start()
     return task_id, True
 

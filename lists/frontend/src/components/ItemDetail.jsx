@@ -18,6 +18,7 @@ const unsaved = new Map()
 // item id → its last save, so a reopened item waits for the answer.
 const saving = new Map()
 const same = (a, b) => (a || '') === (b || '')
+api.history.beforeUndo(() => Promise.all(saving.values()))
 
 export default function ItemDetail(props) {
   const [job, setJob] = useState(null) // the last breakdown: { taskId, itemId, title, running }
@@ -279,10 +280,9 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
   async function deleteSubtaskConfirm(st) {
     setConfirm({
       title: `Delete subtask "${st.title}"?`,
-      message: 'This subtask will be permanently deleted.',
       danger: true,
       onConfirm: async () => {
-        await api.deleteSubtask(st.id)
+        await api.history.offer(`Deleted “${st.title}”`, () => api.deleteSubtask(st.id))
         setConfirm(null)
         setSubtasks(await api.getSubtasks(item.id))
       },
@@ -298,7 +298,7 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
       message: 'This will remove the tag from every item it is attached to.',
       danger: true,
       onConfirm: async () => {
-        await api.deleteTag(tag.id)
+        await api.history.offer(`Deleted tag “#${name}”`, () => api.deleteTag(tag.id))
         setConfirm(null)
         edit({ tags: (itemRef.current.tags || []).filter(t => t !== name) })
         onChange?.()

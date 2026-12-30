@@ -38,10 +38,10 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
   function confirmDelete(item) {
     setConfirm({
       title: `Delete "${item.title}"?`,
-      message: 'The item and its subtasks will be permanently deleted.',
+      message: 'Its subtasks will also be deleted.',
       danger: true,
       onConfirm: async () => {
-        await api.deleteItem(item.id)
+        await api.history.offer(`Deleted “${item.title}”`, () => api.deleteItem(item.id))
         setConfirm(null)
         if (item.id === activeItemId) onSelectItem(null)
         onRefresh()

@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sqlite3
+import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, UploadFile
@@ -160,15 +161,32 @@ def _purge_media_if_orphan(
     row = conn.execute(
         "SELECT 1 FROM board_nodes WHERE board_id = ? AND media_filename = ? LIMIT 1",
         (board_id, filename),
+    ).fetchone() or conn.execute(
+        "SELECT 1 FROM undo_log WHERE media = ? LIMIT 1", (f"{board_id}/{filename}",)
     ).fetchone()
     if row:
-        return  # still referenced by at least one node
+        return  # a node shows it, or an undo can bring one back
     path = _media_path(board_id, filename)
     try:
         if os.path.exists(path):
             os.remove(path)
+        if not os.listdir(_board_media_dir(board_id)):
+            os.rmdir(_board_media_dir(board_id))
     except OSError as exc:
         logger.warning("Could not remove orphan media %s: %s", path, exc)
+
+
+def sweep_media(conn: sqlite3.Connection) -> None:
+    """Remove files that no card shows and no undo step can bring back."""
+    for path, _, files in os.walk(_media_root()):
+        board = os.path.basename(path)
+        for name in files:
+            try:
+                # A new file may be waiting for its card.
+                if board.isdigit() and os.path.getmtime(os.path.join(path, name)) < time.time() - 3600:
+                    _purge_media_if_orphan(conn, int(board), name)
+            except OSError as exc:
+                logger.warning("Could not check media %s/%s: %s", path, name, exc)
 
 
 def _build_ref_summaries(
@@ -373,10 +391,8 @@ async def delete_board(board_id: int):
     conn.commit()
     media_dir = _board_media_dir(board_id)
     if os.path.isdir(media_dir):
-        try:
-            shutil.rmtree(media_dir)
-        except OSError as exc:
-            logger.warning("Could not remove media dir %s: %s", media_dir, exc)
+        for name in os.listdir(media_dir):
+            _purge_media_if_orphan(conn, board_id, name)
 
 
 @router.patch("/{board_id}/viewport", response_model=Board)
@@ -428,7 +444,13 @@ async def create_node(board_id: int, body: BoardNodeCreate):
             raise HTTPException(400, f"media_filename is required for kind='{body.kind}'")
         if not _SAFE_FILENAME_RE.match(body.media_filename):
             raise HTTPException(400, "media_filename contains invalid characters")
-        if not os.path.exists(_media_path(board_id, body.media_filename)):
+        path = _media_path(board_id, body.media_filename)
+        if body.media_board_id is not None and not os.path.exists(path):
+            source = _media_path(body.media_board_id, body.media_filename)
+            if os.path.exists(source):
+                os.makedirs(_board_media_dir(board_id), exist_ok=True)
+                shutil.copy(source, path)
+        if not os.path.exists(path):
             raise HTTPException(400, "media_filename does not exist on disk")
     _validate_parent_group(conn, board_id, body.parent_group_id)
     cursor = conn.execute(

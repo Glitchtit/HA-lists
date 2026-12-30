@@ -30,7 +30,7 @@ npm run dev      # dev server — proxies /api to localhost:8100
 npm run build    # production build to dist/
 ```
 
-No linter is configured. `npm test` runs the `node --test` unit tests in `src/**/*.test.js` (note table cells, error text, note export, table formulas, grid operations and saving).
+No linter is configured. `npm test` runs the `node --test` unit tests in `src/**/*.test.js` (note table cells, error text, note export, table formulas, grid operations and saving, undo stack, board clipboard).
 
 ### Integration helper tests
 
@@ -86,6 +86,8 @@ Alongside the task hierarchy:
 - **Tables** (`tables`) — spreadsheet grids. `cells` is JSON rows of the raw text typed; formulas are calculated only in the frontend. `rev` guards saves: `PUT /api/tables/{id}/data` with an old `rev` answers 409.
 - **Templates** (`note_templates`, `board_templates`).
 
+- **Undo log** (`undo_steps`, `undo_log`, see `app/undo.py`) — a request with an `X-Undo-Step` header (random id, 16–64 characters) has every row it changes recorded under that id, cascades included, by TEMP triggers made at each start. Requests with the same id are one step. A new content table belongs in `undo.TABLES` (parents before children) and in the two maps in `routers/undo.py`. Media files stay on disk while a step refers to them (`sweep_media` in `routers/boards.py`). Code that writes from a thread (AI jobs) holds `database.write_lock`, or its commit would save half an undo.
+
 Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
 
 ## Routers
@@ -105,6 +107,7 @@ Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
 | `notes.py` | `/api/notes` | CRUD + daily notes/calendar, backlinks, outgoing/unlinked mentions, aliases, tags, query, graph, vault stats |
 | `boards.py` | `/api/boards` | CRUD + nodes, edges, group translate, bulk positions, viewport, attachments |
 | `tables.py` | `/api/tables` | CRUD + `/duplicate` + `PUT /{id}/data` (cells and column widths, with `rev`) |
+| `undo.py` | `/api/undo` | `POST /{step}` undoes a step, or redoes one: the answer's `step` reverses it. 409 when somebody changed the same things later |
 | `search.py` | `/api` | `GET /api/search` (SQLite FTS5) + board backlinks |
 | `note_templates.py` | `/api/note-templates` | CRUD + `/{id}/apply` |
 | `board_templates.py` | `/api/board-templates` | CRUD |
@@ -119,11 +122,12 @@ Unlike other apps in the ecosystem, Lists splits UI into components rather than 
 
 - `App.jsx` — state root, loads folders/lists/notes/boards/persons, wires layout.
 - `live.js` — the page's live connection (`liveSocket.js` → `app/live.py`, WebSocket `/api/live`); polls `GET /api/changes` only while it is down. Views reload their data with `useLiveChanges`. A reload must never replace text being typed: note text goes through `components/notes/noteDoc.js`, merging through `merge.js`.
+- `history.js` / `useUndo.js` — the page's undo stack and Ctrl+Z. `api.js` sends every write with a step id, so a new API call can be undone without further work. Several requests that are one user action go in `history.action(run)` (after an `await`, start them inside `same(() => …)`), a delete in `history.offer('Deleted …', run)`, which shows the Undo button. Saves that wait for a timer must be sent by a `history.beforeUndo` function.
 - `components/Sidebar.jsx` — folder tree with lists, notes, boards and tables (`FolderSection` / `EntityRow`, per-kind differences in `KINDS`).
 - `components/ItemList.jsx` — items for selected list.
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
 - `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.
-- `components/boards/` — `BoardView.jsx` (ReactFlow) and per-kind node components in `nodes/`. `useBoardLive.jsx` shows the pointers and dragged cards of others (rules in `remote.js`); none of that is saved.
+- `components/boards/` — `BoardView.jsx` (ReactFlow), `useBoardKeys.js` (keyboard, copy and paste; logic in `clipboard.js`) and per-kind node components in `nodes/`. `useBoardLive.jsx` shows the pointers and dragged cards of others (rules in `remote.js`); none of that is saved.
 - `components/tables/` — `TableGrid.jsx` (used by the table page and the board card), `formula.js` (calculation and reference rewriting), `grid.js` (row/column/paste operations), `tableStore.js` (one store per table: saving, merging on 409, undo). Row and column limits are in both `grid.js` and `app/models.py`.
 - `components/search/CommandPalette.jsx` — global search.
 - `api.js` — centralized Axios client; reads `<meta name="ingress-path">` at startup.

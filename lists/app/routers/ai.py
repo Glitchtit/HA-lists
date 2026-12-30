@@ -24,7 +24,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from database import get_connection
+from database import get_connection, write_lock
 from ai import jobs, prompts, provider, storage_client
 
 logger = logging.getLogger(__name__)
@@ -88,12 +88,11 @@ def start_breakdown(body: BreakdownBody):
 
     # Persist the effective spiciness back onto the item so the UI stays in sync.
     if spiciness != item["spiciness"]:
-        conn = get_connection()
-        conn.execute(
-            "UPDATE items SET spiciness = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (max(1, min(5, int(spiciness))), body.item_id),
-        )
-        conn.commit()
+        with write_lock, get_connection() as conn:
+            conn.execute(
+                "UPDATE items SET spiciness = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (max(1, min(5, int(spiciness))), body.item_id),
+            )
 
     prompt = prompts.breakdown_prompt(
         title=item["title"], notes=item["notes"], spiciness=spiciness,
@@ -114,7 +113,7 @@ def start_breakdown(body: BreakdownBody):
             raise ValueError("AI returned no subtasks")
 
         conn = get_connection()
-        with conn:  # all or nothing: a failed insert must not leave the DELETE behind
+        with write_lock, conn:  # all or nothing: a failed insert must not leave the DELETE behind
             # Drop AI-generated subtasks the user has not touched (still open). Ticked-off
             # ones and ones the user renamed (PATCH sets ai_generated=0) survive a re-run.
             conn.execute(
@@ -159,13 +158,12 @@ def estimate(body: EstimateBody):
     if lo < 0 or hi < lo:
         raise HTTPException(502, f"Invalid estimate range: {lo}–{hi}")
 
-    conn = get_connection()
-    conn.execute(
-        """UPDATE items SET estimate_min = ?, estimate_max = ?,
-                updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
-        (lo, hi, body.item_id),
-    )
-    conn.commit()
+    with write_lock, get_connection() as conn:
+        conn.execute(
+            """UPDATE items SET estimate_min = ?, estimate_max = ?,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
+            (lo, hi, body.item_id),
+        )
     return {"item_id": body.item_id, "estimate_min": lo, "estimate_max": hi}
 
 
@@ -189,7 +187,7 @@ def start_compile(body: CompileBody):
             raise ValueError(f"Unexpected AI response shape: {result!r}")
 
         conn = get_connection()
-        with conn:
+        with write_lock, conn:
             # Find the current max sort_order so new items append to the end.
             row = conn.execute(
                 "SELECT COALESCE(MAX(sort_order), -1) AS m FROM items WHERE list_id = ?",

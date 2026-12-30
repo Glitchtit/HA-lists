@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import { openSearchPanel } from '@codemirror/search'
 import * as api from './api'
-import { useLiveChanges, useLiveConnection } from './live'
+import { announceChange, useLiveChanges, useLiveConnection } from './live'
+import useUndo from './useUndo'
 import useEscape from './useEscape'
 import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
@@ -190,6 +191,48 @@ export default function App() {
     if (activeDoc()) await activeDoc().sync()
     else if (activeRef.current?.kind === 'note') await loadNote(activeRef.current.id) // the first load failed
   }
+
+  // Tabs and tasks that closed because the user deleted them: key → true if it was on screen.
+  const closedRef = useRef(new Map())
+  const [undoMessage, setUndoMessage] = useUndo(handleUndo)
+  const undoMessageRef = useRef(null)
+  undoMessageRef.current = undoMessage
+
+  // "on board “Trip”", unless the change is on screen.
+  function whereChanged({ type, parent_id: id } = {}) {
+    const [kind, rows, word] = { task: ['list', lists, 'in'], card: ['board', boards, 'on'], link: ['board', boards, 'on'] }[type] || []
+    const row = kind && !isOpen(kind, id) && rows.find((r) => r.id === id)
+    return row ? ` ${word} ${kind} “${row.name}”` : ''
+  }
+
+  // Something was undone or redone, or could not be.
+  async function handleUndo({ type, of, label, changes, error }) {
+    if (type === 'failed') {
+      const text = errorText(error)
+      setUndoMessage(null)
+      setError(error.response?.status === 404 ? text : `Can't ${of === 'undone' ? 'undo' : 'redo'}: ${text}`)
+      announceChange()
+      return
+    }
+    setError(null)
+    setUndoMessage({ text: `${type === 'undone' ? 'Undone' : 'Redone'}: ${label}${whereChanged(changes[0])}` })
+    announceChange()
+    const back = changes.filter((c) => c.change === 'restored' && closedRef.current.has(`${c.type}-${c.id}`))
+    if (!back.length) return
+    await loadTopLevel()
+    for (const c of back) {
+      const key = `${c.type}-${c.id}`
+      const wasOpen = closedRef.current.get(key)
+      closedRef.current.delete(key)
+      if (c.type === 'task') { if (isOpen('list', c.parent_id)) setActiveItemId(c.id) }
+      else if (wasOpen) setActiveEntity({ kind: c.type, id: c.id })
+      else setTabs((prev) => (prev.some(sameTab({ kind: c.type, id: c.id })) ? prev : [...prev, { kind: c.type, id: c.id, pinned: false }]))
+    }
+  }
+
+  // Note text still being typed goes out before an undo.
+  useEffect(() => api.history.beforeUndo(() =>
+    Promise.all([...noteDocsRef.current.values()].filter((doc) => doc.isDirty()).map((doc) => doc.sync()))), [])
 
   useLiveConnection()
   useLiveChanges(() => Promise.all([
@@ -396,8 +439,12 @@ export default function App() {
   function closeDeleted(deleted) {
     const closing = deleted.filter((t) => t.kind !== 'note' || !noteDocsRef.current.get(t.id)?.isDirty())
     if (!closing.length) return
-    if (closing.some(sameTab(activeRef.current))) flashToast(`This ${activeRef.current.kind} was deleted`)
-    for (const t of closing) if (t.kind === 'note') forgetNote(t.id)
+    // A message about the user's own delete or undo already says so.
+    if (closing.some(sameTab(activeRef.current)) && !undoMessageRef.current) flashToast(`This ${activeRef.current.kind} was deleted`)
+    for (const t of closing) {
+      closedRef.current.set(`${t.kind}-${t.id}`, sameTab(activeRef.current)(t))
+      if (t.kind === 'note') forgetNote(t.id)
+    }
     closeTabs(closing)
   }
 
@@ -590,7 +637,11 @@ export default function App() {
           lists={liveLists}
           persons={persons}
           activeItemId={activeItemId}
-          onSelectItem={(id) => { if (id !== activeItemId) setError(null); setActiveItemId(id) }}
+          onSelectItem={(id) => {
+            if (id === null) closedRef.current.set(`task-${activeItemId}`, true) // it was deleted
+            if (id !== activeItemId) setError(null)
+            setActiveItemId(id)
+          }}
           onRefresh={() => { loadItems(activeEntity?.id); refresh() }}
           onCompile={activeList ? () => setCompileOpen(true) : null}
         />
@@ -640,6 +691,19 @@ export default function App() {
           <div role="alert" className="pointer-events-auto flex items-start gap-2 bg-surface-2 border border-red-700 text-semantic-danger px-3 py-2 rounded text-sm shadow-lg">
             <span className="flex-1 min-w-0 break-words whitespace-pre-line">{error}</span>
             <button onClick={() => setErrors({})} className="text-ink-4 hover:text-white" aria-label="Dismiss">✕</button>
+          </div>
+        )}
+        {undoMessage && (
+          <div role="status" className="pointer-events-auto flex items-center gap-2 bg-surface-2 border border-line-1 text-ink-1 px-3 py-2 rounded text-sm shadow-lg">
+            <span className="flex-1 min-w-0 break-words">{undoMessage.text}</span>
+            {undoMessage.id && (
+              <button
+                onClick={() => { setUndoMessage(null); api.history.undo(undoMessage.id) }}
+                className="shrink-0 -my-2 py-2 px-2 max-md:py-3 max-md:px-4 font-medium text-brand-orange-300 hover:text-white"
+              >
+                Undo
+              </button>
+            )}
           </div>
         )}
         {toast && (

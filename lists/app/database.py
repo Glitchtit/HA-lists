@@ -4,12 +4,19 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import threading
+
+import undo
 
 logger = logging.getLogger(__name__)
 
 DB_PATH = os.path.join(os.environ.get("DATA_DIR", "/data"), "lists.db")
 
 _conn: sqlite3.Connection | None = None
+
+# The AI writes on threads of its own but on the same connection, so its commit
+# would save half of an undo that is running.
+write_lock = threading.Lock()
 
 
 def on_commit() -> None:
@@ -59,6 +66,7 @@ def initialize() -> int:
     conn.executescript(SCHEMA)
     conn.commit()
     _migrate(conn)
+    undo.install(conn)  # last: a migration may rebuild tables
     tables = conn.execute(
         "SELECT count(*) FROM sqlite_master WHERE type='table'"
     ).fetchone()[0]

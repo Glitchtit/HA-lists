@@ -362,6 +362,7 @@ class BoardNodeCreate(BaseModel):
     height: float = 160
     z: int = 0
     media_filename: str | None = None
+    media_board_id: int | None = None  # the board the file was uploaded to, if another one
     media_mime: str | None = None
     media_size: int | None = None
     media_alt: str | None = None

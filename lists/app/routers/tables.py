@@ -11,6 +11,7 @@ import sqlite3
 
 from fastapi import APIRouter, HTTPException
 
+import undo
 from database import get_connection
 from models import Table, TableCreate, TableData, TableDetail, TableUpdate
 from routers._crud import apply_update, coerce_bool_cols
@@ -90,6 +91,7 @@ async def update_table(table_id: int, body: TableUpdate):
 async def save_table_data(table_id: int, body: TableData):
     """Replace the cells. ``rev`` is the revision the edit was based on; a 409
     means somebody else saved in between and nothing was written."""
+    undo.current.set(None)  # the grid undoes its cells itself
     conn = get_connection()
     cursor = conn.execute(
         """UPDATE tables SET cells = ?, col_widths = ?, rev = rev + 1,

@@ -8,6 +8,8 @@ const SHORTCUTS = [
     { keys: ['Esc'], desc: 'Close palettes / modals' },
   ]},
   { group: 'Editing', items: [
+    { keys: ['Ctrl', 'Z'], desc: 'Undo the last change, on any screen' },
+    { keys: ['Ctrl', 'Shift', 'Z'], desc: 'Redo (Ctrl+Y too)' },
     { keys: ['F2'], desc: 'Rename the focused sidebar entry or the open item' },
     { keys: ['Del'], desc: 'Delete it (asks first)' },
     { keys: ['Ctrl', 'D'], desc: 'Duplicate it' },
@@ -17,7 +19,14 @@ const SHORTCUTS = [
   { group: 'Boards (canvas)', items: [
     { keys: ['t'], desc: 'Open template picker at cursor' },
     { keys: ['c'], desc: 'Quick-capture a blank card at cursor' },
-    { keys: ['Ctrl', 'V'], desc: 'Paste image / file as a node' },
+    { keys: ['Ctrl', 'A'], desc: 'Select everything' },
+    { keys: ['Shift'], desc: 'Hold to add cards by clicking, or to drag a selection box' },
+    { keys: ['Esc'], desc: 'Clear the selection' },
+    { keys: ['←↑↓→'], desc: 'Move the selection (with Shift further)' },
+    { keys: ['Ctrl', 'C'], desc: 'Copy the selection (Ctrl+X cuts)' },
+    { keys: ['Ctrl', 'V'], desc: 'Paste cards, images or files' },
+    { keys: ['Ctrl', 'D'], desc: 'Duplicate the selection' },
+    { keys: ['Del'], desc: 'Delete the selection (Backspace too)' },
   ]},
   { group: 'Tables', items: [
     { keys: ['F2'], desc: 'Edit the cell (or just start typing)' },
@@ -25,7 +34,7 @@ const SHORTCUTS = [
     { keys: ['Tab'], desc: 'Save the cell and move right' },
     { keys: ['Shift', '↓'], desc: 'Extend the selection' },
     { keys: ['Del'], desc: 'Clear the selected cells' },
-    { keys: ['Ctrl', 'Z'], desc: 'Undo (Ctrl+Y redoes)' },
+    { keys: ['Ctrl', 'Z'], desc: 'Undo in the table (Ctrl+Y redoes)' },
   ]},
 ];
 

@@ -266,9 +266,9 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
           title: `Delete folder "${menuFolder.name}"?`,
           message: count > 0
             ? `This folder contains ${count} item${count > 1 ? 's' : ''}. They will be kept and moved to Unfiled.`
-            : 'The folder will be permanently deleted.',
+            : 'The folder is empty.',
           danger: true,
-          onConfirm: async () => { await api.deleteFolder(menuFolder.id); setConfirm(null); onRefresh() },
+          onConfirm: async () => { await api.history.offer(`Deleted folder “${menuFolder.name}”`, () => api.deleteFolder(menuFolder.id)); setConfirm(null); onRefresh() },
         })
       },
     },
@@ -306,9 +306,9 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
       onClick: () => {
         setConfirm({
           title: `Delete list "${menuList.name}"?`,
-          message: 'All items and subtasks in this list will also be deleted. This cannot be undone.',
+          message: 'All items and subtasks in this list will also be deleted.',
           danger: true,
-          onConfirm: async () => { await api.deleteList(menuList.id); setConfirm(null); onRefresh() },
+          onConfirm: async () => { await api.history.offer(`Deleted list “${menuList.name}”`, () => api.deleteList(menuList.id)); setConfirm(null); onRefresh() },
         })
       },
     },
@@ -350,9 +350,9 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
       onClick: () => {
         setConfirm({
           title: `Delete note "${menuNote.title}"?`,
-          message: 'This note will be permanently deleted. Any wikilinks pointing at it will become unresolved.',
+          message: 'Any wikilinks pointing at it will become unresolved.',
           danger: true,
-          onConfirm: async () => { await api.deleteNote(menuNote.id); setConfirm(null); onRefresh() },
+          onConfirm: async () => { await api.history.offer(`Deleted note “${menuNote.title}”`, () => api.deleteNote(menuNote.id)); setConfirm(null); onRefresh() },
         })
       },
     },
@@ -394,9 +394,9 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
       onClick: () => {
         setConfirm({
           title: `Delete board "${menuBoard.name}"?`,
-          message: 'This board and all of its nodes and edges will be permanently deleted.',
+          message: 'All cards and links on this board will also be deleted.',
           danger: true,
-          onConfirm: async () => { await api.deleteBoard(menuBoard.id); setConfirm(null); onRefresh() },
+          onConfirm: async () => { await api.history.offer(`Deleted board “${menuBoard.name}”`, () => api.deleteBoard(menuBoard.id)); setConfirm(null); onRefresh() },
         })
       },
     },
@@ -438,9 +438,9 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
       onClick: () => {
         setConfirm({
           title: `Delete table "${menuTable.name}"?`,
-          message: 'This table and everything in it will be permanently deleted. Boards that show it keep an empty card.',
+          message: 'Everything in this table will also be deleted. Boards that show it keep an empty card.',
           danger: true,
-          onConfirm: async () => { await api.deleteTable(menuTable.id); setConfirm(null); onRefresh() },
+          onConfirm: async () => { await api.history.offer(`Deleted table “${menuTable.name}”`, () => api.deleteTable(menuTable.id)); setConfirm(null); onRefresh() },
         })
       },
     },

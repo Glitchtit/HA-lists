@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { createHistory } from './history';
 
 function getIngressPath() {
   const meta = document.querySelector('meta[name="ingress-path"]')?.content;
@@ -13,14 +14,37 @@ const api = axios.create({ baseURL: `${INGRESS_PATH}/api` });
 // Counts this page's own saves, so a view can tell when data it is loading may
 // already be older than what is on screen.
 export const writes = { started: 0, active: 0 };
+
+// What this page did, for Ctrl+Z. The server records a request under the step
+// id it is sent with, and answers with that id if there was something to record.
+export const history = createHistory((id) => api.post(`/undo/${id}`).then(r => r.data));
+const STEP = 'X-Undo-Step';
+// Undo does not wait for the AI, which can take a minute.
+const isAi = (config) => config.url.startsWith('/ai/');
+
+// Synchronous, so a request belongs to the action that is starting it.
 api.interceptors.request.use((config) => {
-  if (config.method !== 'get') { writes.started += 1; writes.active += 1; }
+  if (config.method === 'get') return config;
+  writes.started += 1;
+  writes.active += 1;
+  const step = config.url.startsWith('/undo/') ? null : history.current();
+  if (step) {
+    config.headers.set(STEP, step);
+    if (!isAi(config)) history.begin(step);
+  }
   return config;
-});
-const writeDone = (config) => { if (config && config.method !== 'get') writes.active -= 1; };
+}, null, { synchronous: true });
+const writeDone = (config, response) => {
+  if (!config || config.method === 'get') return;
+  writes.active -= 1;
+  const step = config.headers.get(STEP);
+  if (!step) return;
+  if (isAi(config)) history.begin(step);
+  history.end(step, !!response?.headers.get(STEP));
+};
 api.interceptors.response.use(
-  (r) => { writeDone(r.config); return r; },
-  (e) => { writeDone(e.config); return Promise.reject(e); },
+  (r) => { writeDone(r.config, r); return r; },
+  (e) => { writeDone(e.config, e.response); return Promise.reject(e); },
 );
 
 // While the page is closing, only a keepalive fetch gets through. Browsers cap those at 64 KB.
@@ -81,15 +105,29 @@ export const getPersons = (includeInactive = false) =>
   api.get('/persons/', { params: { include_inactive: includeInactive } }).then(r => r.data);
 
 // ── AI (Goblin Tools) ───────────────────────────────────────────────────────
+// The job makes its changes later, under the step of the request that started it.
+const jobSteps = new Map(); // task id → step
+const startJob = (url, data) => api.post(url, data).then(r => {
+  if (!r.data.reused) jobSteps.set(r.data.task_id, r.config.headers.get(STEP));
+  return r.data;
+});
 export const aiBreakdown = (itemId, spiciness) =>
-  api.post('/ai/breakdown', { item_id: itemId, spiciness }).then(r => r.data);
+  startJob('/ai/breakdown', { item_id: itemId, spiciness });
 export const aiEstimate = (itemId) =>
   api.post('/ai/estimate', { item_id: itemId }).then(r => r.data);
 export const aiCompile = (listId, brainDump) =>
-  api.post('/ai/compile', { list_id: listId, brain_dump: brainDump }).then(r => r.data);
+  startJob('/ai/compile', { list_id: listId, brain_dump: brainDump });
 export const aiFormalize = (text, tone) =>
   api.post('/ai/formalize', { text, tone }).then(r => r.data);
-export const getAiJob = (taskId) => api.get(`/ai/jobs/${taskId}`).then(r => r.data);
+export const getAiJob = (taskId) => api.get(`/ai/jobs/${taskId}`).then(r => {
+  const step = jobSteps.get(taskId);
+  if (step && r.data.status === 'done') {
+    jobSteps.delete(taskId);
+    history.begin(step);
+    history.end(step, true);
+  }
+  return r.data;
+});
 
 // ── Notes ──────────────────────────────────────────────────────────────────
 export const getNotes = (params = {}) =>
@@ -109,13 +147,14 @@ export const resolveNote = (title) =>
     if (e.response?.status === 404) return null;
     throw e;
   });
+// Opening today's note is not something to undo.
 export const getOrCreateDailyNote = (date, folderId) =>
-  api.post('/notes/daily', null, {
+  history.within(null, () => api.post('/notes/daily', null, {
     params: {
       ...(date ? { date } : {}),
       ...(folderId != null ? { folder_id: folderId } : {}),
     },
-  }).then(r => r.data);
+  })).then(r => r.data);
 export const getDailyCalendar = (year, month) =>
   api.get('/notes/daily/calendar', { params: { year, month } }).then(r => r.data);
 export const getNoteAliases = (noteId) =>

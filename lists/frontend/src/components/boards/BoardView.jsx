@@ -23,6 +23,7 @@ import {
   updateBoardViewport,
   uploadBoardAttachment,
   createTable,
+  history,
   writes,
 } from '../../api';
 import { useLiveChanges } from '../../live';
@@ -42,6 +43,8 @@ import TemplatePicker from './TemplatePicker';
 import HelperLines from './HelperLines';
 import { getHelperLines, getResizeHelperLines } from './helperLines';
 import { followers, holdsContent, regroup, stackGroups } from './selection';
+import { describe } from './clipboard';
+import useBoardKeys, { LOCKED_KEPT, isBusyElsewhere } from './useBoardKeys';
 import ConfirmDialog from '../ConfirmDialog';
 import { isTouch, keepOnScreen } from '../../touch';
 import useBoardLive, { BoardPeople } from './useBoardLive';
@@ -67,18 +70,6 @@ const TABLE_DEFAULT_SIZE = { width: 520, height: 320 };
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 2;
 const PHONE_FIT = { maxZoom: 1 }; // or one card would fill the screen
-
-// True while keys and pastes belong to a field or a dialog, not to the board.
-function isEditableFocused() {
-  if (document.querySelector('[aria-modal="true"]')) return true;
-  const el = document.activeElement;
-  if (!el) return false;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (el.isContentEditable) return true;
-  if (el.closest('[data-table-grid]')) return true;
-  return false;
-}
 
 function toFlowNode(bn, handlers) {
   const isGroup = bn.kind === 'group';
@@ -163,7 +154,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   // Position autosave
   const pendingPositionsRef = useRef(new Map());
+  const pendingParentsRef = useRef(new Map()); // node id → group it was moved into with the arrow keys
   const positionTimerRef = useRef(null);
+  const moveStepRef = useRef(null); // the undo step of the drag, resize or arrow keys going on
 
   // Drag tracking — where the drag started, and the start positions of the
   // cards that follow a dragged group without being dragged themselves.
@@ -187,8 +180,14 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       clearTimeout(positionTimerRef.current);
       positionTimerRef.current = null;
     }
-    const saves = patches.map(({ id, ...patch }) => updateBoardNode(boardId, id, patch));
-    if (positions.length) saves.push(bulkUpdateBoardNodePositions(boardId, positions));
+    const parents = Array.from(pendingParentsRef.current, ([id, parent_group_id]) => ({ id, parent_group_id }));
+    pendingParentsRef.current = new Map();
+    moveStepRef.current ??= history.newId();
+    const saves = history.within(moveStepRef.current, () => [
+      ...[...parents, ...patches].map(({ id, ...patch }) => updateBoardNode(boardId, id, patch)),
+      ...(positions.length ? [bulkUpdateBoardNodePositions(boardId, positions)] : []),
+    ]);
+    if (!midDrag) moveStepRef.current = null;
     const failed = (await Promise.allSettled(saves)).find((r) => r.status === 'rejected');
     // Mid-drag nothing is lost: the drop or the end of the resize saves again.
     if (failed && !midDrag) saveFailed('save the change', failed.reason);
@@ -202,35 +201,67 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }, 300);
   }, [flushPositions]);
 
-  const setParents = useCallback((changes) => {
+  const showParents = (changes) => {
     const parents = new Map(changes.map((c) => [c.id, c.parent_group_id]));
     if (parents.size) {
       setNodes((ns) => ns.map((n) => (parents.has(n.id)
         ? { ...n, data: { ...n.data, parent_group_id: parents.get(n.id) } }
         : n)));
     }
+  };
+  const setParents = useCallback((changes) => {
+    showParents(changes);
     flushPositions(changes);
   }, [flushPositions]);
 
+  // Saves a move still waiting for its timer, so what comes next is a step of its own.
+  const finishMoves = useCallback(() => {
+    if (pendingPositionsRef.current.size) return flushPositions();
+    return undefined;
+  }, [flushPositions]);
+  useEffect(() => history.beforeUndo(finishMoves), [finishMoves]);
+
+  // The arrow keys move the selected cards, and what is in a selected group.
+  const nudge = useCallback((selected, dx, dy) => {
+    const nodes = nodesRef.current;
+    const picked = selected.filter((n) => !n.data.locked);
+    if (!picked.length) return;
+    const ids = new Set([...picked, ...followers(nodes, picked)].map((n) => n.id));
+    const next = nodes.map((n) => (ids.has(n.id)
+      ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+      : n));
+    nodesRef.current = next; // a held key can be faster than the screen
+    const positions = new Map(next.filter((n) => ids.has(n.id)).map((n) => [n.id, n.position]));
+    setNodes((ns) => ns.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id) } : n)));
+    for (const [id, position] of positions) pendingPositionsRef.current.set(id, position);
+    const pickedIds = new Set(picked.map((n) => n.id));
+    const changes = regroup(next, next.filter((n) => pickedIds.has(n.id)));
+    showParents(changes);
+    for (const c of changes) pendingParentsRef.current.set(c.id, c.parent_group_id);
+    schedulePositionFlush();
+  }, [schedulePositionFlush]);
+
   // ─ Deleting ──────────────────────────────────────────────
-  const deleteNow = useCallback(async (nodeIds, edgeIds) => {
+  const deleteNow = useCallback(async (nodeIds, edgeIds, text) => {
+    finishMoves();
     const gone = new Set(nodeIds);
+    const message = text || `Deleted ${describe(nodesRef.current.filter((n) => gone.has(n.id)), edgeIds)}`;
     // The server drops the links of a deleted card and frees the cards of a deleted group.
     setNodes((ns) => ns.filter((n) => !gone.has(n.id)).map((n) => (gone.has(String(n.data.parent_group_id))
       ? { ...n, data: { ...n.data, parent_group_id: null } }
       : n)));
     setEdges((es) => es.filter((e) => !edgeIds.includes(e.id) && !gone.has(e.source) && !gone.has(e.target)));
-    const failed = (await Promise.allSettled([
+    const failed = (await history.offer(message, () => Promise.allSettled([
       ...nodeIds.map((id) => deleteBoardNode(boardId, id)),
       ...edgeIds.filter((id) => !id.startsWith('tmp-')).map((id) => deleteBoardEdge(boardId, id)),
-    ])).find((r) => r.status === 'rejected');
+    ]))).find((r) => r.status === 'rejected');
     if (failed) saveFailed(nodeIds.length ? 'delete the selection' : 'delete the link', failed.reason);
-  }, [boardId, saveFailed]);
+  }, [boardId, saveFailed, finishMoves]);
 
-  // Asks first when something would be lost for good.
+  // Asks first when cards with something on them would go.
   const requestDelete = useCallback((ids, edgeIds = []) => {
     const nodeIds = ids.filter((id) => !nodesRef.current.find((n) => n.id === id)?.data.locked);
-    if (nodeIds.length < ids.length) toast('Locked cards and groups were kept. Unlock them to delete them.');
+    if (nodeIds.length < ids.length) toast(LOCKED_KEPT);
     if (nodesRef.current.some((n) => nodeIds.includes(n.id) && holdsContent(n))) setConfirmDelete({ nodeIds, edgeIds });
     else if (nodeIds.length || edgeIds.length) deleteNow(nodeIds, edgeIds);
   }, [deleteNow, toast]);
@@ -250,10 +281,12 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       : n));
     try {
       if (baseBody !== undefined) {
-        const latest = (await getBoard(boardId)).nodes.find((n) => String(n.id) === String(nodeId));
-        const body = merge(baseBody, patch.body, latest?.body ?? baseBody);
-        await updateBoardNode(boardId, nodeId, { ...patch, body });
-        setNodes((ns) => ns.map((n) => (n.id === String(nodeId) ? { ...n, data: { ...n.data, body } } : n)));
+        await history.action(async (same) => {
+          const latest = (await getBoard(boardId)).nodes.find((n) => String(n.id) === String(nodeId));
+          const body = merge(baseBody, patch.body, latest?.body ?? baseBody);
+          await same(() => updateBoardNode(boardId, nodeId, { ...patch, body }));
+          setNodes((ns) => ns.map((n) => (n.id === String(nodeId) ? { ...n, data: { ...n.data, body } } : n)));
+        });
         return;
       }
     } catch (e) {
@@ -435,13 +468,14 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   // The last argument holds every dragged node, not only the grabbed one.
   const onNodeDragStart = useCallback((_e, _node, dragged) => {
+    finishMoves();
     const list = followers(nodesRef.current, dragged);
     dragRef.current = {
       start: dragged[0].position,
       followers: list.map((n) => ({ id: n.id, start: n.position })),
       joining: regroup(nodesRef.current, list.filter((n) => n.data.parent_group_id == null)),
     };
-  }, []);
+  }, [finishMoves]);
 
   const followerPositions = (dragged) => {
     const { start, followers: list } = dragRef.current;
@@ -565,7 +599,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     return rf.project({ x: clientX - rect.left, y: clientY - rect.top });
   }, [rf, viewportCenter]);
 
-  const insertNode = useCallback(async (payload, refSummary = null) => {
+  const insertNode = useCallback((payload, refSummary = null) => history.action(async (same) => {
     try {
       const created = await createBoardNode(boardId, payload);
       const fixed = payload.auto_height === false;
@@ -579,15 +613,15 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         onOpenEntity,
         onUpdate: (patch, base) => handleNodeUpdate(created.id, patch, base),
       };
-      setNodes((ns) => [...ns, fn]);
+      if (boardIdRef.current === boardId) setNodes((ns) => [...ns, fn]);
       // Creating knows no auto_height, so a card with a fixed size is locked afterwards.
-      if (fixed) handleNodeUpdate(created.id, { auto_height: false });
+      if (fixed) same(() => handleNodeUpdate(created.id, { auto_height: false }));
       return created;
     } catch (e) {
       toast(`Could not add the card: ${errorText(e)}`);
       return null;
     }
-  }, [boardId, onOpenEntity, handleNodeUpdate, toast]);
+  }), [boardId, onOpenEntity, handleNodeUpdate, toast]);
 
   const onAddCard = useCallback(() => {
     const { x, y } = newSpot();
@@ -652,9 +686,11 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   const onNewTable = useCallback(async (name) => {
     try {
-      const table = await createTable({ name: name || 'Untitled table' });
-      onTableCreated?.();
-      await onAddTable(table);
+      await history.action(async (same) => {
+        const table = await createTable({ name: name || 'Untitled table' });
+        onTableCreated?.();
+        await same(() => onAddTable(table));
+      });
     } catch (e) {
       toast(`Could not create the table: ${errorText(e)}`);
     }
@@ -674,16 +710,16 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [insertNode, viewportCenter]);
 
   // ─ Uploads: file → image/file node ───────────────────────
-  const uploadAndInsert = useCallback(async (files, originX, originY) => {
+  const uploadAndInsert = useCallback((files, originX, originY) => history.action(async (same) => {
     const list = Array.from(files || []);
     if (!list.length) return;
     let offset = 0;
     for (const file of list) {
       try {
-        const meta = await uploadBoardAttachment(boardId, file);
+        const meta = await same(() => uploadBoardAttachment(boardId, file));
         const isImage = (meta.mime || '').startsWith('image/');
         const size = isImage ? IMAGE_DEFAULT_SIZE : FILE_DEFAULT_SIZE;
-        await insertNode({
+        await same(() => insertNode({
           kind: isImage ? 'image' : 'file',
           x: originX + offset,
           y: originY + offset,
@@ -694,13 +730,13 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
           media_mime: meta.mime,
           media_size: meta.size,
           media_alt: isImage ? (meta.original_name || '') : '',
-        });
+        }));
         offset += 24;
       } catch (err) {
         toast(`Could not upload "${file.name}": ${errorText(err)}`);
       }
     }
-  }, [boardId, insertNode, toast]);
+  }), [boardId, insertNode, toast]);
 
   const onToolbarUpload = useCallback((files) => {
     const { x, y } = newSpot();
@@ -708,7 +744,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [uploadAndInsert, newSpot]);
 
   const onCanvasPaste = useCallback((e) => {
-    if (isEditableFocused()) return;
+    if (isBusyElsewhere()) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     const files = [];
@@ -831,19 +867,6 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }
   }, [insertNode, insertTable, projectClient, uploadAndInsert, boardId]);
 
-  // ─ Keyboard: Delete/Backspace, except while typing or in a dialog ─
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== 'Backspace' && e.key !== 'Delete') return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (isEditableFocused()) return;
-      const selected = (list) => list.filter((x) => x.selected).map((x) => x.id);
-      requestDelete(selected(rf.getNodes()), selected(rf.getEdges()));
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [rf, requestDelete]);
-
   // ─ Quick capture: `t` opens template picker, `c` drops a blank card ─
   const insertFromTemplate = useCallback((tpl, flowPos = null) => {
     const pos = flowPos || viewportCenter();
@@ -859,32 +882,25 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     });
   }, [insertNode, viewportCenter]);
 
-  useEffect(() => {
-    const onMove = (e) => {
-      cursorRef.current = { clientX: e.clientX, clientY: e.clientY };
-    };
-    const el = wrapperRef.current;
-    if (!el) return undefined;
-    el.addEventListener('mousemove', onMove);
-    return () => el.removeEventListener('mousemove', onMove);
-  }, []);
+  // Where the mouse last was on the canvas, or null.
+  const cursorPos = useCallback(() => {
+    const { clientX, clientY } = cursorRef.current;
+    if (clientX == null) return null;
+    const rect = wrapperRef.current.getBoundingClientRect();
+    return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
+      ? projectClient(clientX, clientY)
+      : null;
+  }, [projectClient]);
 
   useEffect(() => {
     const onShortcut = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (isEditableFocused()) return;
+      if (isBusyElsewhere()) return;
       if (e.key !== 't' && e.key !== 'T' && e.key !== 'c' && e.key !== 'C') return;
       const el = wrapperRef.current;
       if (!el) return;
       const { clientX, clientY } = cursorRef.current;
-      let flowPos = null;
-      if (clientX != null && clientY != null) {
-        const rect = el.getBoundingClientRect();
-        if (clientX >= rect.left && clientX <= rect.right
-            && clientY >= rect.top && clientY <= rect.bottom) {
-          flowPos = projectClient(clientX, clientY);
-        }
-      }
+      const flowPos = cursorPos();
       if (e.key === 't' || e.key === 'T') {
         e.preventDefault();
         const rect = el.getBoundingClientRect();
@@ -899,7 +915,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, [insertNode, projectClient, viewportCenter]);
+  }, [insertNode, cursorPos, viewportCenter]);
 
   // ─ Context menu ──────────────────────────────────────────
   const closeCtx = useCallback(() => setCtxMenu(null), []);
@@ -927,27 +943,11 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     setCtxMenu({ type: 'edge', x: e.clientX, y: e.clientY, target: edge });
   }, []);
 
-  const duplicateNode = useCallback(async (node) => {
-    const base = node.data || {};
-    const payload = {
-      kind: base.kind,
-      x: (node.position?.x || 0) + 40,
-      y: (node.position?.y || 0) + 40,
-      ref_id: base.ref_id ?? undefined,
-      title: base.title ?? undefined,
-      body: base.body ?? undefined,
-      color: base.color ?? undefined,
-      width: base.width ?? undefined,
-      height: base.height ?? undefined,
-      auto_height: base.auto_height,
-      parent_group_id: base.parent_group_id ?? undefined,
-      media_filename: base.media_filename ?? undefined,
-      media_mime: base.media_mime ?? undefined,
-      media_size: base.media_size ?? undefined,
-      media_alt: base.media_alt ?? undefined,
-    };
-    await insertNode(payload, base.ref_summary);
-  }, [insertNode]);
+  const addLinks = useCallback((created) => setEdges((es) => [...es, ...created.map(toFlowEdge)]), []);
+  const duplicate = useBoardKeys({
+    boardId, rf, setNodes, setEdges, insertNode, addLinks, nudge, requestDelete, deleteNow, finishMoves, toast,
+    cursor: () => cursorPos() || viewportCenter(),
+  });
 
   const renameCard = useCallback(async (node) => {
     const current = node.data?.title || '';
@@ -983,7 +983,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [boardId, toast]);
 
   // ─ Group / Ungroup actions ───────────────────────────────
-  const groupSelection = useCallback(async () => {
+  const groupSelection = useCallback(() => history.action(async (same) => {
     const selected = nodes.filter((n) => n.selected && n.data?.kind !== 'group');
     if (selected.length < 1) return;
     const PADDING = 32;
@@ -1008,8 +1008,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       color: 'var(--brand-cobalt)',
     });
     if (!created) return;
-    setParents(selected.map((n) => ({ id: n.id, parent_group_id: Number(created.id) })));
-  }, [nodes, insertNode, setParents]);
+    same(() => setParents(selected.map((n) => ({ id: n.id, parent_group_id: Number(created.id) }))));
+  }), [nodes, insertNode, setParents]);
 
   const removeFromGroup = useCallback(async (node) => {
     // Next to the group, as a card lying in it belongs to it.
@@ -1025,8 +1025,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   // The whole selection when the card is part of it.
   const toggleLock = (node) => {
     const locked = !node.data.locked;
-    nodes.filter((n) => n.id === node.id || (node.selected && n.selected))
-      .forEach((n) => handleNodeUpdate(n.id, { locked }));
+    finishMoves();
+    history.action(() => Promise.all(nodes.filter((n) => n.id === node.id || (node.selected && n.selected))
+      .map((n) => handleNodeUpdate(n.id, { locked }))));
   };
 
   if (loading) return <div className="board-loading">Loading board…</div>;
@@ -1041,6 +1042,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       onTouchMoveCapture={onPinchMove}
       onDragOver={onCanvasDragOver}
       onDrop={onCanvasDrop}
+      onMouseMove={(e) => { cursorRef.current = { clientX: e.clientX, clientY: e.clientY }; }}
     >
       <NodeToolbar
         onAddCard={onAddCard}
@@ -1081,6 +1083,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         onEdgeContextMenu={onEdgeContextMenu}
         connectionMode="strict"
         deleteKeyCode={null}
+        multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
         fitView={!viewport}
         fitViewOptions={window.innerWidth < 768 ? PHONE_FIT : undefined}
         minZoom={MIN_ZOOM}
@@ -1114,13 +1117,13 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
               {ctxMenu.target.data?.kind === 'card' && (
                 <button onClick={() => { renameCard(ctxMenu.target); closeCtx(); }}>Rename…</button>
               )}
-              <button onClick={() => { duplicateNode(ctxMenu.target); closeCtx(); }}>Duplicate</button>
+              <button onClick={() => { duplicate(ctxMenu.target.selected ? nodes.filter((n) => n.selected) : [ctxMenu.target]); closeCtx(); }}>Duplicate</button>
               <button onClick={() => { changeColor(ctxMenu.target); closeCtx(); }}>Change colour…</button>
               <button onClick={() => { toggleLock(ctxMenu.target); closeCtx(); }}>
                 {ctxMenu.target.data?.locked ? 'Unlock' : 'Lock'}
               </button>
               {ctxMenu.target.data?.kind === 'group' && !ctxMenu.target.data.locked && (
-                <button onClick={() => { deleteNow([ctxMenu.target.id], []); closeCtx(); }}>
+                <button onClick={() => { deleteNow([ctxMenu.target.id], [], 'Ungrouped'); closeCtx(); }}>
                   Ungroup
                 </button>
               )}
@@ -1169,8 +1172,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         open={!!confirmDelete}
         title={confirmDelete?.nodeIds.length === 1 ? 'Delete this card?' : `Delete ${confirmDelete?.nodeIds.length} items?`}
         message={confirmDelete?.nodeIds.length === 1
-          ? 'What is on it will be deleted for good.'
-          : 'The text, images and files on them will be deleted for good.'}
+          ? 'What is on it will be deleted too.'
+          : 'The text, images and files on them will be deleted too.'}
         confirmLabel="Delete"
         danger
         onConfirm={doDelete}

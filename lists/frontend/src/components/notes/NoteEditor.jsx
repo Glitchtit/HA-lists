@@ -80,8 +80,9 @@ export default function NoteEditor({
 
   // `next` was made from `base`; save at once instead of waiting for a pause in typing.
   const changeBody = (next, base) => {
-    doc.edit(next, base);
-    doc.sync();
+    const change = (to, from) => { doc.edit(to, from); doc.sync(); };
+    change(next, base);
+    api.history.local(`edit note “${note.title}”`, () => change(base, next), () => change(next, base));
   };
 
   const handleToggleChecklist = (offset) => {
@@ -110,11 +111,12 @@ export default function NoteEditor({
     const title = window.prompt('New note title:', suggested);
     if (!title) return null;
     try {
-      const created = await api.createNote({
+      // The editor's own undo puts the text back; undoing only the new note would lose it.
+      const created = await api.history.within(null, () => api.createNote({
         title: title.trim(),
         body: sel.text,
         folder_id: note.folder_id ?? null,
-      });
+      }));
       ref.replaceSelection(`[[${created.title}]]`);
       onExtracted && onExtracted(created);
       return created;
