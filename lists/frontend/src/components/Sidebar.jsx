@@ -9,6 +9,15 @@ const NOTE_ICON_CHOICES = ['📝', '📓', '📒', '📕', '📗', '📘', '📙
 const TABLE_ICON_CHOICES = ['🧮', '📊', '📈', '💰', '🧾', '📅', '🏷️', '📦', '🚗', '🏠', '🛒', '⭐']
 const BOARD_ICON_CHOICES = ['🧩', '🗺️', '🧠', '🪐', '🧭', '🎛️', '📐', '🗂️', '🔗', '✨', '🌌', '🧱']
 
+// What the sidebar can hold, in display order.
+const KINDS = {
+  list: { label: 'List', icon: '📋', create: api.createList, update: api.updateList },
+  note: { label: 'Note', icon: '📝', create: api.createNote, update: api.updateNote },
+  board: { label: 'Board', icon: '🧩', create: api.createBoard, update: api.updateBoard },
+  table: { label: 'Table', icon: '🧮', create: api.createTable, update: api.updateTable },
+}
+const nameField = (kind) => (kind === 'note' ? 'title' : 'name')
+
 // Build a "Change icon" submenu: the preset choices plus a Custom… row that
 // prompts for any emoji or symbol. `apply(icon)` persists the chosen glyph.
 function buildIconChildren(choices, apply) {
@@ -28,17 +37,15 @@ function buildIconChildren(choices, apply) {
   ]
 }
 
-export default function Sidebar({ folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
-  const [newListName, setNewListName] = useState('')
-  const [newFolderName, setNewFolderName] = useState('')
-  const [newNoteTitle, setNewNoteTitle] = useState('')
-  const [newBoardName, setNewBoardName] = useState('')
-  const [newTableName, setNewTableName] = useState('')
+export default function Sidebar({ folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
+  // Where the add form is and what it makes: { kind, at } with `at` 'top',
+  // 'unfiled' or a folder id.
   const [adding, setAdding] = useState(null)
   const [menu, setMenu] = useState(null)           // { kind, id, x, y }
   const [confirm, setConfirm] = useState(null)
   const [editing, setEditing] = useState(null)     // { kind, id }
   const [dragOver, setDragOver] = useState(null)   // folder id | 'unfiled' | null
+  // Folder ids, plus 'pinned', 'recent' and 'unfiled'.
   const [collapsedFolders, setCollapsedFolders] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem('lists_collapsed_folders') || '[]')) }
     catch { return new Set() }
@@ -53,61 +60,26 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
     })
   }
 
-  async function addFolder(e) {
-    e.preventDefault()
-    if (!newFolderName.trim()) return
-    await api.createFolder({ name: newFolderName.trim() })
-    setNewFolderName('')
-    setAdding(null)
-    onRefresh()
+  function startAdding(kind, at) {
+    if (collapsedFolders.has(at)) toggleFolderCollapse(at)
+    setAdding({ kind, at })
   }
 
-  async function addList(folderId) {
-    if (!newListName.trim()) return
-    await api.createList({
-      name: newListName.trim(),
-      folder_id: folderId,
+  async function add(name) {
+    const { kind, at } = adding
+    if (kind === 'folder') {
+      await api.createFolder({ name })
+      setAdding(null)
+      onRefresh()
+      return
+    }
+    const created = await KINDS[kind].create({
+      [nameField(kind)]: name,
+      folder_id: typeof at === 'number' ? at : null,
     })
-    setNewListName('')
-    setAdding(null)
-    onRefresh()
-  }
-
-  async function addNote(folderId) {
-    if (!newNoteTitle.trim()) return
-    const n = await api.createNote({
-      title: newNoteTitle.trim(),
-      body: '',
-      folder_id: folderId,
-    })
-    setNewNoteTitle('')
     setAdding(null)
     await onRefresh()
-    onSelect && onSelect({ kind: 'note', id: n.id })
-  }
-
-  async function addBoard(folderId) {
-    if (!newBoardName.trim()) return
-    const b = await api.createBoard({
-      name: newBoardName.trim(),
-      folder_id: folderId,
-    })
-    setNewBoardName('')
-    setAdding(null)
-    await onRefresh()
-    onSelect && onSelect({ kind: 'board', id: b.id })
-  }
-
-  async function addTable(folderId) {
-    if (!newTableName.trim()) return
-    const t = await api.createTable({
-      name: newTableName.trim(),
-      folder_id: folderId,
-    })
-    setNewTableName('')
-    setAdding(null)
-    await onRefresh()
-    onSelect && onSelect({ kind: 'table', id: t.id })
+    onSelect && onSelect({ kind, id: created.id })
   }
 
   const listsByFolder = {}
@@ -150,6 +122,12 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
   }
   function closeMenu() { setMenu(null) }
 
+  // For buttons: opens the menu below the button, or closes it when it is open.
+  function toggleMenu(e, kind, id) {
+    const { left, bottom } = e.currentTarget.getBoundingClientRect()
+    setMenu((m) => (m?.button && m.kind === kind && m.id === id ? null : { kind, id, x: left, y: bottom + 4, button: true }))
+  }
+
   // Returns drag-over/drop props for a given target folder (null = Unfiled).
   function makeDrop(targetFolderId) {
     const key = targetFolderId ?? 'unfiled'
@@ -173,20 +151,12 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
         const { kind, id, folder_id: currentFolder } = data
         const target = targetFolderId ?? null
         if ((target ?? null) === (currentFolder ?? null)) return
-        if (kind === 'list') await api.updateList(id, { folder_id: target })
-        else if (kind === 'note') await api.updateNote(id, { folder_id: target })
-        else if (kind === 'board') await api.updateBoard(id, { folder_id: target })
-        else if (kind === 'table') await api.updateTable(id, { folder_id: target })
+        await KINDS[kind].update(id, { folder_id: target })
         onRefresh()
       },
     }
   }
 
-
-  const activeListId = activeEntity?.kind === 'list' ? activeEntity.id : null
-  const activeNoteId = activeEntity?.kind === 'note' ? activeEntity.id : null
-  const activeBoardId = activeEntity?.kind === 'board' ? activeEntity.id : null
-  const activeTableId = activeEntity?.kind === 'table' ? activeEntity.id : null
 
   const pinned = []
   for (const n of notes) {
@@ -218,7 +188,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
       return t ? { ...r, title: t.name, icon: t.icon || '🧮' } : null
     }
     return null
-  }).filter(Boolean).slice(0, 5)
+  }).filter(Boolean).slice(0, 3)
 
   const menuFolder = menu?.kind === 'folder' ? folders.find(f => f.id === menu.id) : null
   const menuList = menu?.kind === 'list' ? lists.find(l => l.id === menu.id) : null
@@ -226,12 +196,33 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
   const menuBoard = menu?.kind === 'board' ? boards.find(b => b.id === menu.id) : null
   const menuTable = menu?.kind === 'table' ? tables.find(t => t.id === menu.id) : null
 
+  function newItems(at) {
+    return Object.entries(KINDS).map(([kind, k]) => ({
+      label: k.label, icon: k.icon, onClick: () => startAdding(kind, at),
+    }))
+  }
+
+  const topNewItems = [
+    ...newItems('top'),
+    { label: 'Note from template…', icon: '📄', onClick: onOpenTemplatePicker },
+    { separator: true },
+    { label: 'Folder', icon: '📁', onClick: () => startAdding('folder', 'top') },
+  ]
+
+  const moreItems = [
+    { label: 'Note graph', icon: '🕸️', onClick: () => onSelect({ kind: 'graph' }) },
+    { label: 'Daily notes calendar', icon: '🗓️', onClick: onOpenCalendar },
+    { label: 'Random note', icon: '🎲', onClick: onOpenRandomNote },
+    { label: 'Statistics', icon: '📊', onClick: onOpenStats },
+    { separator: true },
+    { label: 'Workspaces', icon: '💼', onClick: onOpenWorkspaces },
+    { label: 'Custom CSS', icon: '🎨', onClick: onOpenCustomCSS },
+    { label: showArchived ? 'Hide archived' : 'Show archived', icon: '🗄️', onClick: onToggleArchived },
+  ]
+
   const folderMenuItems = menuFolder ? [
     { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'folder', id: menuFolder.id }) },
-    { label: 'New list in folder', icon: '📋', onClick: () => setAdding(`folder-${menuFolder.id}`) },
-    { label: 'New note in folder', icon: '📄', onClick: () => setAdding(`note-folder-${menuFolder.id}`) },
-    { label: 'New board in folder', icon: '🗂️', onClick: () => setAdding(`board-folder-${menuFolder.id}`) },
-    { label: 'New table in folder', icon: '🧮', onClick: () => setAdding(`table-folder-${menuFolder.id}`) },
+    { label: 'New', icon: '➕', children: newItems(menuFolder.id) },
     {
       label: 'Change icon', icon: '🎨',
       children: buildIconChildren(ICON_CHOICES, async (ic) => { await api.updateFolder(menuFolder.id, { icon: ic }); onRefresh() }),
@@ -455,378 +446,112 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
   ] : []
 
   const menuItems =
+    menu?.kind === 'new' ? topNewItems :
+    menu?.kind === 'add' ? newItems(menu.id) :
+    menu?.kind === 'more' ? moreItems :
     menu?.kind === 'folder' ? folderMenuItems :
     menu?.kind === 'note' ? noteMenuItems :
     menu?.kind === 'board' ? boardMenuItems :
     menu?.kind === 'table' ? tableMenuItems :
     listMenuItems
 
+  const groupProps = {
+    activeEntity, editing, setEditing, adding, setAdding, onAdd: add,
+    onSelect, onRefresh, onNoteRenamed, openMenu, toggleMenu,
+  }
+  const contents = (folderId) => [
+    ...(folderId === null ? looseLists : listsByFolder[folderId] || []).map((entity) => ({ kind: 'list', entity })),
+    ...(folderId === null ? looseNotes : notesByFolder[folderId] || []).map((entity) => ({ kind: 'note', entity })),
+    ...(folderId === null ? looseBoards : boardsByFolder[folderId] || []).map((entity) => ({ kind: 'board', entity })),
+    ...(folderId === null ? looseTables : tablesByFolder[folderId] || []).map((entity) => ({ kind: 'table', entity })),
+  ]
+
   return (
-    <aside className="w-full md:w-64 bg-surface-2 border-r border-line-1 p-4 overflow-y-auto">
-      <div className="flex items-center justify-end mb-4">
-        <div className="flex items-center gap-2 flex-wrap">
-          {onOpenDailyNote && (
-            <button
-              onClick={() => onOpenDailyNote()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="Open today's daily note (Ctrl+Alt+T)"
-            >
-              📅 Today
-            </button>
-          )}
-          {onOpenRandomNote && (
-            <button
-              onClick={() => onOpenRandomNote()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="Open a random note"
-              aria-label="Open random note"
-            >
-              🎲
-            </button>
-          )}
-          {onOpenTemplatePicker && (
-            <button
-              onClick={() => onOpenTemplatePicker()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="New note from template"
-              aria-label="New note from template"
-            >
-              📋
-            </button>
-          )}
-          {onOpenWorkspaces && (
-            <button
-              onClick={() => onOpenWorkspaces()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="Workspaces (save/restore tab layouts)"
-              aria-label="Workspaces"
-            >
-              💼
-            </button>
-          )}
-          {onOpenCustomCSS && (
-            <button
-              onClick={() => onOpenCustomCSS()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="Custom CSS snippets"
-              aria-label="Custom CSS"
-            >
-              🎨
-            </button>
-          )}
-          {onOpenStats && (
-            <button
-              onClick={() => onOpenStats()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="Vault statistics"
-              aria-label="Vault stats"
-            >
-              📊
-            </button>
-          )}
-          {onOpenCalendar && (
-            <button
-              onClick={() => onOpenCalendar()}
-              className="text-sm text-ink-3 hover:text-ink-1"
-              title="Daily-notes calendar"
-              aria-label="Calendar"
-            >
-              🗓️
-            </button>
-          )}
-          <button
-            onClick={() => onSelect && onSelect({ kind: 'graph' })}
-            className={`text-sm hover:text-ink-1 ${activeEntity?.kind === 'graph' ? 'text-brand-cobalt-300' : 'text-ink-3'}`}
-            title="Note graph"
-            aria-label="Open note graph"
-          >
-            🕸️
-          </button>
-          {onToggleArchived && (
-            <button
-              onClick={() => onToggleArchived()}
-              className={`text-sm hover:text-ink-1 ${showArchived ? 'text-brand-cobalt-300' : 'text-ink-3'}`}
-              title={showArchived ? 'Hide archived' : 'Show archived'}
-              aria-label={showArchived ? 'Hide archived' : 'Show archived'}
-              aria-pressed={showArchived}
-            >
-              🗄️
-            </button>
-          )}
-          <button
-            onClick={() => setAdding('folder')}
-            className="text-sm text-ink-3 hover:text-ink-1"
-            title="New folder"
-          >
-            + folder
-          </button>
-        </div>
+    <aside className="w-full md:w-64 bg-surface-2 border-r border-line-1 p-3 overflow-y-auto">
+      <div className="flex gap-2 mb-2">
+        <button
+          onClick={onOpenSearch}
+          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 text-sm text-ink-3 bg-surface-1 border border-line-1 rounded-lg hover:text-ink-1"
+        >
+          <span>🔍</span>
+          <span className="flex-1 text-left">Search</span>
+          <kbd className="hidden md:inline text-[10px] text-ink-4 font-mono">Ctrl K</kbd>
+        </button>
+        <button
+          onMouseDown={keepMenuOpen}
+          onClick={(e) => toggleMenu(e, 'new')}
+          aria-haspopup="menu"
+          className="shrink-0 px-3 py-1.5 text-sm font-medium bg-brand-cobalt text-white rounded-lg hover:bg-brand-cobalt-400"
+        >
+          + New
+        </button>
+      </div>
+      {adding?.at === 'top' && <AddForm kind={adding.kind} onAdd={add} onCancel={() => setAdding(null)} />}
+
+      <div className="flex gap-1 mb-3">
+        <button
+          onClick={() => onOpenDailyNote()}
+          className="flex-1 flex items-center gap-2 px-2 py-1.5 text-sm text-ink-2 rounded-lg hover:bg-surface-3 hover:text-ink-1"
+          title="Open today's daily note (Ctrl+Alt+T)"
+        >
+          <span>📅</span>
+          <span>Today's note</span>
+        </button>
+        <button
+          onMouseDown={keepMenuOpen}
+          onClick={(e) => toggleMenu(e, 'more')}
+          aria-haspopup="menu"
+          className="px-2 py-1.5 text-sm text-ink-3 rounded-lg hover:bg-surface-3 hover:text-ink-1"
+        >
+          More ▾
+        </button>
       </div>
 
-      {adding === 'folder' && (
-        <form onSubmit={addFolder} className="mb-3 flex gap-1">
-          <input
-            autoFocus
-            value={newFolderName}
-            onChange={e => setNewFolderName(e.target.value)}
-            placeholder="Folder name"
-            className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-          />
-          <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-        </form>
-      )}
-
-      {pinned.length > 0 && (
-        <div className="mb-4 pb-3 border-b border-line-1">
-          <div className="flex items-center justify-between text-xs uppercase text-ink-4 mb-1">
-            <span>📌 Pinned</span>
-          </div>
-          <ul className="space-y-0.5">
-            {pinned.map((p) => {
-              const isActive = activeEntity?.kind === p.kind && activeEntity.id === p.id
-              return (
-                <li key={`${p.kind}-${p.id}`}>
-                  <button
-                    onClick={() => onSelect && onSelect({ kind: p.kind, id: p.id })}
-                    className={`w-full text-left px-2 py-1 text-sm rounded flex items-center gap-2 truncate ${
-                      isActive
-                        ? 'bg-brand-cobalt/15 text-ink-1'
-                        : 'text-ink-2 hover:bg-surface-3 hover:text-ink-1'
-                    }`}
-                    title={p.title}
-                  >
-                    <span className="shrink-0">{p.icon}</span>
-                    <span className="truncate">{p.title}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+      {[['pinned', 'Pinned', pinned], ['recent', 'Recent', recentResolved]].map(([key, label, links]) => links.length > 0 && (
+        <div key={key} className="mb-3">
+          <button
+            onClick={() => toggleFolderCollapse(key)}
+            aria-expanded={!collapsedFolders.has(key)}
+            className="flex items-center gap-1 px-1 py-1 text-xs font-medium text-ink-4 hover:text-ink-2"
+          >
+            <Chevron collapsed={collapsedFolders.has(key)} />
+            {label}
+          </button>
+          {!collapsedFolders.has(key) && links.map((l) => (
+            <button
+              key={`${l.kind}-${l.id}`}
+              onClick={() => onSelect({ kind: l.kind, id: l.id })}
+              title={l.title}
+              className="w-full flex items-center gap-2 pl-5 pr-2 py-1 text-sm text-ink-3 rounded-lg hover:bg-surface-3 hover:text-ink-1"
+            >
+              <span className="shrink-0">{l.icon}</span>
+              <span className="truncate">{l.title}</span>
+            </button>
+          ))}
         </div>
-      )}
-
-      {recentResolved.length > 0 && (
-        <div className="mb-4 pb-3 border-b border-line-1">
-          <div className="flex items-center justify-between text-xs uppercase text-ink-4 mb-1">
-            <span>🕘 Recent</span>
-          </div>
-          <ul className="space-y-0.5">
-            {recentResolved.map((r) => {
-              const isActive = activeEntity?.kind === r.kind && activeEntity.id === r.id
-              return (
-                <li key={`${r.kind}-${r.id}`}>
-                  <button
-                    onClick={() => onSelect && onSelect({ kind: r.kind, id: r.id })}
-                    className={`w-full text-left px-2 py-1 text-sm rounded flex items-center gap-2 truncate ${
-                      isActive
-                        ? 'bg-brand-cobalt/15 text-ink-1'
-                        : 'text-ink-2 hover:bg-surface-3 hover:text-ink-1'
-                    }`}
-                    title={r.title}
-                  >
-                    <span className="shrink-0">{r.icon}</span>
-                    <span className="truncate">{r.title}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )}
-
-      {folders.map(folder => (
-        <FolderSection
-          key={folder.id}
-          folder={folder}
-          lists={listsByFolder[folder.id] || []}
-          notes={notesByFolder[folder.id] || []}
-          boards={boardsByFolder[folder.id] || []}
-          tables={tablesByFolder[folder.id] || []}
-          activeListId={activeListId}
-          activeNoteId={activeNoteId}
-          activeBoardId={activeBoardId}
-          activeTableId={activeTableId}
-          collapsed={collapsedFolders.has(folder.id)}
-          onToggleCollapse={() => toggleFolderCollapse(folder.id)}
-          onSelect={onSelect}
-          adding={adding}
-          setAdding={setAdding}
-          newListName={newListName}
-          setNewListName={setNewListName}
-          newNoteTitle={newNoteTitle}
-          setNewNoteTitle={setNewNoteTitle}
-          newBoardName={newBoardName}
-          setNewBoardName={setNewBoardName}
-          newTableName={newTableName}
-          setNewTableName={setNewTableName}
-          addList={addList}
-          addNote={addNote}
-          addBoard={addBoard}
-          addTable={addTable}
-          onFolderMenu={(e) => openMenu(e, 'folder', folder.id)}
-          onListMenu={(e, id) => openMenu(e, 'list', id)}
-          onNoteMenu={(e, id) => openMenu(e, 'note', id)}
-          onBoardMenu={(e, id) => openMenu(e, 'board', id)}
-          onTableMenu={(e, id) => openMenu(e, 'table', id)}
-          editing={editing}
-          setEditing={setEditing}
-          onRefresh={onRefresh}
-          onNoteRenamed={onNoteRenamed}
-          {...makeDrop(folder.id)}
-        />
       ))}
 
-      {(() => {
-        const dp = makeDrop(null)
-        return (
-        <div
-          className={`mt-4 rounded transition-colors ${dp.isDragOver ? 'ring-1 ring-brand-cobalt/50 bg-brand-cobalt/5' : ''}`}
-          onDragOver={dp.onDragOver}
-          onDragLeave={dp.onDragLeave}
-          onDrop={dp.onDrop}
-        >
-        <div className="flex items-center justify-between text-xs uppercase text-ink-4 mb-1">
-          <span>Unfiled</span>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setAdding('loose')}
-              className="text-ink-3 hover:text-ink-1"
-              title="New list"
-            >
-              📋
-            </button>
-            <button
-              onClick={() => setAdding('note-loose')}
-              className="text-ink-3 hover:text-ink-1"
-              title="New note"
-            >
-              📄
-            </button>
-            <button
-              onClick={() => setAdding('board-loose')}
-              className="text-ink-3 hover:text-ink-1"
-              title="New board"
-            >
-              🗂️
-            </button>
-            <button
-              onClick={() => setAdding('table-loose')}
-              className="text-ink-3 hover:text-ink-1"
-              title="New table"
-            >
-              🧮
-            </button>
-          </div>
-        </div>
-        {adding === 'loose' && (
-          <form onSubmit={e => { e.preventDefault(); addList(null) }} className="mb-2 flex gap-1">
-            <input
-              autoFocus
-              value={newListName}
-              onChange={e => setNewListName(e.target.value)}
-              placeholder="List name"
-              className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-            />
-            <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-          </form>
-        )}
-        {looseLists.map(list => (
-          <ListRow
-            key={list.id}
-            list={list}
-            active={list.id === activeListId}
-            onClick={() => onSelect && onSelect({ kind: 'list', id: list.id })}
-            onContextMenu={(e) => openMenu(e, 'list', list.id)}
-            editing={editing?.kind === 'list' && editing.id === list.id}
-            onCommitRename={async (name) => { await api.updateList(list.id, { name }); setEditing(null); onRefresh() }}
-            onCancelRename={() => setEditing(null)}
+      <div className="pt-3 border-t border-line-1">
+        {folders.map((folder) => (
+          <FolderSection
+            key={folder.id}
+            folder={folder}
+            contents={contents(folder.id)}
+            collapsed={collapsedFolders.has(folder.id)}
+            onToggleCollapse={() => toggleFolderCollapse(folder.id)}
+            {...groupProps}
+            {...makeDrop(folder.id)}
           />
         ))}
-        {looseNotes.length > 0 && looseLists.length > 0 && (
-          <div className="my-1 border-t border-line-1 opacity-60" />
-        )}
-        {adding === 'note-loose' && (
-          <form onSubmit={e => { e.preventDefault(); addNote(null) }} className="mb-2 flex gap-1">
-            <input
-              autoFocus
-              value={newNoteTitle}
-              onChange={e => setNewNoteTitle(e.target.value)}
-              placeholder="Note title"
-              className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-            />
-            <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-          </form>
-        )}
-        {looseNotes.map(note => (
-          <NoteRow
-            key={note.id}
-            note={note}
-            active={note.id === activeNoteId}
-            onClick={() => onSelect && onSelect({ kind: 'note', id: note.id })}
-            onContextMenu={(e) => openMenu(e, 'note', note.id)}
-            editing={editing?.kind === 'note' && editing.id === note.id}
-            onCommitRename={async (title) => { await api.updateNote(note.id, { title }); setEditing(null); onRefresh(); onNoteRenamed && onNoteRenamed() }}
-            onCancelRename={() => setEditing(null)}
-          />
-        ))}
-        {looseBoards.length > 0 && (looseLists.length > 0 || looseNotes.length > 0) && (
-          <div className="my-1 border-t border-line-1 opacity-60" />
-        )}
-        {adding === 'board-loose' && (
-          <form onSubmit={e => { e.preventDefault(); addBoard(null) }} className="mb-2 flex gap-1">
-            <input
-              autoFocus
-              value={newBoardName}
-              onChange={e => setNewBoardName(e.target.value)}
-              placeholder="Board name"
-              className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-            />
-            <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-          </form>
-        )}
-        {looseBoards.map(board => (
-          <BoardRow
-            key={board.id}
-            board={board}
-            active={board.id === activeBoardId}
-            onClick={() => onSelect && onSelect({ kind: 'board', id: board.id })}
-            onContextMenu={(e) => openMenu(e, 'board', board.id)}
-            editing={editing?.kind === 'board' && editing.id === board.id}
-            onCommitRename={async (name) => { await api.updateBoard(board.id, { name }); setEditing(null); onRefresh() }}
-            onCancelRename={() => setEditing(null)}
-          />
-        ))}
-        {looseTables.length > 0 && (looseLists.length > 0 || looseNotes.length > 0 || looseBoards.length > 0) && (
-          <div className="my-1 border-t border-line-1 opacity-60" />
-        )}
-        {adding === 'table-loose' && (
-          <form onSubmit={e => { e.preventDefault(); addTable(null) }} className="mb-2 flex gap-1">
-            <input
-              autoFocus
-              value={newTableName}
-              onChange={e => setNewTableName(e.target.value)}
-              placeholder="Table name"
-              className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-            />
-            <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-          </form>
-        )}
-        {looseTables.map(board => (
-          <BoardRow
-            kind="table"
-            key={board.id}
-            board={board}
-            active={board.id === activeTableId}
-            onClick={() => onSelect && onSelect({ kind: 'table', id: board.id })}
-            onContextMenu={(e) => openMenu(e, 'table', board.id)}
-            editing={editing?.kind === 'table' && editing.id === board.id}
-            onCommitRename={async (name) => { await api.updateTable(board.id, { name }); setEditing(null); onRefresh() }}
-            onCancelRename={() => setEditing(null)}
-          />
-        ))}
+        <FolderSection
+          folder={null}
+          contents={contents(null)}
+          collapsed={collapsedFolders.has('unfiled')}
+          onToggleCollapse={() => toggleFolderCollapse('unfiled')}
+          {...groupProps}
+          {...makeDrop(null)}
+        />
       </div>
-        )
-      })()}
 
       <ContextMenu
         open={!!menu}
@@ -849,332 +574,208 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
   )
 }
 
+// The menu closes on any outside mousedown; without this, the click that
+// follows on its own button would open it again.
+const keepMenuOpen = (e) => e.stopPropagation()
+
+const RENAME_INPUT = 'flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm'
+// Quiet until the row is pointed at; always visible on touch screens.
+const ROW_BUTTON = 'shrink-0 w-6 h-6 overflow-hidden rounded hover:bg-surface-4 [@media(hover:hover)]:w-0 group-hover:w-6 focus-visible:w-6'
+
+function Chevron({ collapsed }) {
+  return <span className="w-3 text-center text-[10px] select-none" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+}
+
+function AddForm({ kind, onAdd, onCancel }) {
+  const [name, setName] = useState('')
+  const label = `${KINDS[kind]?.label || 'Folder'} name`
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (name.trim()) onAdd(name.trim()) }}
+      className="my-1 flex gap-1"
+    >
+      <input
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Escape') onCancel() }}
+        onBlur={() => { if (!name.trim()) onCancel() }}
+        placeholder={label}
+        aria-label={label}
+        className="flex-1 min-w-0 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded-lg"
+      />
+      <button className="px-2 text-sm bg-brand-cobalt text-white rounded-lg hover:bg-brand-cobalt-400">Add</button>
+    </form>
+  )
+}
+
+// One folder with its contents. `folder` is null for Unfiled.
 function FolderSection({
-  folder, lists, notes, boards, tables, activeListId, activeNoteId, activeBoardId, activeTableId, onSelect, adding, setAdding,
-  collapsed, onToggleCollapse,
-  newListName, setNewListName, newNoteTitle, setNewNoteTitle, newBoardName, setNewBoardName,
-  newTableName, setNewTableName,
-  addList, addNote, addBoard, addTable,
-  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, onTableMenu, editing, setEditing, onRefresh, onNoteRenamed,
+  folder, contents, collapsed, onToggleCollapse,
+  activeEntity, editing, setEditing, adding, setAdding, onAdd,
+  onSelect, onRefresh, onNoteRenamed, openMenu, toggleMenu,
   isDragOver, onDragOver, onDragLeave, onDrop,
 }) {
-  const listKey = `folder-${folder.id}`
-  const noteKey = `note-folder-${folder.id}`
-  const boardKey = `board-folder-${folder.id}`
-  const tableKey = `table-folder-${folder.id}`
-  const isEditing = editing?.kind === 'folder' && editing.id === folder.id
-  // Expand the folder (if collapsed) before showing an add-item form.
-  const startAdding = (key) => { if (collapsed) onToggleCollapse(); setAdding(key) }
+  const at = folder ? folder.id : 'unfiled'
+  const name = folder ? folder.name : 'Unfiled'
+  const isEditing = !!folder && editing?.kind === 'folder' && editing.id === folder.id
   return (
-    <div
-      className={`mb-3 rounded transition-colors ${isDragOver ? 'ring-1 ring-brand-cobalt/50 bg-brand-cobalt/5' : ''}`}
+    <section
+      className={`mb-2 rounded-lg transition-colors ${isDragOver ? 'ring-1 ring-brand-cobalt/50 bg-brand-cobalt/5' : ''}`}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       <div
-        className={`flex items-center justify-between text-sm font-medium text-ink-2 mb-1 rounded px-1 py-0.5 hover:bg-surface-3 ${folder.archived ? 'opacity-50' : ''}`}
-        title={folder.archived ? 'Archived' : undefined}
-        onContextMenu={onFolderMenu}
+        className={`group flex items-center gap-1 px-1 py-1 text-sm font-semibold text-ink-1 rounded-lg hover:bg-surface-3 ${folder?.archived ? 'opacity-50' : ''}`}
+        title={folder?.archived ? 'Archived' : undefined}
+        onContextMenu={folder ? (e) => openMenu(e, 'folder', folder.id) : undefined}
       >
-        <span
-          className="flex items-center gap-1 flex-1 min-w-0 cursor-pointer"
-          onClick={() => { if (!isEditing) onToggleCollapse() }}
-          title={collapsed ? 'Expand folder' : 'Collapse folder'}
-        >
-          <span className="text-ink-4 text-[10px] w-3 inline-block text-center select-none">{collapsed ? '▸' : '▾'}</span>
-          <span>{folder.icon || '📁'}</span>
-          {folder.folder_note_id && !isEditing ? (
+        {isEditing ? (
+          <InlineEditLabel
+            value={folder.name}
+            editing
+            onCommit={async (value) => { await api.updateFolder(folder.id, { name: value }); setEditing(null); onRefresh() }}
+            onCancel={() => setEditing(null)}
+            inputClassName={RENAME_INPUT}
+          />
+        ) : (
+          <>
             <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onSelect && onSelect({ kind: 'note', id: folder.folder_note_id }) }}
-              className="truncate text-left text-ink-2 hover:text-ink-1 underline decoration-dotted decoration-ink-4 underline-offset-2"
-              title="Open folder note"
+              onClick={onToggleCollapse}
+              aria-expanded={!collapsed}
+              aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${name}`}
+              className={`flex items-center gap-1 text-ink-4 ${folder?.folder_note_id ? '' : 'flex-1 min-w-0'}`}
             >
-              {folder.name}
+              <Chevron collapsed={collapsed} />
+              {folder && <span className="text-ink-1">{folder.icon || '📁'}</span>}
+              {!folder?.folder_note_id && (
+                <span className={`truncate ${folder ? 'text-ink-1' : 'text-ink-3'}`}>{name}</span>
+              )}
             </button>
-          ) : (
-            <InlineEditLabel
-              value={folder.name}
-              editing={isEditing}
-              onCommit={async (name) => { await api.updateFolder(folder.id, { name }); setEditing(null); onRefresh() }}
-              onCancel={() => setEditing(null)}
-              className="truncate"
-              inputClassName="flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm"
-            />
-          )}
-        </span>
-        <div className="flex items-center gap-1">
+            {folder?.folder_note_id && (
+              <button
+                onClick={() => onSelect({ kind: 'note', id: folder.folder_note_id })}
+                className="flex-1 min-w-0 truncate text-left underline decoration-dotted decoration-ink-4 underline-offset-2"
+                title="Open folder note"
+              >
+                {folder.name}
+              </button>
+            )}
+          </>
+        )}
+        {collapsed && contents.length > 0 && (
+          <span className="text-xs font-normal text-ink-4" title={`${contents.length} inside`}>{contents.length}</span>
+        )}
+        {folder && (
           <button
-            onClick={() => startAdding(listKey)}
-            className="text-ink-3 hover:text-ink-1 text-xs"
-            title="New list in folder"
+            onMouseDown={keepMenuOpen}
+            onClick={(e) => toggleMenu(e, 'folder', folder.id)}
+            className={ROW_BUTTON}
+            aria-haspopup="menu"
+            aria-label={`Options for ${name}`}
+            title="Options"
           >
-            📋
+            ⋯
           </button>
-          <button
-            onClick={() => startAdding(noteKey)}
-            className="text-ink-3 hover:text-ink-1 text-xs"
-            title="New note in folder"
-          >
-            📄
-          </button>
-          <button
-            onClick={() => startAdding(boardKey)}
-            className="text-ink-3 hover:text-ink-1 text-xs"
-            title="New board in folder"
-          >
-            🗂️
-          </button>
-          <button
-            onClick={() => startAdding(tableKey)}
-            className="text-ink-3 hover:text-ink-1 text-xs"
-            title="New table in folder"
-          >
-            🧮
-          </button>
-        </div>
+        )}
+        <button
+          onMouseDown={keepMenuOpen}
+          onClick={(e) => toggleMenu(e, 'add', at)}
+          className={ROW_BUTTON}
+          aria-haspopup="menu"
+          aria-label={`Add to ${name}`}
+          title={`Add to ${name}`}
+        >
+          +
+        </button>
       </div>
-      {!collapsed && (<>
-      {adding === listKey && (
-        <form onSubmit={e => { e.preventDefault(); addList(folder.id) }} className="mb-2 flex gap-1">
-          <input
-            autoFocus
-            value={newListName}
-            onChange={e => setNewListName(e.target.value)}
-            placeholder="List name"
-            className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-          />
-          <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-        </form>
+      {!collapsed && (
+        <div className="ml-2.5 pl-2 border-l border-line-1">
+          {adding?.at === at && <AddForm kind={adding.kind} onAdd={onAdd} onCancel={() => setAdding(null)} />}
+          {contents.length === 0 && adding?.at !== at && <div className="px-2 py-1 text-xs text-ink-4">Empty</div>}
+          {contents.map(({ kind, entity }) => (
+            <EntityRow
+              key={`${kind}-${entity.id}`}
+              kind={kind}
+              entity={entity}
+              active={activeEntity?.kind === kind && activeEntity.id === entity.id}
+              onClick={() => onSelect({ kind, id: entity.id })}
+              onContextMenu={(e) => openMenu(e, kind, entity.id)}
+              onOptions={(e) => toggleMenu(e, kind, entity.id)}
+              editing={editing?.kind === kind && editing.id === entity.id}
+              onCommitRename={async (value) => {
+                await KINDS[kind].update(entity.id, { [nameField(kind)]: value })
+                setEditing(null)
+                onRefresh()
+                if (kind === 'note') onNoteRenamed?.()
+              }}
+              onCancelRename={() => setEditing(null)}
+            />
+          ))}
+        </div>
       )}
-      {lists.map(l => (
-        <ListRow
-          key={l.id}
-          list={l}
-          active={l.id === activeListId}
-          onClick={() => onSelect && onSelect({ kind: 'list', id: l.id })}
-          onContextMenu={(e) => onListMenu(e, l.id)}
-          editing={editing?.kind === 'list' && editing.id === l.id}
-          onCommitRename={async (name) => { await api.updateList(l.id, { name }); setEditing(null); onRefresh() }}
-          onCancelRename={() => setEditing(null)}
-        />
-      ))}
-      {notes.length > 0 && lists.length > 0 && (
-        <div className="my-1 border-t border-line-1 opacity-60" />
-      )}
-      {adding === noteKey && (
-        <form onSubmit={e => { e.preventDefault(); addNote(folder.id) }} className="mb-2 flex gap-1">
-          <input
-            autoFocus
-            value={newNoteTitle}
-            onChange={e => setNewNoteTitle(e.target.value)}
-            placeholder="Note title"
-            className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-          />
-          <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-        </form>
-      )}
-      {notes.map(n => (
-        <NoteRow
-          key={n.id}
-          note={n}
-          active={n.id === activeNoteId}
-          onClick={() => onSelect && onSelect({ kind: 'note', id: n.id })}
-          onContextMenu={(e) => onNoteMenu(e, n.id)}
-          editing={editing?.kind === 'note' && editing.id === n.id}
-          onCommitRename={async (title) => { await api.updateNote(n.id, { title }); setEditing(null); onRefresh(); onNoteRenamed && onNoteRenamed() }}
-          onCancelRename={() => setEditing(null)}
-        />
-      ))}
-      {boards.length > 0 && (lists.length > 0 || notes.length > 0) && (
-        <div className="my-1 border-t border-line-1 opacity-60" />
-      )}
-      {adding === boardKey && (
-        <form onSubmit={e => { e.preventDefault(); addBoard(folder.id) }} className="mb-2 flex gap-1">
-          <input
-            autoFocus
-            value={newBoardName}
-            onChange={e => setNewBoardName(e.target.value)}
-            placeholder="Board name"
-            className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-          />
-          <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-        </form>
-      )}
-      {boards.map(b => (
-        <BoardRow
-          key={b.id}
-          board={b}
-          active={b.id === activeBoardId}
-          onClick={() => onSelect && onSelect({ kind: 'board', id: b.id })}
-          onContextMenu={(e) => onBoardMenu(e, b.id)}
-          editing={editing?.kind === 'board' && editing.id === b.id}
-          onCommitRename={async (name) => { await api.updateBoard(b.id, { name }); setEditing(null); onRefresh() }}
-          onCancelRename={() => setEditing(null)}
-        />
-      ))}
-      {tables.length > 0 && (lists.length > 0 || notes.length > 0 || boards.length > 0) && (
-        <div className="my-1 border-t border-line-1 opacity-60" />
-      )}
-      {adding === tableKey && (
-        <form onSubmit={e => { e.preventDefault(); addTable(folder.id) }} className="mb-2 flex gap-1">
-          <input
-            autoFocus
-            value={newTableName}
-            onChange={e => setNewTableName(e.target.value)}
-            placeholder="Table name"
-            className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
-          />
-          <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
-        </form>
-      )}
-      {tables.map(b => (
-        <BoardRow
-          kind="table"
-          key={b.id}
-          board={b}
-          active={b.id === activeTableId}
-          onClick={() => onSelect && onSelect({ kind: 'table', id: b.id })}
-          onContextMenu={(e) => onTableMenu(e, b.id)}
-          editing={editing?.kind === 'table' && editing.id === b.id}
-          onCommitRename={async (name) => { await api.updateTable(b.id, { name }); setEditing(null); onRefresh() }}
-          onCancelRename={() => setEditing(null)}
-        />
-      ))}
-      </>)}
-    </div>
+    </section>
   )
 }
 
-function ListRow({ list, active, onClick, onContextMenu, editing, onCommitRename, onCancelRename }) {
+function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, editing, onCommitRename, onCancelRename }) {
+  const name = entity[nameField(kind)]
   const onDragStart = (e) => {
-    if (editing) return;
-    try {
-      const sidebarPayload = JSON.stringify({ kind: 'list', id: list.id, folder_id: list.folder_id ?? null });
-      const boardPayload = JSON.stringify({ kind: 'list', item: { id: list.id, name: list.name } });
-      e.dataTransfer.setData('application/x-ha-lists-sidebar-item', sidebarPayload);
-      e.dataTransfer.setData('application/x-ha-lists-board-node', boardPayload);
-      e.dataTransfer.setData('text/plain', boardPayload);
-      e.dataTransfer.effectAllowed = 'copyMove';
-    } catch (err) { /* ignore */ }
-  };
+    const boardPayload = JSON.stringify({
+      kind,
+      item: {
+        id: entity.id,
+        [nameField(kind)]: name,
+        // Boards draw the card from these until the next reload.
+        ...(kind === 'board' || kind === 'table' ? { icon: entity.icon, color: entity.color, updated_at: entity.updated_at } : {}),
+      },
+    })
+    e.dataTransfer.setData('application/x-ha-lists-sidebar-item', JSON.stringify({ kind, id: entity.id, folder_id: entity.folder_id ?? null }))
+    e.dataTransfer.setData('application/x-ha-lists-board-node', boardPayload)
+    e.dataTransfer.setData('text/plain', boardPayload)
+    e.dataTransfer.effectAllowed = 'copyMove'
+  }
   return (
     <div
       onContextMenu={onContextMenu}
       draggable={!editing}
       onDragStart={onDragStart}
-      className={`w-full flex items-center gap-1 px-2 py-1.5 rounded text-sm ${
-        active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'
-      } ${editing ? '' : 'cursor-pointer'} ${list.archived ? 'opacity-50' : ''}`}
-      onClick={editing ? undefined : onClick}
-      title={list.archived ? 'Archived' : undefined}
+      className={`group flex items-center gap-1 pr-1 rounded-lg text-sm ${
+        active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3 hover:text-ink-1'
+      } ${entity.archived ? 'opacity-50' : ''}`}
+      title={entity.archived ? `${name} (archived)` : name}
     >
-      <span>{list.icon || '📋'}</span>
       {editing ? (
-        <InlineEditLabel
-          value={list.name}
-          editing
-          onCommit={onCommitRename}
-          onCancel={onCancelRename}
-          inputClassName="flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm"
-        />
+        <span className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1">
+          <span>{entity.icon || KINDS[kind].icon}</span>
+          <InlineEditLabel value={name} editing onCommit={onCommitRename} onCancel={onCancelRename} inputClassName={RENAME_INPUT} />
+        </span>
       ) : (
-        <span className="truncate flex-1">{list.name}</span>
-      )}
-    </div>
-  )
-}
-
-function NoteRow({ note, active, onClick, onContextMenu, editing, onCommitRename, onCancelRename }) {
-  const onDragStart = (e) => {
-    if (editing) return;
-    try {
-      const sidebarPayload = JSON.stringify({ kind: 'note', id: note.id, folder_id: note.folder_id ?? null });
-      const boardPayload = JSON.stringify({ kind: 'note', item: { id: note.id, title: note.title } });
-      e.dataTransfer.setData('application/x-ha-lists-sidebar-item', sidebarPayload);
-      e.dataTransfer.setData('application/x-ha-lists-board-node', boardPayload);
-      e.dataTransfer.setData('text/plain', boardPayload);
-      e.dataTransfer.effectAllowed = 'copyMove';
-    } catch (err) { /* ignore */ }
-  };
-  return (
-    <div
-      onContextMenu={onContextMenu}
-      draggable={!editing}
-      onDragStart={onDragStart}
-      className={`w-full flex items-center gap-1 px-2 py-1.5 rounded text-sm ${
-        active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'
-      } ${editing ? '' : 'cursor-pointer'} ${note.archived ? 'opacity-50' : ''}`}
-      onClick={editing ? undefined : onClick}
-      title={note.archived ? 'Archived' : undefined}
-    >
-      <span>{note.icon || '📝'}</span>
-      {editing ? (
-        <InlineEditLabel
-          value={note.title}
-          editing
-          onCommit={onCommitRename}
-          onCancel={onCancelRename}
-          inputClassName="flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm"
-        />
-      ) : (
-        <span className="truncate flex-1">
-          {note.pinned && <span className="mr-1 text-[10px]" title="Pinned">📌</span>}
-          {note.title || 'Untitled'}
+        // Not a <button>: Firefox cannot start a drag from inside one.
+        <span
+          role="button"
+          tabIndex={0}
+          aria-current={active ? 'page' : undefined}
+          onClick={onClick}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
+          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1 cursor-pointer"
+        >
+          <span className="shrink-0">{entity.icon || KINDS[kind].icon}</span>
+          <span className="truncate">{name || 'Untitled'}</span>
         </span>
       )}
-    </div>
-  )
-}
-
-// Also used for tables, which have the same fields.
-function BoardRow({ kind = 'board', board, active, onClick, onContextMenu, editing, onCommitRename, onCancelRename }) {
-  const onDragStart = (e) => {
-    if (editing) return;
-    try {
-      const sidebarPayload = JSON.stringify({ kind, id: board.id, folder_id: board.folder_id ?? null });
-      const boardPayload = JSON.stringify({
-        kind,
-        item: {
-          id: board.id,
-          name: board.name,
-          icon: board.icon,
-          color: board.color,
-          updated_at: board.updated_at,
-        },
-      });
-      e.dataTransfer.setData('application/x-ha-lists-sidebar-item', sidebarPayload);
-      e.dataTransfer.setData('application/x-ha-lists-board-node', boardPayload);
-      e.dataTransfer.setData('text/plain', boardPayload);
-      e.dataTransfer.effectAllowed = 'copyMove';
-    } catch (err) { /* ignore */ }
-  };
-  return (
-    <div
-      onContextMenu={onContextMenu}
-      draggable={!editing}
-      onDragStart={onDragStart}
-      className={`w-full flex items-center gap-1 px-2 py-1.5 rounded text-sm ${
-        active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'
-      } ${editing ? '' : 'cursor-pointer'} ${board.archived ? 'opacity-50' : ''}`}
-      onClick={editing ? undefined : onClick}
-      title={board.archived ? 'Archived' : undefined}
-    >
-      <span>{board.icon || (kind === 'table' ? '🧮' : '🧩')}</span>
-      {editing ? (
-        <InlineEditLabel
-          value={board.name}
-          editing
-          onCommit={onCommitRename}
-          onCancel={onCancelRename}
-          inputClassName="flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm"
-        />
-      ) : (
-        <span className="truncate flex-1">
-          {board.pinned && <span className="mr-1 text-[10px]" title="Pinned">📌</span>}
-          {board.name || 'Untitled'}
-        </span>
+      {!editing && (
+        <button
+          onMouseDown={keepMenuOpen}
+          onClick={onOptions}
+          className={ROW_BUTTON}
+          aria-haspopup="menu"
+          aria-label={`Options for ${name || 'Untitled'}`}
+          title="Options"
+        >
+          ⋯
+        </button>
       )}
     </div>
   )
