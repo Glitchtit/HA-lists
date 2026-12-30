@@ -475,7 +475,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
 
   const onAddCard = useCallback(() => {
     const { x, y } = viewportCenter();
-    insertNode({ kind: 'card', x, y, title: 'New card', body: '' });
+    insertNode({ kind: 'card', x, y, title: '', body: '' });
   }, [insertNode, viewportCenter]);
 
   const onAddList = useCallback((item) => {
@@ -639,7 +639,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
     if (!payload?.kind) return;
     const pos = projectClient(e.clientX, e.clientY);
     if (payload.kind === 'card') {
-      insertNode({ kind: 'card', x: pos.x, y: pos.y, title: payload.item?.title || 'New card', body: payload.item?.body || '' });
+      insertNode({ kind: 'card', x: pos.x, y: pos.y, title: payload.item?.title || '', body: payload.item?.body || '' });
     } else if (payload.kind === 'group') {
       insertNode({
         kind: 'group',
@@ -719,7 +719,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
       y: pos.y - 60,
       width: tpl.width || 240,
       height: tpl.height || 160,
-      title: tpl.title || tpl.name || 'New card',
+      title: tpl.title || '',
       body: tpl.body_md || '',
       color: tpl.color || '',
     });

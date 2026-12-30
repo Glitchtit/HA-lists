@@ -70,7 +70,9 @@ function CardNode({ data, selected, id }) {
   };
 
   const commitTitle = () => {
-    if (title !== (data?.title || '')) save({ title });
+    const next = title.trim();
+    setTitle(next);
+    if (next !== (data?.title || '')) save({ title: next });
   };
   const commitBody = () => {
     setEditing(false);
@@ -101,11 +103,12 @@ function CardNode({ data, selected, id }) {
 
   return (
     <div
-      className={`bn bn-card ${selected ? 'selected' : ''} ${light ? 'bn-card-light' : ''}`}
+      className={`bn bn-card ${selected ? 'selected' : ''} ${light ? 'bn-card-light' : ''} ${data?.title ? '' : 'bn-card-untitled'}`}
       style={{
         background: tintForColor(color) || 'var(--bg-3)',
         borderLeftColor: color || 'var(--brand-cobalt)',
         position: 'relative',
+        minWidth: fixed ? undefined : 240, // without a title only the text would set the width
         minHeight: (!fixed && light) ? (data?.width || 200) : undefined,
       }}
       onClick={(e) => e.stopPropagation()}
@@ -126,7 +129,6 @@ function CardNode({ data, selected, id }) {
       />
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">
-        <span className="bn-header-icon">📌</span>
         <input
           className="bn-card-title"
           value={title}
@@ -136,7 +138,8 @@ function CardNode({ data, selected, id }) {
             if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
             else if (e.key === 'Escape') { setTitle(data?.title || ''); e.currentTarget.blur(); }
           }}
-          placeholder="Card title…"
+          placeholder="Add a title…"
+          aria-label="Card title"
         />
         <span
           className="bn-card-dot"

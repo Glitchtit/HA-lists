@@ -176,12 +176,6 @@
 .bn-card.bn-card-light {
   color: #111;
 }
-.bn-card.bn-card-light input.bn-card-title {
-  color: #111;
-}
-.bn-card.bn-card-light input.bn-card-title::placeholder {
-  color: #555;
-}
 /* In edit mode the textarea sits on its own dark bg — keep text light */
 .bn-card.bn-card-light textarea.bn-card-body {
   color: #fff;
@@ -216,6 +210,17 @@
      rounded corners stay clean. */
   overflow: visible;
 }
+/* No title: the header floats above the card, and only while it is in use */
+.bn-card-untitled .bn-header {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin-bottom: 8px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+}
+.bn-card-untitled:not(.selected):not(:focus-within) .bn-header { display: none; }
 .bn-card .bn-body {
   flex: 1 1 auto;
   min-height: 0;

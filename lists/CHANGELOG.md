@@ -1,3 +1,10 @@
+## 1.6.5
+
+- Board cards no longer show a pin emoji in front of the title
+- A board card's title is optional: clear it and the header disappears. Select the card to add a title or change its colour
+- New cards, and cards from a template without a title, start without one instead of "New card" or the template's name
+- Titles on yellow and other light cards are readable against the dark header
+
 ## 1.6.4
 
 - Clicking a note property and clicking away no longer changes it; a value such as '00100' or 'true' stays as it was
