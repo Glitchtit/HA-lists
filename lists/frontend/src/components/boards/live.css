@@ -1,0 +1,64 @@
+/* Other people on the board: their pointers and who is here. */
+.board-cursors {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.board-cursors > div {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.board-cursor {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 250ms ease;
+  will-change: transform;
+}
+.board-cursor > div {
+  transform: scale(calc(1 / var(--zoom)));
+  transform-origin: 0 0;
+}
+.board-cursor svg {
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+.board-cursor span {
+  position: absolute;
+  top: 17px;
+  left: 12px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  color: var(--bg-0);
+  font: 600 var(--fs-xs)/var(--lh-xs) var(--font-body);
+}
+.board-people {
+  position: absolute;
+  top: 48px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 86px; /* three in a row, clear of the toolbar */
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-people li {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--bg-0);
+  font: 600 11px/26px var(--font-body);
+  text-align: center;
+}
+@media (max-width: 767px) {
+  .board-people { top: 66px; right: 12px; } /* below the taller backlinks button */
+}

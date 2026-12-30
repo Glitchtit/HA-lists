@@ -93,6 +93,7 @@ Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
 | Router | Prefix | Notes |
 |---|---|---|
 | `health.py` | `/api` | `GET /api/health` → `{status, version, db_tables}` |
+| `../live.py` | `/api/live` | WebSocket per open page: tells about every commit (hooked in `database.py`), passes pointers and drags on within a board. In memory only |
 | `folders.py` | `/api/folders` | CRUD + `/duplicate`; `?include_archived=true` to see archived |
 | `lists.py` | `/api/lists` | CRUD + `/duplicate`; filter by `?folder_id=` |
 | `items.py` | `/api/items` | CRUD + `/complete` + `/reopen` + `/duplicate` + tag attach/detach; filter by `list_id`, `assigned_to`, `status`, `tag` |
@@ -117,12 +118,12 @@ AI plumbing lives in `app/ai/`: `provider.py` (Gemini/Claude/Ollama calls), `pro
 Unlike other apps in the ecosystem, Lists splits UI into components rather than a single `App.jsx`:
 
 - `App.jsx` — state root, loads folders/lists/notes/boards/persons, wires layout.
-- `live.js` — polls `GET /api/changes`; views reload their data with `useLiveChanges`. A reload must never replace text being typed: note text goes through `components/notes/noteDoc.js`, merging through `merge.js`.
+- `live.js` — the page's live connection (`liveSocket.js` → `app/live.py`, WebSocket `/api/live`); polls `GET /api/changes` only while it is down. Views reload their data with `useLiveChanges`. A reload must never replace text being typed: note text goes through `components/notes/noteDoc.js`, merging through `merge.js`.
 - `components/Sidebar.jsx` — folder tree with lists, notes, boards and tables (`FolderSection` / `EntityRow`, per-kind differences in `KINDS`).
 - `components/ItemList.jsx` — items for selected list.
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
 - `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.
-- `components/boards/` — `BoardView.jsx` (ReactFlow) and per-kind node components in `nodes/`.
+- `components/boards/` — `BoardView.jsx` (ReactFlow) and per-kind node components in `nodes/`. `useBoardLive.jsx` shows the pointers and dragged cards of others (rules in `remote.js`); none of that is saved.
 - `components/tables/` — `TableGrid.jsx` (used by the table page and the board card), `formula.js` (calculation and reference rewriting), `grid.js` (row/column/paste operations), `tableStore.js` (one store per table: saving, merging on 409, undo). Row and column limits are in both `grid.js` and `app/models.py`.
 - `components/search/CommandPalette.jsx` — global search.
 - `api.js` — centralized Axios client; reads `<meta name="ingress-path">` at startup.

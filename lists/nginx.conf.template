@@ -14,13 +14,13 @@ http {
 
     # ── Conditional logging ──────────────────────────────────────────────
     map $status $is_error {
-        ~^[^23]  1;
+        ~^[^123]  1;
         default  0;
     }
 
     map "$request_method:$request_uri" $is_routine {
         default                                                                  0;
-        ~^GET:/api/(health|changes|persons|ai/chats)                             1;
+        ~^GET:/api/(health|changes|live|persons|ai/chats)                             1;
         ~^GET:[^?]*\.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)(\?|$)  1;
     }
 
@@ -35,6 +35,21 @@ http {
         listen 8099;
         root   /var/www/html;
         index  index.html;
+
+        # ── Live connection (WebSocket) ──────────────────────────────
+        location = /api/live {
+            proxy_pass            http://127.0.0.1:8100;
+            proxy_http_version    1.1;
+            proxy_set_header      Upgrade           $http_upgrade;
+            proxy_set_header      Connection        "upgrade";
+            proxy_set_header      Host              $http_host;
+            proxy_set_header      X-Remote-User-Id              $http_x_remote_user_id;
+            proxy_set_header      X-Remote-User-Name            $http_x_remote_user_name;
+            proxy_set_header      X-Remote-User-Display-Name    $http_x_remote_user_display_name;
+            proxy_connect_timeout 10s;
+            proxy_read_timeout    1h;
+            proxy_send_timeout    60s;
+        }
 
         # ── FastAPI backend ──────────────────────────────────────────
         location ^~ /api/ {

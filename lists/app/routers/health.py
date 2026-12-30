@@ -15,14 +15,19 @@ router = APIRouter(prefix="/api", tags=["health"])
 _STARTED = time.time_ns()  # total_changes starts over when the add-on restarts
 
 
-@router.get("/changes")
-async def changes() -> dict[str, str]:
+def change_version() -> str:
     """A value that differs whenever anything in the database changed.
 
-    Open pages poll it to know when to reload. All writes go through the one
-    shared connection, so its change counter sees every one of them.
+    All writes go through the one shared connection, so its change counter sees
+    every one of them.
     """
-    return {"version": f"{_STARTED}-{get_connection().total_changes}"}
+    return f"{_STARTED}-{get_connection().total_changes}"
+
+
+@router.get("/changes")
+async def changes() -> dict[str, str]:
+    """Open pages poll this while they have no live connection (live.py)."""
+    return {"version": change_version()}
 
 
 @router.get("/health", response_model=HealthResponse)

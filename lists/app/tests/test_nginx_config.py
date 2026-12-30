@@ -49,5 +49,13 @@ class TestNginxConfig:
         assert _hidden("GET", "/api/ai/chats/abc")
         assert _hidden("GET", "/api/health")
         assert _hidden("GET", "/api/changes")
+        assert _hidden("GET", "/api/live")
         assert _hidden("GET", "/api/persons")
         assert _hidden("GET", "/assets/index-abc.js")
+
+    def test_nginx_upgrades_only_the_live_connection(self):
+        text = _TEMPLATE.read_text()
+        block = re.search(r"location = /api/live \{([\s\S]*?)\}", text).group(1)
+        assert text.count("$http_upgrade") == 1 and "$http_upgrade" in block
+        for name in ("id", "name", "display_name"):
+            assert f"$http_x_remote_user_{name};" in block

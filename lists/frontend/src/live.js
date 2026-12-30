@@ -1,46 +1,64 @@
 // Notices what other people change, so open views can reload themselves.
 import { useEffect, useRef } from 'react';
-import { getChanges } from './api';
+import { getChanges, openLive, setLiveId } from './api';
+import { createLive } from './liveSocket';
 
 const EVENT = 'lists:changed';
-const EVERY_MS = 2000;
+const STUCK_MS = 10000;
+const listeners = new Set();
 
-// Asks the server for its change counter while the page is visible.
-export function useLivePolling() {
+export const live = createLive({
+  connect: openLive,
+  getChanges,
+  hidden: () => document.hidden,
+  changed: () => window.dispatchEvent(new Event(EVENT)),
+  emit: (msg) => {
+    if (msg.t === 'hello') setLiveId(msg.id);
+    for (const fn of listeners) fn(msg);
+  },
+});
+
+// Calls `fn` with every message about boards, and with `hello` and `down`.
+export function onLiveMessage(fn) {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+export function useLiveConnection() {
   useEffect(() => {
-    let last = null;
-    let timer = null;
-    let stopped = false;
-    const tick = async () => {
-      clearTimeout(timer);
-      if (!document.hidden) {
-        try {
-          const { version } = await getChanges();
-          if (stopped) return;
-          if (last !== null && version !== last) window.dispatchEvent(new Event(EVENT));
-          last = version;
-        } catch { /* offline or restarting: the next tick tries again */ }
-      }
-      clearTimeout(timer); // becoming visible may have started a second tick
-      if (!stopped) timer = setTimeout(tick, EVERY_MS);
-    };
-    tick();
-    document.addEventListener('visibilitychange', tick);
+    live.start();
+    document.addEventListener('visibilitychange', live.visibility);
     return () => {
-      stopped = true;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', tick);
+      document.removeEventListener('visibilitychange', live.visibility);
+      live.stop();
     };
   }, []);
 }
 
 // Calls `fn` whenever something in the database changed, this page's own saves included.
+// One reload at a time: answers that overtake each other would leave old data on screen.
 export function useLiveChanges(fn) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
-    const on = () => ref.current();
+    let running = false;
+    let again = false;
+    let stopped = false;
+    const on = async () => {
+      if (stopped) return;
+      if (running) { again = true; return; }
+      running = true;
+      again = false;
+      // An answer that never comes must not end the updates.
+      try { await Promise.race([ref.current(), new Promise((r) => { setTimeout(r, STUCK_MS); })]); } finally {
+        running = false;
+        if (again) on();
+      }
+    };
     window.addEventListener(EVENT, on);
-    return () => window.removeEventListener(EVENT, on);
+    return () => {
+      stopped = true;
+      window.removeEventListener(EVENT, on);
+    };
   }, []);
 }

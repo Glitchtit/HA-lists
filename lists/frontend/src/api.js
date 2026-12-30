@@ -32,6 +32,10 @@ const patchText = (url, data) => {
   return api.patch(url, data, keepalive ? { adapter: 'fetch', fetchOptions: { keepalive } } : {}).then(r => r.data);
 };
 
+export const openLive = () => new WebSocket(`${window.location.origin.replace(/^http/, 'ws')}${INGRESS_PATH}/api/live`);
+// Tells the server which saves are this page's own.
+export const setLiveId = (id) => { api.defaults.headers.common['X-Live-Id'] = id; };
+
 export const getChanges = () => api.get('/changes').then(r => r.data);
 
 export const getFolders = (includeArchived = false) =>

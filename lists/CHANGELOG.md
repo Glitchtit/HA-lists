@@ -1,5 +1,8 @@
 ## 1.9.0
 
+- Changes by other people now show up at once on every screen, instead of after a few seconds
+- Boards: cards and groups that someone else drags or resizes move live on your screen
+- Boards: you see the pointers of others on the same board, with their names, and who else has the board open
 - Boards: lock a card or group from its menu (right-click, or press and hold). A locked one shows 🔒 and can't be moved, resized or deleted until you unlock it
 - Boards: with several cards selected, Lock and Unlock change all of them
 

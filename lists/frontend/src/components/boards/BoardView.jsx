@@ -44,6 +44,7 @@ import { getHelperLines, getResizeHelperLines } from './helperLines';
 import { followers, holdsContent, regroup, stackGroups } from './selection';
 import ConfirmDialog from '../ConfirmDialog';
 import { isTouch, keepOnScreen } from '../../touch';
+import useBoardLive, { BoardPeople } from './useBoardLive';
 import './boards.css';
 
 const NODE_TYPES = {
@@ -167,6 +168,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   // Drag tracking — where the drag started, and the start positions of the
   // cards that follow a dragged group without being dragged themselves.
   const dragRef = useRef(null);
+
+  // What others on this board do right now, and telling them what is moved here.
+  const [boardLive, boardPeople] = useBoardLive({ nodes, nodesRef, setNodes, dragRef, refreshBoardRef });
 
   // Viewport autosave
   const viewportTimerRef = useRef(null);
@@ -310,6 +314,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   // ─ Live updates: take over what others changed ───────────
   const refreshTimerRef = useRef(null);
+  const refreshTurnRef = useRef(0);
   useEffect(() => () => clearTimeout(refreshTimerRef.current), [boardId]);
 
   const refreshBoard = useCallback(async () => {
@@ -322,6 +327,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       || nodesRef.current.some((n) => n.dragging || n.resizing);
     if (busy()) { later(); return; }
     const before = writes.started;
+    const turn = ++refreshTurnRef.current;
     let fresh;
     try {
       fresh = await getBoard(boardId);
@@ -330,15 +336,18 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       else later(5000); // the server may come back without a further change
       return;
     }
-    if (fresh.board.id !== boardIdRef.current) return;
+    // A later call is loading newer data; this answer must not come out on top.
+    if (fresh.board.id !== boardIdRef.current || turn !== refreshTurnRef.current) return;
     if (busy() || writes.started !== before) { later(); return; }
+    const kept = boardLive.accept(fresh.nodes); // others are moving these, or just did
     setNodes((ns) => fresh.nodes.map((bn) => {
       const next = toFlowNode(attachHandlers(bn), {});
       const old = ns.find((n) => n.id === next.id);
       if (!old) return next;
+      if (kept.has(next.id)) return { ...old, data: next.data };
       const sameSize = ['width', 'height', 'auto_height'].every((k) => old.data[k] === bn[k]);
       // Keep the measured size and selection unless the size itself was changed.
-      return sameSize
+      return sameSize && !old.remoteSize
         ? { ...old, position: next.position, data: next.data }
         : { ...next, selected: old.selected };
     }));
@@ -346,9 +355,15 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       const next = toFlowEdge(be);
       return { ...next, selected: es.find((e) => e.id === next.id)?.selected };
     }));
-  }, [boardId, attachHandlers]);
+  }, [boardId, attachHandlers, boardLive]);
   refreshBoardRef.current = refreshBoard;
-  useLiveChanges(() => { if (!loading) refreshBoard(); });
+  const missedRef = useRef(false); // a change that came while the board was loading
+  useLiveChanges(() => { if (!loading) return refreshBoard(); missedRef.current = true; });
+  useEffect(() => {
+    if (loading || !missedRef.current) return;
+    missedRef.current = false;
+    refreshBoardRef.current();
+  }, [loading]);
 
   // Apply loaded viewport once rf is ready
   useEffect(() => {
@@ -1076,6 +1091,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         <Background color="var(--line-2)" gap={16} />
         <HelperLines horizontal={helperLineH} vertical={helperLineV} />
         <Controls />
+        <BoardPeople live={boardLive} boardId={boardId} people={boardPeople} />
         <MiniMap
           onClick={onMapClick}
           nodeColor={(n) => n.data?.color || 'var(--brand-cobalt)'}

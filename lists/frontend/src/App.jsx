@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import { openSearchPanel } from '@codemirror/search'
 import * as api from './api'
-import { useLiveChanges, useLivePolling } from './live'
+import { useLiveChanges, useLiveConnection } from './live'
 import useEscape from './useEscape'
 import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
@@ -191,12 +191,12 @@ export default function App() {
     else if (activeRef.current?.kind === 'note') await loadNote(activeRef.current.id) // the first load failed
   }
 
-  useLivePolling()
-  useLiveChanges(() => {
-    loadTopLevel()
-    if (activeEntity?.kind === 'list') loadItems(activeEntity.id)
-    reloadActiveNote()
-  })
+  useLiveConnection()
+  useLiveChanges(() => Promise.all([
+    loadTopLevel(),
+    activeEntity?.kind === 'list' && loadItems(activeEntity.id),
+    reloadActiveNote(),
+  ]))
 
   // Text that could not be saved is tried again, also for notes no longer open.
   useEffect(() => {

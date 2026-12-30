@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import database
+import live
 from ha_client import get_ha_timezone
 
 logger = logging.getLogger("lists")
@@ -135,6 +136,7 @@ async def ingress_strip(request: Request, call_next):
     ingress_path = request.headers.get("X-Ingress-Path", "")
     if ingress_path and request.url.path.startswith(ingress_path):
         request.scope["path"] = request.url.path[len(ingress_path):]
+    live.source.set(request.headers.get("X-Live-Id"))
     return await call_next(request)
 
 
@@ -154,6 +156,7 @@ from routers import board_templates
 from routers import note_templates
 
 app.include_router(health.router)
+app.include_router(live.router)
 app.include_router(folders.router)
 app.include_router(lists_router.router)
 app.include_router(items.router)
@@ -171,4 +174,5 @@ app.include_router(note_templates.router)
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8100, log_level="info")
+    uvicorn.run(app, host="0.0.0.0", port=8100, log_level="info", ws_max_size=live.MAX_TEXT,
+                timeout_graceful_shutdown=5)

@@ -16,7 +16,7 @@ export default function useTable(id) {
 
   useEffect(() => { store.refresh(); }, [store]);
   // Rows must not move under a cell being typed in; closing it refreshes too.
-  useLiveChanges(() => { if (!store.typing) store.refresh(); });
+  useLiveChanges(() => (store.typing ? null : store.refresh()));
 
   return [store, state];
 }
