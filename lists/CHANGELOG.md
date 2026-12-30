@@ -6,10 +6,28 @@
 - Lists, items, notes, boards, tables and the sidebar update by themselves within a few seconds when someone else changes them
 - Several people can write in the same note at once. Changes in different places are merged, and if two people change the same spot both versions are kept. Notes now save while you type
 - When two people edit a table at the same time, both edits are kept
-- Search finds text in tables
+- Search finds lists, tasks and text in tables too, and picking a task opens it in its list. Things in archived folders are left out
 - The sidebar is easier to read: a search field and one New button at the top, the other tools by name under More, and each folder's contents indented below it. Point at a folder or an item for its + and ⋯ buttons
 - A duplicated list, note or board card on a board no longer shows as deleted until the board is reloaded
 - Clicking an open menu in the board toolbar, such as Add list or Templates, closes it again, and so does clicking the canvas
+- Boards ask before deleting cards with text, images or files. A move, delete or new link that could not be saved shows a message, and the board goes back to what is saved
+- Boards: dragging several cards into a group takes all of them, image and file cards can be duplicated, and right-click menus close on a canvas click or Esc
+- Text typed in a task is no longer lost when a save, estimate or rewrite finishes meanwhile, or when you switch tasks. Text that could not be saved is kept and tried again
+- A due date can be typed on the keyboard; a half-typed date no longer clears it
+- AI breakdown stays with its own task when you open another one
+- Deleting a list, note, board, table or task closes its view and tab. Before, typing in a deleted note's tab could end up in another note
+- Failed actions show an error, and the error message can be closed
+- Renaming a note updates all links to it, also when an archived note has the same title, and leaves code examples alone. Links through an alias count as backlinks
+- Tags can start with letters such as ä and ö, "#12" is no longer a tag, and renaming a tag leaves link addresses and code alone
+- Note properties can have names such as "määrä" or "due date" and values such as "Call: mom" without locking the panel
+- Opening an archived daily note brings it back from the archive, and an empty title goes back to the old one
+- Undoing Claude's changes continues past one that can't be undone, and AI answers with a code block no longer fail
+- A duplicated folder's boards show the copied lists, notes, tables and boards instead of the originals
+- Lists in an archived folder no longer count as open or overdue in Home Assistant
+- An empty value sent to the API can no longer break a whole list, and entries already damaged that way are repaired on start
+- F2, Del and Ctrl+D work on the sidebar, Ctrl+F searches in a note from every mode, and Esc closes all dialogs except Compile with text in it
+- Installs on 64-bit ARM, such as a Raspberry Pi. The 32-bit systems armhf, armv7 and i386, which Home Assistant has deprecated, are no longer offered
+- Integration 0.9.28 (update this add-on first): "Clear completed" no longer stops at a task that is already gone, undoing a new list by voice is refused when it holds older tasks, voice leaves out archived lists, a deleted or archived list becomes unavailable, and a task due at midnight is on one day in the calendar
 
 ## 1.6.5
 
