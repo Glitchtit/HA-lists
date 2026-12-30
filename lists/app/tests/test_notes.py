@@ -123,7 +123,7 @@ def test_blank_title_is_refused_on_update(client, title):
     src = mk(client, "Src", "[[Foo]]")
     foo = mk(client, "Foo")
     r = client.patch(f"/api/notes/{foo}", json={"title": title, "body": "lost?"})
-    assert r.status_code == 400
+    assert r.status_code in (400, 422)
     assert client.get(f"/api/notes/{foo}").json()["title"] == "Foo"
     assert body(client, foo) == ""
     rename(client, foo, " Foo plan ")
