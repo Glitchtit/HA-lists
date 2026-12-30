@@ -114,24 +114,24 @@ def start_breakdown(body: BreakdownBody):
             raise ValueError("AI returned no subtasks")
 
         conn = get_connection()
-        # Drop AI-generated subtasks the user has not touched (still open). Ticked-off
-        # ones and ones the user renamed (PATCH sets ai_generated=0) survive a re-run.
-        conn.execute(
-            "DELETE FROM subtasks WHERE item_id = ? AND ai_generated = 1 AND status = 'open'",
-            (body.item_id,),
-        )
-        # New steps go after whatever the user kept, not over their sort_order.
-        start = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), -1) FROM subtasks WHERE item_id = ?",
-            (body.item_id,),
-        ).fetchone()[0]
-        for order, title in enumerate(subtasks):
+        with conn:  # all or nothing: a failed insert must not leave the DELETE behind
+            # Drop AI-generated subtasks the user has not touched (still open). Ticked-off
+            # ones and ones the user renamed (PATCH sets ai_generated=0) survive a re-run.
             conn.execute(
-                """INSERT INTO subtasks (item_id, title, sort_order, ai_generated)
-                   VALUES (?, ?, ?, 1)""",
-                (body.item_id, title[:500], start + 1 + order),
+                "DELETE FROM subtasks WHERE item_id = ? AND ai_generated = 1 AND status = 'open'",
+                (body.item_id,),
             )
-        conn.commit()
+            # New steps go after whatever the user kept, not over their sort_order.
+            start = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) FROM subtasks WHERE item_id = ?",
+                (body.item_id,),
+            ).fetchone()[0]
+            for order, title in enumerate(subtasks):
+                conn.execute(
+                    """INSERT INTO subtasks (item_id, title, sort_order, ai_generated)
+                       VALUES (?, ?, ?, 1)""",
+                    (body.item_id, title[:500], start + 1 + order),
+                )
         jobs.append_log(task_id, f"Created {len(subtasks)} subtasks")
         jobs.finalize(task_id, result={"item_id": body.item_id, "subtasks": subtasks})
 
@@ -189,32 +189,32 @@ def start_compile(body: CompileBody):
             raise ValueError(f"Unexpected AI response shape: {result!r}")
 
         conn = get_connection()
-        # Find the current max sort_order so new items append to the end.
-        row = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), -1) AS m FROM items WHERE list_id = ?",
-            (body.list_id,),
-        ).fetchone()
-        next_order = (row["m"] if row["m"] is not None else -1) + 1
+        with conn:
+            # Find the current max sort_order so new items append to the end.
+            row = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) AS m FROM items WHERE list_id = ?",
+                (body.list_id,),
+            ).fetchone()
+            next_order = (row["m"] if row["m"] is not None else -1) + 1
 
-        created: list[dict] = []
-        for entry in parsed:
-            if isinstance(entry, str):
-                title, notes = entry, ""
-            elif isinstance(entry, dict):
-                title = str(entry.get("title", "")).strip()
-                notes = str(entry.get("notes") or "").strip()
-            else:
-                continue
-            if not title:
-                continue
-            cursor = conn.execute(
-                """INSERT INTO items (list_id, title, notes, sort_order)
-                   VALUES (?, ?, ?, ?)""",
-                (body.list_id, title[:500], notes, next_order),
-            )
-            created.append({"id": cursor.lastrowid, "title": title})
-            next_order += 1
-        conn.commit()
+            created: list[dict] = []
+            for entry in parsed:
+                if isinstance(entry, str):
+                    title, notes = entry, ""
+                elif isinstance(entry, dict):
+                    title = str(entry.get("title", "")).strip()
+                    notes = str(entry.get("notes") or "").strip()
+                else:
+                    continue
+                if not title:
+                    continue
+                cursor = conn.execute(
+                    """INSERT INTO items (list_id, title, notes, sort_order)
+                       VALUES (?, ?, ?, ?)""",
+                    (body.list_id, title[:500], notes, next_order),
+                )
+                created.append({"id": cursor.lastrowid, "title": title})
+                next_order += 1
         jobs.append_log(task_id, f"Created {len(created)} items")
         jobs.finalize(task_id, result={"list_id": body.list_id, "items": created})
 

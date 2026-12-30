@@ -104,13 +104,21 @@ def _call_claude(prompt: str, api_key: str, model: str) -> tuple[str, dict]:
 
 
 def _extract_json(text: str) -> str:
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
-    if fence:
-        return fence.group(1)
-    match = re.search(r"(\{[\s\S]*\}|\[[\s\S]*\])", text)
-    if match:
-        return match.group(1)
-    return text.strip()
+    """The JSON in an answer that may be wrapped in a code fence or prose.
+    The answer as it is comes first: its text may hold a code fence itself."""
+    for pattern in (
+        r"([\s\S]*)",
+        r"```(?:json)?\s*([\[{][\s\S]*?[\]}])\s*```",
+        r"(\{[\s\S]*\}|\[[\s\S]*\])",
+    ):
+        match = re.search(pattern, text)
+        if match:
+            try:
+                json.loads(match.group(1))
+                return match.group(1)
+            except ValueError:
+                pass
+    return text
 
 
 def _status(exc: Exception) -> int | None:

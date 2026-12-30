@@ -28,7 +28,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_CACHE_TTL_SEC = 600  # 10 minutes
 _lock = threading.Lock()
 _cached: dict[str, Any] | None = None
 _cached_mtime: float = 0.0
@@ -72,7 +71,7 @@ def invalidate_cache() -> None:
         _cached_mtime = 0.0
 
 
-def get_ai_config(*, force_refresh: bool = False) -> dict[str, Any]:
+def get_ai_config() -> dict[str, Any]:
     """Return the AI provider config read from the add-on options file.
 
     Caches the result until ``invalidate_cache()`` is called or the options
@@ -91,7 +90,7 @@ def get_ai_config(*, force_refresh: bool = False) -> dict[str, Any]:
         current_mtime = 0.0
 
     with _lock:
-        if not force_refresh and _cached is not None and current_mtime == _cached_mtime:
+        if _cached is not None and current_mtime == _cached_mtime:
             return dict(_cached)
 
     opts = _read_options()

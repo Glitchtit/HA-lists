@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import logging
 import secrets
 from typing import Any
+
+from fastapi import HTTPException
 
 from database import get_connection
 from models import NoteCreate, NoteUpdate
 from routers import notes, search
+
+logger = logging.getLogger(__name__)
 
 _MAX_DIFF_LINES = 400
 
@@ -321,7 +326,8 @@ async def undo(changes: list[dict], *, only: str | None, force: bool) -> list[di
     """Undo ``changes`` (or just the one with id ``only``), newest first.
 
     A note that was changed since is reported as a conflict and left alone
-    unless ``force`` is set. Undone changes are marked in place.
+    unless ``force`` is set. One that cannot be undone is reported as failed
+    and does not stop the others. Undone changes are marked in place.
     """
     results = []
     for c in reversed(changes):
@@ -334,7 +340,14 @@ async def undo(changes: list[dict], *, only: str | None, force: bool) -> list[di
         if not force and any(row[k] != v for k, v in c["after"].items()):
             results.append({"id": c["id"], "status": "conflict", "message": "The note was changed later. Undoing now also drops those later changes"})
             continue
-        await notes.update_note(c["note_id"], NoteUpdate(**c["before"]))
+        try:
+            await notes.update_note(c["note_id"], NoteUpdate(**c["before"]))
+        except Exception as exc:
+            get_connection().rollback()
+            logger.warning("Could not undo change %s: %s", c["id"], exc)
+            reason = exc.detail if isinstance(exc, HTTPException) else exc
+            results.append({"id": c["id"], "status": "failed", "message": f"Could not undo this change: {reason}"})
+            continue
         c["undone"] = True
         results.append({"id": c["id"], "status": "undone"})
     return results

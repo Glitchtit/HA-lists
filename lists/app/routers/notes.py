@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Iterator
 from datetime import date as date_cls, datetime
 
 from fastapi import APIRouter, HTTPException
@@ -12,7 +13,7 @@ from database import get_connection
 from models import BacklinkEntry, Note, NoteCreate, NoteUpdate
 from routers._crud import apply_update, coerce_bool_cols
 from routers._duplicate import duplicate_note as _duplicate_note
-from routers._wikilinks import extract_wikilinks
+from routers._wikilinks import extract_wikilinks, is_linkable, mask_code, rename_links
 
 router = APIRouter(prefix="/api/notes", tags=["notes"])
 
@@ -44,6 +45,33 @@ def _sync_links(conn: sqlite3.Connection, note_id: int, body: str) -> None:
             "VALUES (?, ?, ?)",
             (note_id, target, kind),
         )
+
+
+def _link_names(conn: sqlite3.Connection, note_id: int) -> list[str]:
+    """The names a link can reach this note by: its title, and its aliases
+    except those another active note has as its title (the title wins)."""
+    return [r[0] for r in conn.execute(
+        """SELECT title FROM notes WHERE id = :id
+           UNION
+           SELECT alias FROM note_aliases a WHERE note_id = :id AND NOT EXISTS (
+               SELECT 1 FROM notes n WHERE ulower(n.title) = ulower(a.alias)
+                                  AND n.id != :id AND n.archived = 0)""",
+        {"id": note_id},
+    )]
+
+
+def _resolve(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:
+    """The note ``[[name]]`` opens: active before archived, then title before alias."""
+    return conn.execute(
+        """SELECT id, title, icon, COALESCE(archived, 0) AS archived, 0 AS by_alias
+             FROM notes WHERE ulower(title) = ulower(:name)
+           UNION ALL
+           SELECT n.id, n.title, n.icon, COALESCE(n.archived, 0), 1
+             FROM note_aliases a JOIN notes n ON n.id = a.note_id
+            WHERE ulower(a.alias) = ulower(:name)
+            ORDER BY archived, by_alias, id LIMIT 1""",
+        {"name": name},
+    ).fetchone()
 
 
 def _snippet_for(body: str, target: str, max_len: int = 120) -> str:
@@ -145,11 +173,13 @@ async def get_or_create_daily_note(date: str | None = None, folder_id: int | Non
 
     conn = get_connection()
     row = conn.execute(
-        "SELECT id FROM notes WHERE ulower(title) = ulower(?)"
+        "SELECT id, archived FROM notes WHERE ulower(title) = ulower(?)"
         " ORDER BY COALESCE(archived, 0), id LIMIT 1",
         (iso,),
     ).fetchone()
     if row:
+        if row["archived"]:  # hidden everywhere: opening the day brings it back
+            apply_update(conn, "notes", row["id"], {"archived": 0})
         return await get_note(row["id"])
 
     if folder_id is not None and not conn.execute(
@@ -167,62 +197,61 @@ async def get_or_create_daily_note(date: str | None = None, folder_id: int | Non
     return await get_note(note_id)
 
 
-_TAG_RE = re.compile(r"(?<![\w/])#([A-Za-z0-9][\w/-]{0,49})")
-_FENCE_RE = re.compile(r"```[\s\S]*?```")
+# Letters of any language, digits, _, - and /, but not only digits ("issue #12").
+_TAG = r"(?!\d+(?![\w/-]))[^\W_][\w/-]*"
+_INLINE_TAG_RE = re.compile(rf"(?<![\w/])#({_TAG})")
+# Where a # is part of an address: [text](target), [[target and URLs.
+_ADDRESS_RE = re.compile(
+    r"\]\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)|\[\[[^\]|\n]*|\b\w+://\S+"
+)
 _FRONTMATTER_RE = re.compile(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n?")
 
 
-def _extract_tags_from_body(body: str) -> set[str]:
-    """Extract Obsidian-style #tags from a note body.
+def _tag_spans(body: str) -> Iterator[tuple[int, int]]:
+    """Where each tag's name stands in ``body``, in order.
 
-    Considers both inline hashtags and the ``tags:`` frontmatter field
-    (in either flow or block-list form). Skips fenced code blocks so
-    ``# python`` syntax doesn't yield bogus tags.
+    Finds inline ``#tags`` outside code and link addresses, and the values of
+    the ``tags:`` frontmatter field (comma-separated, flow list or block list).
     """
-    tags: set[str] = set()
-    if not body:
-        return tags
+    start = 0
     front = _FRONTMATTER_RE.match(body)
     if front:
-        in_tags_block = False
-        for raw_line in front.group(1).splitlines():
-            stripped = raw_line.strip()
-            if not stripped or stripped.startswith("#"):
+        start = front.end()
+        pos = front.start(1)
+        in_list = False
+        for line in front[1].splitlines(keepends=True):
+            line_at, pos = pos, pos + len(line)
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            if stripped.startswith("tags:") or stripped.startswith("tag:"):
-                rest = stripped.split(":", 1)[1].strip()
-                if rest.startswith("[") and rest.endswith("]"):
-                    for piece in rest[1:-1].split(","):
-                        v = piece.strip().strip("'\"")
-                        if v:
-                            tags.add(v.lstrip("#"))
-                    in_tags_block = False
-                elif rest == "":
-                    in_tags_block = True
-                else:
-                    tags.add(rest.strip("'\"").lstrip("#"))
-                    in_tags_block = False
-            elif in_tags_block and stripped.startswith("-"):
-                v = stripped.lstrip("-").strip().strip("'\"")
-                if v:
-                    tags.add(v.lstrip("#"))
-            else:
-                in_tags_block = False
-        body = body[front.end():]
-    body_no_code = _FENCE_RE.sub(" ", body)
-    for m in _TAG_RE.finditer(body_no_code):
-        tags.add(m.group(1))
-    return tags
+            key = re.match(r"\s*tags?:", line)
+            item = re.match(r"\s*-+", line) if in_list else None
+            if not (key or item):
+                in_list = False
+                continue
+            at = (key or item).end()
+            value = re.split(r"\s#\s", line[at:], maxsplit=1)[0]  # drop a comment
+            if key:
+                in_list = not value.strip()
+            for m in re.finditer(r"[^,\[\]]+", value):
+                name = m[0].strip(" \t\r\n'\"").lstrip("#")
+                if name:
+                    i = line_at + at + m.start() + m[0].index(name)
+                    yield i, i + len(name)
+    text = _ADDRESS_RE.sub(lambda m: "\n" * len(m[0]), mask_code(body[start:]))
+    for m in _INLINE_TAG_RE.finditer(text):
+        yield start + m.start(1), start + m.end(1)
+
+
+def _extract_tags_from_body(body: str) -> set[str]:
+    return {body[i:j] for i, j in _tag_spans(body)}
 
 
 @router.post("/tags/rename")
 async def rename_tag(body: dict):
     """Bulk-rename ``#old`` → ``#new`` across every non-archived note body.
 
-    Updates both inline hashtags (word-boundary safe; respects fenced code
-    blocks) and the frontmatter ``tags:`` field (both flow and block list
-    forms). Returns ``{"updated": N}`` — number of notes touched. The new
-    tag value is also validated (alphanumerics + ``_-/``).
+    Renames exactly what ``GET /tags`` lists. Returns ``{"updated": N}`` —
+    number of notes touched.
     """
     old = str(body.get("old", "")).strip().lstrip("#")
     new = str(body.get("new", "")).strip().lstrip("#")
@@ -230,71 +259,20 @@ async def rename_tag(body: dict):
         raise HTTPException(400, "old and new must be non-empty")
     if old == new:
         return {"updated": 0}
-    if not re.fullmatch(r"[A-Za-z0-9][\w/-]*", new):
-        raise HTTPException(400, "new tag may only contain letters, digits, _, -, /")
+    if not re.fullmatch(_TAG, new):
+        raise HTTPException(
+            400, "new tag may only contain letters, digits, _, -, / and can't be just a number"
+        )
     conn = get_connection()
-    inline_re = re.compile(rf"(?<![\w/])#{re.escape(old)}(?![\w/-])")
     updated = 0
     for r in conn.execute(
         "SELECT id, body FROM notes WHERE archived = 0 AND body LIKE ?",
         (f"%{old}%",),
     ).fetchall():
-        original = r["body"] or ""
-        # Inline hashtags (skip fenced code blocks)
-        def _rewrite_outside_fences(text: str) -> str:
-            pieces = _FENCE_RE.split(text)
-            fences = _FENCE_RE.findall(text)
-            out_parts = []
-            for i, piece in enumerate(pieces):
-                out_parts.append(inline_re.sub(f"#{new}", piece))
-                if i < len(fences):
-                    out_parts.append(fences[i])
-            return "".join(out_parts)
-        new_body = _rewrite_outside_fences(original)
-        # Frontmatter tags: substitute by parsing-aware regex on the YAML block
-        front = _FRONTMATTER_RE.match(new_body)
-        if front:
-            yaml_block = front.group(1)
-            # Substitute `old` only on the `tags:`/`tag:` key line (flow list or
-            # scalar value) and its block-list bullet lines — not other keys.
-            # Whole tags only (`home-work`, `work-log` stay); any `#`/quotes
-            # around the tag are outside the match and survive.
-            item_re = re.compile(rf"(?<![\w/-]){re.escape(old)}(?![\w/-])")
-            key_re = re.compile(r"^(tags|tag):(.*)$")
-            bullet_re = re.compile(r"^(\s*)-(\s*)(.*)$")
-            lines = yaml_block.split("\n")
-            out_lines = []
-            li = 0
-            while li < len(lines):
-                km = key_re.match(lines[li])
-                if km:
-                    value = item_re.sub(new, km.group(2))
-                    out_lines.append(f"{km.group(1)}:{value}")
-                    li += 1
-                    if not value.strip():
-                        # Empty value: rewrite following `- item` block-list lines
-                        # (blank and comment lines don't end it, as in
-                        # _extract_tags_from_body).
-                        while li < len(lines):
-                            stripped = lines[li].strip()
-                            if not stripped or stripped.startswith("#"):
-                                out_lines.append(lines[li])
-                                li += 1
-                                continue
-                            bm = bullet_re.match(lines[li])
-                            if not bm:
-                                break
-                            item_text = item_re.sub(new, bm.group(3))
-                            out_lines.append(
-                                f"{bm.group(1)}-{bm.group(2)}{item_text}"
-                            )
-                            li += 1
-                    continue
-                out_lines.append(lines[li])
-                li += 1
-            yaml_block_new = "\n".join(out_lines)
-            if yaml_block_new != yaml_block:
-                new_body = new_body[:front.start(1)] + yaml_block_new + new_body[front.end(1):]
+        original = new_body = r["body"] or ""
+        for i, j in reversed(list(_tag_spans(original))):
+            if original[i:j] == old:
+                new_body = new_body[:i] + new + new_body[j:]
         if new_body != original:
             conn.execute(
                 "UPDATE notes SET body = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -368,11 +346,10 @@ async def query_notes(body: dict):
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     sql += f" ORDER BY {order_clause} LIMIT ?"
-    params.append(limit * 4 if tag else limit)
-    rows = conn.execute(sql, params).fetchall()
+    params.append(-1 if tag else limit)  # tags are only known after reading the body
 
     out = []
-    for r in rows:
+    for r in conn.execute(sql, params):
         if tag is not None:
             tags = {t.lower() for t in _extract_tags_from_body(r["body"] or "")}
             if tag not in tags:
@@ -408,8 +385,8 @@ async def get_vault_stats():
     for r in conn.execute("SELECT body FROM notes WHERE archived = 0").fetchall():
         body = r["body"] or ""
         chars += len(body)
-        # Strip code fences for a slightly fairer word count
-        stripped = _FENCE_RE.sub(" ", body)
+        # Strip code for a slightly fairer word count
+        stripped = mask_code(body)
         words += sum(1 for _ in re.finditer(r"\S+", stripped))
         for t in _extract_tags_from_body(body):
             tag_set.add(t)
@@ -480,25 +457,11 @@ async def get_note_graph():
 async def resolve_note(title: str):
     """Case-insensitive title-or-alias lookup; returns ``{"note_id": …}`` or 404.
 
-    Falls back to ``note_aliases`` if no title matches, so wikilinks like
+    Falls back to ``note_aliases`` if no active title matches, so wikilinks like
     ``[[Alt Name]]`` jump to the canonical note when registered as an alias.
     """
     conn = get_connection()
-    row = conn.execute(
-        "SELECT id FROM notes WHERE ulower(title) = ulower(?)"
-        " ORDER BY COALESCE(archived, 0), id LIMIT 1",
-        (title,),
-    ).fetchone()
-    if not row:
-        row = conn.execute(
-            """SELECT n.id AS id
-                 FROM note_aliases a
-                 JOIN notes n ON n.id = a.note_id
-                WHERE ulower(a.alias) = ulower(?)
-                ORDER BY COALESCE(n.archived, 0), n.id
-                LIMIT 1""",
-            (title,),
-        ).fetchone()
+    row = _resolve(conn, title)
     if not row:
         raise HTTPException(404, "Note not found")
     return {"note_id": row["id"]}
@@ -557,20 +520,7 @@ async def get_outgoing_links(note_id: int):
     out = []
     for r in rows:
         title = r["target_title"]
-        match = conn.execute(
-            "SELECT id, title, icon FROM notes WHERE ulower(title) = ulower(?)"
-            " ORDER BY COALESCE(archived, 0), id LIMIT 1",
-            (title,),
-        ).fetchone()
-        if not match:
-            alias = conn.execute(
-                """SELECT n.id, n.title, n.icon FROM note_aliases a
-                     JOIN notes n ON n.id = a.note_id
-                    WHERE ulower(a.alias) = ulower(?)
-                    ORDER BY COALESCE(n.archived, 0), n.id LIMIT 1""",
-                (title,),
-            ).fetchone()
-            match = alias
+        match = _resolve(conn, title)
         out.append({
             "target_title": title,
             "link_type": r["link_type"],
@@ -592,21 +542,17 @@ async def get_unlinked_mentions(note_id: int):
     *could* be linked.
     """
     conn = get_connection()
-    target = conn.execute("SELECT title FROM notes WHERE id = ?", (note_id,)).fetchone()
-    if not target:
+    titles = _link_names(conn, note_id)
+    if not titles:
         raise HTTPException(404, "Note not found")
 
-    titles = {target["title"]}
-    for r in conn.execute(
-        "SELECT alias FROM note_aliases WHERE note_id = ?", (note_id,)
-    ).fetchall():
-        titles.add(r["alias"])
-
-    already = {
-        (row["source_note_id"], (row["target_title"] or "").lower())
+    names = {t.lower() for t in titles}
+    linked = {
+        row["source_note_id"]
         for row in conn.execute(
             "SELECT source_note_id, target_title FROM note_links"
         ).fetchall()
+        if row["target_title"].lower() in names
     }
 
     out: list[BacklinkEntry] = []
@@ -615,7 +561,7 @@ async def get_unlinked_mentions(note_id: int):
         "SELECT id, title, body FROM notes WHERE id != ? AND archived = 0",
         (note_id,),
     ).fetchall():
-        if row["id"] in seen_source:
+        if row["id"] in seen_source or row["id"] in linked:
             continue
         body = row["body"] or ""
         lowered = body.lower()
@@ -631,8 +577,6 @@ async def get_unlinked_mentions(note_id: int):
             pat = re.compile(rf"\b{re.escape(t)}\b", re.IGNORECASE)
             hits = [m for m in pat.finditer(body) if not _in_bracket(m.start())]
             if not hits:
-                continue
-            if (row["id"], t.lower()) in already:
                 continue
             idx = hits[0].start()
             start = max(0, idx - 60)
@@ -710,6 +654,10 @@ async def update_note(note_id: int, body: NoteUpdate):
     base_body = raw.pop("base_body", None)
     if base_body is not None and base_body != (existing["body"] or ""):
         raise HTTPException(409, "The note was changed somewhere else")
+    if "title" in raw:
+        raw["title"] = (raw["title"] or "").strip()
+        if not raw["title"]:
+            raise HTTPException(400, "title must not be empty")
     for k, v in raw.items():
         if k in ("pinned", "archived"):
             updates[k] = 1 if v else 0
@@ -725,76 +673,45 @@ async def update_note(note_id: int, body: NoteUpdate):
     if "body" in raw:
         _sync_links(conn, note_id, raw["body"] or "")
     new_title = raw.get("title")
-    # Links keep pointing at old_title while another note still has it
+    # Links keep pointing at old_title while another active note still has it
     # (e.g. the original after a folder copy).
     if new_title and new_title != old_title and old_title and not conn.execute(
-        "SELECT 1 FROM notes WHERE ulower(title) = ulower(?) AND id != ?",
+        "SELECT 1 FROM notes WHERE ulower(title) = ulower(?) AND id != ? AND archived = 0",
         (old_title, note_id),
     ).fetchone():
-        _rename_wikilinks(conn, old_title, new_title, exclude_note_id=note_id)
+        _rename_wikilinks(conn, note_id, old_title, new_title)
     conn.commit()
     return await get_note(note_id)
 
 
-_LINK_REGEX_CACHE: dict[str, re.Pattern[str]] = {}
-
-
-def _link_re_for(old_title: str) -> re.Pattern[str]:
-    if old_title not in _LINK_REGEX_CACHE:
-        _LINK_REGEX_CACHE[old_title] = re.compile(
-            r"(!?)\[\[" + re.escape(old_title) + r"((?:#[^\]|]*)?)(?:\|([^\]]+))?\]\]",
-            re.IGNORECASE,
-        )
-    return _LINK_REGEX_CACHE[old_title]
-
-
 def _rename_wikilinks(
-    conn: sqlite3.Connection,
-    old_title: str,
-    new_title: str,
-    *,
-    exclude_note_id: int | None = None,
+    conn: sqlite3.Connection, note_id: int, old_title: str, new_title: str
 ) -> None:
-    """Rewrite ``[[Old Title]]`` / ``![[Old Title]]`` / ``[[Old Title|alias]]``
-    references in every note's body and every board card's body to point at
-    ``new_title``.
+    """Point every link to ``old_title``, in notes and board cards, at ``new_title``.
 
-    Preserves the alias half (``|alias``) and any heading anchor (``#Heading``)
-    so links like ``[[Foo|alt]]`` become ``[[NewFoo|alt]]``.
+    No link can hold some titles (``C# tips``, ``A|B``). Links then stay as
+    they are and the old title becomes an alias of the note, so they still work.
     """
-    if old_title == new_title or not old_title:
-        return
-    pat = _link_re_for(old_title)
-
-    def _sub(m: re.Match[str]) -> str:
-        prefix, anchor, alias = m.group(1), m.group(2) or "", m.group(3)
-        inside = new_title + anchor + (f"|{alias}" if alias else "")
-        return f"{prefix}[[{inside}]]"
-
-    rows = conn.execute("SELECT id, body FROM notes WHERE body LIKE ?",
-                        (f"%[[%",)).fetchall()
-    for r in rows:
-        if exclude_note_id is not None and r["id"] == exclude_note_id:
-            continue
-        new_body = pat.sub(_sub, r["body"] or "")
-        if new_body != (r["body"] or ""):
-            conn.execute(
-                "UPDATE notes SET body = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (new_body, r["id"]),
-            )
-            _sync_links(conn, r["id"], new_body)
-
-    card_rows = conn.execute(
-        "SELECT id, body FROM board_nodes WHERE kind = 'card' AND body LIKE ?",
-        ('%[[%',),
-    ).fetchall()
-    for r in card_rows:
-        new_body = pat.sub(_sub, r["body"] or "")
-        if new_body != (r["body"] or ""):
-            conn.execute(
-                "UPDATE board_nodes SET body = ? WHERE id = ?",
-                (new_body, r["id"]),
-            )
+    linkable = is_linkable(new_title)
+    for table, where in (("notes", "1"), ("board_nodes", "kind = 'card'")):
+        for r in conn.execute(
+            f"SELECT id, body FROM {table} WHERE {where} AND body LIKE '%[[%'"
+        ).fetchall():
+            new_body = rename_links(r["body"], old_title, new_title)
+            if new_body == r["body"]:
+                continue
+            if not linkable:
+                conn.execute(
+                    "INSERT OR IGNORE INTO note_aliases (note_id, alias) VALUES (?, ?)",
+                    (note_id, old_title),
+                )
+                return
+            conn.execute(f"UPDATE {table} SET body = ? WHERE id = ?", (new_body, r["id"]))
+            if table == "notes":
+                conn.execute(
+                    "UPDATE notes SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", (r["id"],)
+                )
+                _sync_links(conn, r["id"], new_body)
 
 
 @router.delete("/{note_id}", status_code=204)
@@ -817,28 +734,28 @@ async def duplicate_note(note_id: int):
 @router.get("/{note_id}/backlinks", response_model=list[BacklinkEntry])
 async def get_backlinks(note_id: int):
     conn = get_connection()
-    target = conn.execute(
-        "SELECT title FROM notes WHERE id = ?", (note_id,)
-    ).fetchone()
-    if not target:
+    names = _link_names(conn, note_id)
+    if not names:
         raise HTTPException(404, "Note not found")
-    target_title = target["title"]
 
+    # One entry per note and kind, also when it links by title and by alias.
     rows = conn.execute(
-        """SELECT n.id AS note_id, n.title AS title, n.body AS body, nl.link_type AS link_type
-             FROM note_links nl
-             JOIN notes n ON n.id = nl.source_note_id
-            WHERE ulower(nl.target_title) = ulower(?)
-              AND n.id != ?
-         ORDER BY n.id ASC""",
-        (target_title, note_id),
+        f"""SELECT n.id AS note_id, n.title AS title, n.body AS body,
+                   nl.link_type AS link_type, nl.target_title AS target_title
+              FROM note_links nl
+              JOIN notes n ON n.id = nl.source_note_id
+             WHERE ulower(nl.target_title) IN ({", ".join(["?"] * len(names))})
+               AND n.id != ?
+          GROUP BY n.id, nl.link_type
+          ORDER BY n.id ASC""",
+        (*(name.lower() for name in names), note_id),
     ).fetchall()
 
     return [
         BacklinkEntry(
             note_id=r["note_id"],
             title=r["title"],
-            snippet=_snippet_for(r["body"] or "", target_title),
+            snippet=_snippet_for(r["body"] or "", r["target_title"]),
             link_type=r["link_type"],
         )
         for r in rows

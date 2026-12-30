@@ -124,3 +124,18 @@ def test_claude_refusal_is_not_retried_and_the_sdk_does_not_retry_either(monkeyp
     assert seen["client_kwargs"]["max_retries"] == 0   # one retry loop, ours
     assert "HTTP 404" in str(err.value) and "model: retired-claude" in str(err.value)
     assert "SECRET-KEY" not in str(err.value)
+
+
+@pytest.mark.parametrize("answer", [
+    '{"text": "Run:\\n```bash\\nls\\n```\\nThanks"}',
+    '```json\n{"text": "Run:\\n```bash\\nls\\n```\\nThanks"}\n```',
+    'Here you go:\n{"text": "Run:\\n```bash\\nls\\n```\\nThanks"}',
+    'See [1]:\n```json\n{"text": "Run:\\n```bash\\nls\\n```\\nThanks"}\n```\nEnjoy {it}',
+    '```json\n{"text": "Run:\\n```bash\\nls\\n```\\nThanks"}```\nEnjoy {it}',
+])
+def test_an_answer_with_a_code_block_in_its_text_is_read_at_once(monkeypatch, answer):
+    calls = []
+    monkeypatch.setattr(provider, "_call_claude", lambda *a: (calls.append(1), (answer, {}))[1])
+    monkeypatch.setattr(provider.time, "sleep", lambda s: None)
+    got = provider.call_ai_json("hi", cfg={**_CFG, "provider": "claude"})
+    assert got == {"text": "Run:\n```bash\nls\n```\nThanks"} and calls == [1]

@@ -924,7 +924,6 @@ class TestNotes:
         assert "[[Renamed|alt]]" in x["body"]
         assert "![[Renamed]]" in x["body"]
         assert "[[Renamed#Sec]]" in x["body"]
-        # The renamed note's own body must be untouched
         a_after = client.get(f"/api/notes/{a}").json()
         assert a_after["title"] == "Renamed"
 

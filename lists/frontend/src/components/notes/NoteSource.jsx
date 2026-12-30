@@ -91,7 +91,7 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
         }
         // Tag trigger: #word at start or after whitespace, not inside [[…
         if (!handled && onTagAutocompleteRef.current) {
-          const hashMatch = /(^|\s)#([A-Za-z0-9][\w/-]*)$/.exec(before);
+          const hashMatch = /(^|\s)#([\p{L}\p{N}][\p{L}\p{N}_/-]*)$/u.exec(before);
           if (hashMatch) {
             const offsetInBefore = hashMatch.index + (hashMatch[1] ? 1 : 0);
             const from = lineStart + offsetInBefore;

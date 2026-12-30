@@ -70,7 +70,8 @@ export default function NoteEditor({
 
   const commitTitle = () => {
     if (!note || draftTitle === null) return;
-    if (draftTitle !== (note.title || '')) onChange && onChange({ title: draftTitle });
+    const title = draftTitle.trim();
+    if (title && title !== (note.title || '')) onChange && onChange({ title });
     else setDraftTitle(null);
   };
 

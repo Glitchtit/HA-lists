@@ -441,3 +441,27 @@ def test_breakdown_empty_answer_keeps_existing_steps(client, ai_env):
 
     subs = client.get(f"/api/subtasks/?item_id={item['id']}").json()
     assert [s["title"] for s in subs] == ["Book van", "Pack books"]
+
+
+def test_breakdown_that_fails_halfway_keeps_the_old_steps(client, ai_env):
+    lst = client.post("/api/lists/", json={"name": "P"}).json()
+    item = client.post("/api/items/", json={"list_id": lst["id"], "title": "Move house"}).json()
+    _breakdown_run(client, ai_env, item["id"], ["Book van"])
+
+    # SQLite cannot store half a surrogate pair, so the second insert fails.
+    job = _breakdown_run(client, ai_env, item["id"], ["ok", "bad \ud83d"])
+    assert job["status"] == "error"
+
+    client.post("/api/lists/", json={"name": "the next commit"})
+    subs = client.get(f"/api/subtasks/?item_id={item['id']}").json()
+    assert [s["title"] for s in subs] == ["Book van"]
+
+
+def test_compile_that_fails_halfway_adds_nothing(client, ai_env):
+    from ai import provider
+    lst = client.post("/api/lists/", json={"name": "P"}).json()
+    ai_env.setattr(provider, "call_ai_json", lambda *a, **k: {"items": ["ok", "bad \ud83d"]})
+    r = client.post("/api/ai/compile", json={"list_id": lst["id"], "brain_dump": "x"})
+    assert _poll(client, r.json()["task_id"])["status"] == "error"
+    client.post("/api/lists/", json={"name": "the next commit"})
+    assert client.get(f"/api/items/?list_id={lst['id']}").json() == []

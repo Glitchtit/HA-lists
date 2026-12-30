@@ -91,7 +91,3 @@ def formalize_prompt(text: str, tone: str) -> str:
         "Reply with this exact JSON shape and nothing else:\n"
         '{"text": "…"}'
     )
-
-
-def available_tones() -> list[str]:
-    return list(_TONES.keys())
