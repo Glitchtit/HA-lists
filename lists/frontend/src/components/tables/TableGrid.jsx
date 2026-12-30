@@ -1,0 +1,415 @@
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import ContextMenu from '../ContextMenu';
+import useTable from './useTable';
+import { colName, evaluate, format, FormulaError } from './formula';
+import {
+  MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, insertCols, insertRows,
+  parseTsv, pasteBlock, setBlock, setColWidth, toTsv,
+} from './grid';
+import './tables.css';
+
+const ROW_H = 28; // keep in step with tables.css
+const HEAD_W = 44;
+const MIN_COL_W = 40;
+const MAX_COL_W = 1000;
+
+// The last cells copied in this browser tab, so formulas survive copy and paste.
+let clip = null;
+
+const clamp = (n, max) => Math.max(0, Math.min(max, n));
+const isInput = (e) => e.target.tagName === 'INPUT';
+
+export default function TableGrid({ tableId }) {
+  const [store, { data, error, missing, unsaved, notice }] = useTable(tableId);
+  // r/c is the active cell, r2/c2 the opposite corner of the selection.
+  const [selection, setSelection] = useState({ r: 0, c: 0, r2: 0, c2: 0 });
+  const [edit, setEdit] = useState(null); // { r, c, value, bar }
+  const [menu, setMenu] = useState(null);
+  const [limit, setLimit] = useState(null);
+  const [resize, setResize] = useState(null); // { c, width }
+  const [view, setView] = useState({ top: 0, height: 600 });
+  const editRef = useRef(null); // the same as `edit`, readable from late blur events
+  const scrollRef = useRef(null);
+  const barRef = useRef(null);
+  const dragging = useRef(false);
+  const uid = useId();
+
+  const values = useMemo(() => (data ? evaluate(data.cells) : null), [data?.cells]);
+
+  const changeEdit = (next) => { editRef.current = next; setEdit(next); };
+
+  const finish = (save) => {
+    const e = editRef.current;
+    if (!e) return;
+    changeEdit(null);
+    if (save) store.apply((d) => (d.cells[e.r]?.[e.c] === undefined ? d : setBlock(d, e.r, e.c, [[e.value]])));
+  };
+
+  // Leaving the page keeps what was being typed.
+  useEffect(() => () => finish(true), [store]);
+
+  const loaded = !!data;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setView((v) => ({ ...v, height: el.clientHeight })));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loaded]);
+
+  // Keep the caret where it belongs after a click added a cell reference.
+  useLayoutEffect(() => {
+    if (edit?.caret === undefined) return;
+    const input = edit.bar ? barRef.current : scrollRef.current?.querySelector('.tg-editor');
+    input?.setSelectionRange(edit.caret, edit.caret);
+  }, [edit]);
+
+  if (missing) return <div className="tg-message">This table was deleted.</div>;
+  if (!data) return <div className="tg-message">{error ? `Could not load the table: ${error}` : 'Loading table…'}</div>;
+
+  const rows = data.cells.length;
+  const cols = data.col_widths.length;
+  const widths = resize
+    ? data.col_widths.map((w, c) => (c === resize.c ? resize.width : w))
+    : data.col_widths;
+  // Undo and other people's edits can shrink the table under the selection.
+  const sel = {
+    r: clamp(selection.r, rows - 1), c: clamp(selection.c, cols - 1),
+    r2: clamp(selection.r2, rows - 1), c2: clamp(selection.c2, cols - 1),
+  };
+  const box = {
+    r1: Math.min(sel.r, sel.r2), r2: Math.max(sel.r, sel.r2),
+    c1: Math.min(sel.c, sel.c2), c2: Math.max(sel.c, sel.c2),
+  };
+  const nRows = box.r2 - box.r1 + 1;
+  const nCols = box.c2 - box.c1 + 1;
+  const cellId = (r, c) => `${uid}-${r}-${c}`;
+  const show = (r, c) => {
+    const raw = data.cells[r][c];
+    return raw.startsWith('=') ? format(values[r][c]) : raw;
+  };
+
+  const reveal = (r, c) => {
+    const el = scrollRef.current;
+    const top = r * ROW_H;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + 2 * ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + 2 * ROW_H - el.clientHeight;
+    const left = widths.slice(0, c).reduce((a, b) => a + b, 0);
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (left + widths[c] + HEAD_W > el.scrollLeft + el.clientWidth) el.scrollLeft = left + widths[c] + HEAD_W - el.clientWidth;
+  };
+
+  const select = (r, c, extend = false) => {
+    const to = { r: clamp(r, rows - 1), c: clamp(c, cols - 1) };
+    setSelection(extend ? { ...sel, r2: to.r, c2: to.c } : { ...to, r2: to.r, c2: to.c });
+    reveal(to.r, to.c);
+  };
+
+  const startEdit = (value, bar = false) => changeEdit({ r: sel.r, c: sel.c, value, bar });
+
+  const apply = (op) => {
+    setLimit(null);
+    store.apply(op);
+    scrollRef.current.focus({ preventScroll: true }); // so Ctrl+Z works after a menu or button
+  };
+
+  // Refuse instead of silently cutting off what does not fit.
+  const write = (block) => {
+    if (box.r1 + block.length > MAX_ROWS || box.c1 + block[0].length > MAX_COLS) {
+      setLimit(`That does not fit: a table can have ${MAX_ROWS} rows and ${MAX_COLS} columns.`);
+      return;
+    }
+    if (block.some((row) => row.some((v) => v.length > MAX_CELL))) {
+      setLimit(`That does not fit: a cell can hold ${MAX_CELL} characters.`);
+      return;
+    }
+    apply((d) => setBlock(d, box.r1, box.c1, block));
+    setSelection({ r: box.r1, c: box.c1, r2: box.r1 + block.length - 1, c2: box.c1 + block[0].length - 1 });
+  };
+
+  const clear = () => apply((d) => setBlock(d, box.r1, box.c1, Array.from({ length: nRows }, () => Array(nCols).fill(''))));
+
+  const addRows = (at, n) => {
+    if (rows + n > MAX_ROWS) setLimit(`A table can have ${MAX_ROWS} rows.`);
+    else apply((d) => insertRows(d, at, n));
+  };
+  const addCols = (at, n) => {
+    if (cols + n > MAX_COLS) setLimit(`A table can have ${MAX_COLS} columns.`);
+    else apply((d) => insertCols(d, at, n));
+  };
+
+  // ── Keyboard ────────────────────────────────────────────
+  const onEditKey = (e) => {
+    e.stopPropagation();
+    const move = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1] }[e.key];
+    if (!move && e.key !== 'Escape') return;
+    e.preventDefault();
+    const { r, c } = editRef.current || sel;
+    finish(e.key !== 'Escape');
+    scrollRef.current.focus();
+    if (move) select(r + move[0], c + move[1]);
+  };
+
+  const onGridKey = (e) => {
+    if (isInput(e)) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const from = e.shiftKey ? { r: sel.r2, c: sel.c2 } : sel;
+    const arrow = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[key];
+    if (arrow) {
+      const by = ctrl ? MAX_ROWS : 1; // Ctrl+arrow goes to the edge
+      select(from.r + arrow[0] * by, from.c + arrow[1] * by, e.shiftKey);
+    } else if (key === 'PageUp' || key === 'PageDown') {
+      const page = Math.max(1, Math.floor(view.height / ROW_H) - 2);
+      select(from.r + (key === 'PageUp' ? -page : page), from.c, e.shiftKey);
+    } else if (key === 'Home') select(ctrl ? 0 : from.r, 0, e.shiftKey);
+    else if (key === 'End') select(ctrl ? rows - 1 : from.r, cols - 1, e.shiftKey);
+    else if (key === 'Enter') select(sel.r + (e.shiftKey ? -1 : 1), sel.c);
+    else if (key === 'Tab') {
+      const next = sel.r * cols + sel.c + (e.shiftKey ? -1 : 1);
+      if (next < 0 || next >= rows * cols) return; // let Tab leave the table
+      select(Math.floor(next / cols), next % cols);
+    } else if (key === 'F2') startEdit(data.cells[sel.r][sel.c]);
+    else if (key === 'Delete' || key === 'Backspace') clear();
+    else if (ctrl && key === 'z') { if (e.shiftKey) store.redo(); else store.undo(); }
+    else if (ctrl && key === 'y') store.redo();
+    else if (ctrl && key === 'a') setSelection({ r: 0, c: 0, r2: rows - 1, c2: cols - 1 });
+    // AltGr counts as Ctrl+Alt on Windows and types characters such as @ and €.
+    else if (e.key.length === 1 && (!(ctrl || e.altKey) || e.getModifierState('AltGraph'))) startEdit(e.key);
+    else return;
+    e.preventDefault();
+    e.stopPropagation(); // "?" and "c" are shortcuts elsewhere in the app
+  };
+
+  // ── Clipboard ───────────────────────────────────────────
+  const onCopy = (e) => {
+    if (isInput(e)) return;
+    e.preventDefault();
+    const pick = (fn) => Array.from({ length: nRows }, (_, i) =>
+      Array.from({ length: nCols }, (_x, j) => fn(box.r1 + i, box.c1 + j)));
+    const text = toTsv(pick(show));
+    const cut = e.type === 'cut';
+    clip = { text, rows: pick((r, c) => data.cells[r][c]), r: box.r1, c: box.c1, cut };
+    e.clipboardData.setData('text/plain', text);
+    if (cut) clear();
+  };
+
+  const onPaste = (e) => {
+    if (isInput(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const text = e.clipboardData.getData('text/plain').replace(/\r\n/g, '\n');
+    if (!text) return;
+    write(pasteBlock(clip?.text === text ? clip : { rows: parseTsv(text) }, box));
+  };
+
+  // ── Mouse ───────────────────────────────────────────────
+  const cellAt = (e) => {
+    const el = e.target.closest('[data-r],[data-c]');
+    if (!el || !scrollRef.current.contains(el)) return null;
+    const { r, c } = el.dataset;
+    return { r: r === undefined ? null : Number(r), c: c === undefined ? null : Number(c) };
+  };
+
+  // While a formula is being typed, clicking a cell adds its name.
+  const pickReference = (e, at) => {
+    const cur = editRef.current;
+    const input = document.activeElement;
+    if (!cur?.value.startsWith('=') || input?.tagName !== 'INPUT') return false;
+    const caret = input.selectionStart;
+    if (!/[=(,;:+\-*/^&<>]\s*$/.test(cur.value.slice(0, caret))) return false;
+    const name = `${colName(at.c)}${at.r + 1}`;
+    e.preventDefault(); // keep the focus in the input
+    changeEdit({
+      ...cur,
+      value: cur.value.slice(0, caret) + name + cur.value.slice(input.selectionEnd),
+      caret: caret + name.length,
+    });
+    return true;
+  };
+
+  const onMouseDown = (e) => {
+    if (isInput(e)) return;
+    const at = cellAt(e);
+    if (!at) return;
+    if (at.r !== null && at.c !== null && e.button === 0 && pickReference(e, at)) return;
+    finish(true);
+    const inside = (at.r === null || (at.r >= box.r1 && at.r <= box.r2))
+      && (at.c === null || (at.c >= box.c1 && at.c <= box.c2));
+    if (e.button !== 0 && inside) return; // right-click keeps the selection
+    const start = e.shiftKey ? sel : { r: at.r ?? 0, c: at.c ?? 0 };
+    if (at.r === null) setSelection({ r: 0, c: start.c, r2: rows - 1, c2: at.c });
+    else if (at.c === null) setSelection({ r: start.r, c: 0, r2: at.r, c2: cols - 1 });
+    else {
+      setSelection({ ...start, r2: at.r, c2: at.c });
+      dragging.current = e.button === 0;
+    }
+  };
+
+  const onMouseOver = (e) => {
+    if (!(e.buttons & 1)) dragging.current = false;
+    if (!dragging.current) return;
+    const at = cellAt(e);
+    if (at && at.r !== null && at.c !== null) setSelection({ ...sel, r2: at.r, c2: at.c });
+  };
+
+  const startResize = (e, c) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    const th = handle.parentElement;
+    const zoom = th.getBoundingClientRect().width / th.offsetWidth; // boards can be zoomed
+    const x0 = e.clientX;
+    let width = widths[c];
+    handle.setPointerCapture(e.pointerId);
+    handle.onpointermove = (ev) => {
+      width = Math.round(Math.max(MIN_COL_W, Math.min(MAX_COL_W, data.col_widths[c] + (ev.clientX - x0) / zoom)));
+      setResize({ c, width });
+    };
+    const end = () => {
+      handle.onpointermove = null;
+      handle.onpointerup = null;
+      handle.onpointercancel = null;
+      setResize(null);
+      if (width !== data.col_widths[c]) apply((d) => (c < d.col_widths.length ? setColWidth(d, c, width) : d));
+    };
+    handle.onpointerup = end;
+    handle.onpointercancel = end;
+  };
+
+  const plural = (n, word) => (n === 1 ? word : `${n} ${word}s`);
+  const menuItems = [
+    { label: `Insert ${plural(nRows, 'row')} above`, icon: '↑', onClick: () => addRows(box.r1, nRows) },
+    { label: `Insert ${plural(nRows, 'row')} below`, icon: '↓', onClick: () => addRows(box.r2 + 1, nRows) },
+    { label: `Insert ${plural(nCols, 'column')} left`, icon: '←', onClick: () => addCols(box.c1, nCols) },
+    { label: `Insert ${plural(nCols, 'column')} right`, icon: '→', onClick: () => addCols(box.c2 + 1, nCols) },
+    { separator: true },
+    { label: 'Clear cells', icon: '✕', hint: 'Del', onClick: clear },
+    { label: `Delete ${plural(nRows, 'row')}`, icon: '🗑️', danger: true, onClick: () => apply((d) => deleteRows(d, box.r1, nRows)) },
+    { label: `Delete ${plural(nCols, 'column')}`, icon: '🗑️', danger: true, onClick: () => apply((d) => deleteCols(d, box.c1, nCols)) },
+  ];
+
+  const first = Math.max(0, Math.floor(view.top / ROW_H) - 5);
+  const last = Math.min(rows, Math.ceil((view.top + view.height) / ROW_H) + 5);
+  const message = limit || notice;
+
+  const editorProps = {
+    value: edit?.value ?? '',
+    maxLength: MAX_CELL,
+    spellCheck: false,
+    onChange: (e) => changeEdit({ r: sel.r, c: sel.c, bar: true, ...editRef.current, value: e.target.value, caret: undefined }),
+    onKeyDown: onEditKey,
+    onBlur: () => finish(true),
+  };
+
+  return (
+    <div className="tg">
+      <div className="tg-bar">
+        <span className="tg-name">{colName(sel.c)}{sel.r + 1}</span>
+        <input
+          {...editorProps}
+          ref={barRef}
+          className="tg-formula"
+          aria-label="Cell contents"
+          placeholder="Text, number or formula, such as =SUM(A1:A5)"
+          value={edit ? edit.value : data.cells[sel.r][sel.c]}
+          onFocus={() => { if (!editRef.current) startEdit(store.getState().data.cells[sel.r][sel.c], true); }}
+        />
+        <button type="button" className="tg-btn" title="Add a row at the bottom" onClick={() => addRows(rows, 1)}>+ Row</button>
+        <button type="button" className="tg-btn" title="Add a column on the right" onClick={() => addCols(cols, 1)}>+ Column</button>
+      </div>
+      {unsaved && error && (
+        <div className="tg-alert" role="alert">
+          Not saved: {error}
+          <button type="button" className="tg-btn" onClick={() => store.retry()}>Try again</button>
+        </div>
+      )}
+      {message && <div className="tg-alert" role="alert">{message}</div>}
+      <div
+        ref={scrollRef}
+        className="tg-scroll nokey"
+        data-table-grid
+        tabIndex={0}
+        role="grid"
+        aria-label="Table"
+        aria-rowcount={rows}
+        aria-colcount={cols}
+        aria-multiselectable="true"
+        aria-activedescendant={cellId(sel.r, sel.c)}
+        onScroll={(e) => { const top = e.currentTarget.scrollTop; setView((v) => (v.top === top ? v : { ...v, top })); }}
+        onKeyDown={onGridKey}
+        onCopy={onCopy}
+        onCut={onCopy}
+        onPaste={onPaste}
+        onMouseDown={onMouseDown}
+        onMouseOver={onMouseOver}
+        onDoubleClick={(e) => { const at = cellAt(e); if (!isInput(e) && at && at.r !== null && at.c !== null) startEdit(data.cells[sel.r][sel.c]); }}
+        onContextMenu={(e) => {
+          if (isInput(e) || !cellAt(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+      >
+        <table role="presentation" style={{ width: HEAD_W + widths.reduce((a, b) => a + b, 0) }}>
+          <colgroup>
+            <col style={{ width: HEAD_W }} />
+            {widths.map((w, c) => <col key={c} style={{ width: w }} />)}
+          </colgroup>
+          <thead>
+            <tr role="row">
+              <th className="tg-corner" />
+              {widths.map((_, c) => (
+                <th key={c} role="columnheader" data-c={c} className={c >= box.c1 && c <= box.c2 ? 'in' : ''}>
+                  {colName(c)}
+                  <span className="tg-resize" onPointerDown={(e) => startResize(e, c)} onMouseDown={(e) => e.stopPropagation()} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {first > 0 && <tr aria-hidden="true" style={{ height: first * ROW_H }} />}
+            {data.cells.slice(first, last).map((row, i) => {
+              const r = first + i;
+              const inRow = r >= box.r1 && r <= box.r2;
+              return (
+                <tr key={r} role="row" aria-rowindex={r + 1}>
+                  <th role="rowheader" data-r={r} className={inRow ? 'in' : ''}>{r + 1}</th>
+                  {row.map((_, c) => {
+                    const v = values[r][c];
+                    const selected = inRow && c >= box.c1 && c <= box.c2;
+                    const active = r === sel.r && c === sel.c;
+                    const text = show(r, c);
+                    return (
+                      <td
+                        key={c}
+                        id={cellId(r, c)}
+                        role="gridcell"
+                        data-r={r}
+                        data-c={c}
+                        aria-selected={selected}
+                        title={text}
+                        className={[
+                          selected && 'in',
+                          active && 'active',
+                          typeof v === 'number' && 'num',
+                          v instanceof FormulaError && 'err',
+                        ].filter(Boolean).join(' ')}
+                      >
+                        {edit && edit.r === r && edit.c === c && !edit.bar
+                          ? <input {...editorProps} autoFocus className="tg-editor" aria-label={`${colName(c)}${r + 1}`} />
+                          : edit && edit.r === r && edit.c === c ? edit.value : text}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            {last < rows && <tr aria-hidden="true" style={{ height: (rows - last) * ROW_H }} />}
+          </tbody>
+        </table>
+      </div>
+      <ContextMenu open={!!menu} x={menu?.x || 0} y={menu?.y || 0} items={menuItems} onClose={() => setMenu(null)} />
+    </div>
+  );
+}

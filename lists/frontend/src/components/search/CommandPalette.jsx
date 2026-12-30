@@ -5,6 +5,7 @@ const TYPE_META = {
   board: { icon: '🧩', label: 'Board' },
   note: { icon: '📝', label: 'Note' },
   card: { icon: '🃏', label: 'Card' },
+  table: { icon: '🧮', label: 'Table' },
 };
 
 export default function CommandPalette({ open, onClose, onJump }) {
@@ -50,6 +51,7 @@ export default function CommandPalette({ open, onClose, onJump }) {
     if (!r) return;
     if (r.type === 'board') onJump({ kind: 'board', id: r.id });
     else if (r.type === 'note') onJump({ kind: 'note', id: r.id });
+    else if (r.type === 'table') onJump({ kind: 'table', id: r.id });
     else if (r.type === 'card' && r.board_id) onJump({ kind: 'board', id: r.board_id });
     onClose();
   }, [onJump, onClose]);
@@ -70,7 +72,7 @@ export default function CommandPalette({ open, onClose, onJump }) {
 
   const hint = useMemo(() => {
     if (loading) return 'Searching…';
-    if (!q.trim()) return 'Type to search boards, notes, and cards';
+    if (!q.trim()) return 'Type to search boards, notes, tables, and cards';
     if (!results.length) return 'No matches';
     return `${results.length} result${results.length === 1 ? '' : 's'}`;
   }, [loading, q, results.length]);

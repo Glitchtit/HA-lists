@@ -1,3 +1,12 @@
+## 1.7.0
+
+- New: tables that work like a small spreadsheet, next to lists, notes and boards in the sidebar (🧮). Type in cells, move with the arrow keys, Tab and Enter, copy and paste to and from Excel or Google Sheets, insert and delete rows and columns, drag column borders, and undo with Ctrl+Z
+- Tables calculate formulas such as =SUM(B2:B9) and =B2*1,24. Functions: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, ROUND, ABS, IF, IFERROR, AND, OR, NOT, CONCAT, SUMIF and COUNTIF
+- A table can also be a card on a board (Add table), and its cells can be edited right there. It is the same table in both places
+- When two people edit a table at the same time, both edits are kept
+- Search finds text in tables
+- A duplicated list, note or board card on a board no longer shows as deleted until the board is reloaded
+
 ## 1.6.5
 
 - Board cards no longer show a pin emoji in front of the title

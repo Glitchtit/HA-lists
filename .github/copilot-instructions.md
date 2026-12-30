@@ -30,7 +30,7 @@ npm run dev      # dev server — proxies /api to localhost:8100
 npm run build    # production build to dist/
 ```
 
-No linter is configured. `npm test` runs the `node --test` unit tests in `src/**/*.test.js` (table cells, error text, note export).
+No linter is configured. `npm test` runs the `node --test` unit tests in `src/**/*.test.js` (note table cells, error text, note export, table formulas, grid operations and saving).
 
 ### Integration helper tests
 
@@ -82,7 +82,8 @@ Key item fields:
 
 Alongside the task hierarchy:
 - **Notes** (`notes`, `note_links`, `note_aliases`) — markdown notes in folders; `[[wikilinks]]` / `![[embeds]]` are parsed by `routers/_wikilinks.py` into `note_links`. A folder can point at a folder note (`folder_note_id`).
-- **Boards** (`boards`, `board_nodes`, `board_edges`) — ReactFlow canvases. Node `kind` is one of `list | note | card | image | file | group | board`; image/file uploads are stored under `/data/board_media`.
+- **Boards** (`boards`, `board_nodes`, `board_edges`) — ReactFlow canvases. Node `kind` is one of `list | note | card | image | file | group | board | table`; image/file uploads are stored under `/data/board_media`.
+- **Tables** (`tables`) — spreadsheet grids. `cells` is JSON rows of the raw text typed; formulas are calculated only in the frontend. `rev` guards saves: `PUT /api/tables/{id}/data` with an old `rev` answers 409.
 - **Templates** (`note_templates`, `board_templates`).
 
 Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
@@ -102,6 +103,7 @@ Database at `/data/lists.db`. SQLite with WAL + foreign keys enabled.
 | `ai_chat.py` | `/api/ai/chats` | Note chat: send a message (starts a background run), poll the chat, stop, delete, undo changes |
 | `notes.py` | `/api/notes` | CRUD + daily notes/calendar, backlinks, outgoing/unlinked mentions, aliases, tags, query, graph, vault stats |
 | `boards.py` | `/api/boards` | CRUD + nodes, edges, group translate, bulk positions, viewport, attachments |
+| `tables.py` | `/api/tables` | CRUD + `/duplicate` + `PUT /{id}/data` (cells and column widths, with `rev`) |
 | `search.py` | `/api` | `GET /api/search` (SQLite FTS5) + board backlinks |
 | `note_templates.py` | `/api/note-templates` | CRUD + `/{id}/apply` |
 | `board_templates.py` | `/api/board-templates` | CRUD |
@@ -120,6 +122,7 @@ Unlike other apps in the ecosystem, Lists splits UI into components rather than 
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
 - `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.
 - `components/boards/` — `BoardView.jsx` (ReactFlow) and per-kind node components in `nodes/`.
+- `components/tables/` — `TableGrid.jsx` (used by the table page and the board card), `formula.js` (calculation and reference rewriting), `grid.js` (row/column/paste operations), `tableStore.js` (one store per table: saving, merging on 409, undo). Row and column limits are in both `grid.js` and `app/models.py`.
 - `components/search/CommandPalette.jsx` — global search.
 - `api.js` — centralized Axios client; reads `<meta name="ingress-path">` at startup.
 

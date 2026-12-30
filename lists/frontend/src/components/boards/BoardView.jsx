@@ -22,6 +22,7 @@ import {
   deleteBoardEdge,
   updateBoardViewport,
   uploadBoardAttachment,
+  createTable,
 } from '../../api';
 
 import ListNode from './nodes/ListNode';
@@ -31,6 +32,7 @@ import ImageNode from './nodes/ImageNode';
 import FileNode from './nodes/FileNode';
 import GroupNode from './nodes/GroupNode';
 import BoardPortalNode from './nodes/BoardPortalNode';
+import TableNode from './nodes/TableNode';
 import NodeToolbar from './NodeToolbar';
 import BacklinksDrawer from './BacklinksDrawer';
 import TemplatePicker from './TemplatePicker';
@@ -46,12 +48,14 @@ const NODE_TYPES = {
   file: FileNode,
   group: GroupNode,
   board: BoardPortalNode,
+  table: TableNode,
 };
 
 const IMAGE_DEFAULT_SIZE = { width: 260, height: 220 };
 const FILE_DEFAULT_SIZE = { width: 240, height: 120 };
 const GROUP_DEFAULT_SIZE = { width: 420, height: 280 };
 const PORTAL_DEFAULT_SIZE = { width: 260, height: 150 };
+const TABLE_DEFAULT_SIZE = { width: 520, height: 320 };
 
 function isEditableFocused() {
   const el = document.activeElement;
@@ -59,6 +63,7 @@ function isEditableFocused() {
   const tag = el.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if (el.isContentEditable) return true;
+  if (el.closest('[data-table-grid]')) return true;
   return false;
 }
 
@@ -77,7 +82,7 @@ function toFlowNode(bn, handlers) {
       ? (cardFixed ? (bn.height || undefined) : undefined)
       : (bn.height || undefined),
     zIndex: isGroup ? -10 : 0,
-    style: (isGroup || cardFixed) && bn.width && bn.height
+    style: (isGroup || cardFixed || bn.kind === 'table') && bn.width && bn.height
       ? { width: bn.width, height: bn.height }
       : undefined,
     data: { ...bn, ...handlers },
@@ -99,7 +104,7 @@ function errorText(e) {
   return typeof d === 'string' && d ? d : (e?.message || 'unknown error');
 }
 
-function BoardCanvas({ boardId, onOpenEntity, onToast }) {
+function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const [nodes, setNodes] = useState([]);
   const [edges, setEdges] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -524,6 +529,26 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
     }, refSummary);
   }, [insertNode, viewportCenter, boardId]);
 
+  const insertTable = useCallback((item, { x, y }) => insertNode({
+    kind: 'table',
+    ref_id: item.id,
+    x: x - TABLE_DEFAULT_SIZE.width / 2,
+    y: y - TABLE_DEFAULT_SIZE.height / 2,
+    ...TABLE_DEFAULT_SIZE,
+  }, { id: item.id, name: item.name, icon: item.icon }), [insertNode]);
+
+  const onAddTable = useCallback((item) => insertTable(item, viewportCenter()), [insertTable, viewportCenter]);
+
+  const onNewTable = useCallback(async (name) => {
+    try {
+      const table = await createTable({ name: name || 'Untitled table' });
+      onTableCreated?.();
+      await onAddTable(table);
+    } catch (e) {
+      toast(`Could not create the table: ${errorText(e)}`);
+    }
+  }, [onAddTable, onTableCreated, toast]);
+
   const onAddGroup = useCallback(() => {
     const { x, y } = viewportCenter();
     insertNode({
@@ -668,6 +693,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
         body_preview: (payload.item.body || '').slice(0, 400),
       };
       insertNode({ kind: 'note', ref_id: payload.item.id, x: pos.x, y: pos.y }, refSummary);
+    } else if (payload.kind === 'table' && payload.item?.id) {
+      insertTable(payload.item, pos);
     } else if (payload.kind === 'board' && payload.item?.id) {
       if (payload.item.id === boardId) {
         // Client-side cycle protection: a board cannot portal to itself.
@@ -691,7 +718,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
         height: PORTAL_DEFAULT_SIZE.height,
       }, refSummary);
     }
-  }, [insertNode, projectClient, uploadAndInsert, boardId]);
+  }, [insertNode, insertTable, projectClient, uploadAndInsert, boardId]);
 
   // ─ Keyboard: guard Delete/Backspace when focused in input ─
   const [deleteKeys, setDeleteKeys] = useState(['Backspace', 'Delete']);
@@ -799,8 +826,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
       title: base.title ?? undefined,
       body: base.body ?? undefined,
       color: base.color ?? undefined,
+      width: base.width ?? undefined,
+      height: base.height ?? undefined,
     };
-    await insertNode(payload);
+    await insertNode(payload, base.ref_summary);
   }, [insertNode]);
 
   const renameCard = useCallback(async (node) => {
@@ -897,6 +926,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
         onAddList={onAddList}
         onAddNote={onAddNote}
         onAddBoard={onAddBoard}
+        onAddTable={onAddTable}
+        onNewTable={onNewTable}
         onAddGroup={onAddGroup}
         currentBoardId={boardId}
         onUploadFiles={onToolbarUpload}
@@ -1003,10 +1034,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast }) {
   );
 }
 
-export default function BoardView({ boardId, onOpenEntity, onToast }) {
+export default function BoardView({ boardId, onOpenEntity, onToast, onTableCreated }) {
   return (
     <ReactFlowProvider>
-      <BoardCanvas boardId={boardId} onOpenEntity={onOpenEntity} onToast={onToast} />
+      <BoardCanvas boardId={boardId} onOpenEntity={onOpenEntity} onToast={onToast} onTableCreated={onTableCreated} />
     </ReactFlowProvider>
   );
 }

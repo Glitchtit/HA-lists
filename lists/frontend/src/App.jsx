@@ -17,6 +17,7 @@ import CustomCSSModal, { applyStoredCSS } from './components/CustomCSSModal'
 import VaultStatsModal from './components/VaultStatsModal'
 import DailyCalendarModal from './components/DailyCalendarModal'
 import BoardView from './components/boards/BoardView.jsx'
+import TableGrid from './components/tables/TableGrid.jsx'
 import CommandPalette from './components/search/CommandPalette.jsx'
 import WhatsNewModal from './components/WhatsNewModal'
 
@@ -25,9 +26,10 @@ export default function App() {
   const [lists, setLists] = useState([])
   const [notes, setNotes] = useState([])
   const [boards, setBoards] = useState([])
+  const [tables, setTables] = useState([])
   const [items, setItems] = useState([])
   const [persons, setPersons] = useState([])
-  const [activeEntity, setActiveEntity] = useState(null) // {kind:'list'|'note'|'board', id}
+  const [activeEntity, setActiveEntity] = useState(null) // {kind:'list'|'note'|'board'|'table', id}
   const [activeItemId, setActiveItemId] = useState(null)
   const [activeNote, setActiveNote] = useState(null)
   const [error, setError] = useState(null)
@@ -76,17 +78,19 @@ export default function App() {
 
   async function loadTopLevel() {
     try {
-      const [f, l, n, b, p] = await Promise.all([
+      const [f, l, n, b, t, p] = await Promise.all([
         api.getFolders(showArchived),
         api.getLists({ include_archived: showArchived }),
         api.getNotes({ archived: showArchived }),
         api.listBoards({ archived: showArchived }),
+        api.listTables({ archived: showArchived }),
         api.getPersons(),
       ])
       setFolders(f)
       setLists(l)
       setNotes(n)
       setBoards(b)
+      setTables(t)
       setPersons(p)
       setError(null)
     } catch (e) {
@@ -148,7 +152,7 @@ export default function App() {
       setActiveItemId(null)
       loadNote(activeEntity.id)
     }
-    if (['list', 'note', 'board'].includes(activeEntity.kind)) {
+    if (['list', 'note', 'board', 'table'].includes(activeEntity.kind)) {
       setRecent((prev) => {
         const filtered = prev.filter((e) => !(e.kind === activeEntity.kind && e.id === activeEntity.id))
         const next = [{ kind: activeEntity.kind, id: activeEntity.id, ts: Date.now() }, ...filtered].slice(0, 10)
@@ -389,6 +393,7 @@ export default function App() {
         lists={lists}
         notes={notes}
         boards={boards}
+        tables={tables}
         activeEntity={activeEntity}
         onSelect={onSelect}
         onRefresh={loadTopLevel}
@@ -412,6 +417,7 @@ export default function App() {
           lists={lists}
           notes={notes}
           boards={boards}
+          tables={tables}
           onSelect={(e) => setActiveEntity(e)}
           onClose={closeTab}
           onTogglePin={togglePinTab}
@@ -429,8 +435,10 @@ export default function App() {
         </div>
       ) : activeEntity?.kind === 'board' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} onToast={flashToast} />
+          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} onToast={flashToast} onTableCreated={loadTopLevel} />
         </div>
+      ) : activeEntity?.kind === 'table' ? (
+        <TableGrid key={activeEntity.id} tableId={activeEntity.id} />
       ) : activeEntity?.kind === 'note' ? (
         <div className="flex-1 min-w-0 flex flex-col">
           <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} />
@@ -463,7 +471,7 @@ export default function App() {
         />
       )}
 
-      {activeEntity?.kind === 'board' || activeEntity?.kind === 'graph' ? null : activeEntity?.kind === 'note' ? (
+      {['board', 'table', 'graph'].includes(activeEntity?.kind) ? null : activeEntity?.kind === 'note' ? (
         <NotesRightPane
           note={activeNote}
           onSelect={(id) => setActiveEntity({ kind: 'note', id })}

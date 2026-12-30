@@ -174,7 +174,7 @@ def _purge_media_if_orphan(
 def _build_ref_summaries(
     conn: sqlite3.Connection, nodes: list[sqlite3.Row]
 ) -> dict[int, dict | None]:
-    """Return {node_id: ref_summary_or_None} for list/note kinded nodes."""
+    """Return {node_id: ref_summary_or_None} for nodes that refer to another entity."""
     list_ref_ids = [n["ref_id"] for n in nodes if n["kind"] == "list" and n["ref_id"]]
     note_ref_ids = [n["ref_id"] for n in nodes if n["kind"] == "note" and n["ref_id"]]
 
@@ -240,6 +240,16 @@ def _build_ref_summaries(
                 "last_modified": r["updated_at"],
             }
 
+    table_ref_ids = [n["ref_id"] for n in nodes if n["kind"] == "table" and n["ref_id"]]
+    table_info: dict[int, dict] = {}
+    if table_ref_ids:
+        placeholders = ",".join("?" * len(table_ref_ids))
+        rows = conn.execute(
+            f"SELECT id, name, icon FROM tables WHERE id IN ({placeholders})",
+            table_ref_ids,
+        ).fetchall()
+        table_info = {r["id"]: dict(r) for r in rows}
+
     summaries: dict[int, dict | None] = {}
     for n in nodes:
         if n["kind"] == "list":
@@ -248,6 +258,8 @@ def _build_ref_summaries(
             summaries[n["id"]] = note_info.get(n["ref_id"]) if n["ref_id"] else None
         elif n["kind"] == "board":
             summaries[n["id"]] = board_info.get(n["ref_id"]) if n["ref_id"] else None
+        elif n["kind"] == "table":
+            summaries[n["id"]] = table_info.get(n["ref_id"]) if n["ref_id"] else None
         else:
             summaries[n["id"]] = None
     return summaries
@@ -393,10 +405,10 @@ async def duplicate_board_endpoint(board_id: int):
 async def create_node(board_id: int, body: BoardNodeCreate):
     conn = get_connection()
     _require_board(conn, board_id)
-    if body.kind in ("list", "note"):
+    if body.kind in ("list", "note", "table"):
         if body.ref_id is None:
             raise HTTPException(400, f"ref_id is required for kind='{body.kind}'")
-        table = "lists" if body.kind == "list" else "notes"
+        table = f"{body.kind}s"
         if not conn.execute(
             f"SELECT 1 FROM {table} WHERE id = ?", (body.ref_id,)
         ).fetchone():

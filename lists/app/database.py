@@ -113,7 +113,7 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='board_nodes'"
     ).fetchone()
     table_sql = (table_sql_row["sql"] if table_sql_row else "") or ""
-    kind_literals_missing = "'board'" not in table_sql  # v0.9.2 added 'board' portal
+    kind_literals_missing = "'table'" not in table_sql  # v1.7.0 added 'table'
     if "parent_group_id" not in cols or kind_literals_missing:
         # Rebuild board_nodes to extend the kind CHECK constraint
         # (SQLite can't ALTER an existing CHECK) and add the new columns.
@@ -130,6 +130,7 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
             else "NULL, NULL, NULL, NULL"
         )
         parent_sel = "parent_group_id" if has_parent else "NULL"
+        auto_height_sel = "auto_height" if "auto_height" in cols else "1"
         conn.execute("PRAGMA foreign_keys = OFF")
         conn.executescript(
             f"""
@@ -138,7 +139,7 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
                 board_id        INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
                 kind            TEXT NOT NULL
-                                CHECK (kind IN ('list','note','card','image','file','group','board')),
+                                CHECK (kind IN ('list','note','card','image','file','group','board','table')),
                 ref_id          INTEGER,
                 title           TEXT    DEFAULT '',
                 body            TEXT    DEFAULT '',
@@ -161,11 +162,11 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
                 (id, board_id, kind, ref_id, title, body, color,
                  x, y, width, height, z,
                  media_filename, media_mime, media_size, media_alt,
-                 parent_group_id,
+                 parent_group_id, auto_height,
                  created_at, updated_at)
                 SELECT id, board_id, kind, ref_id, title, body, color,
                        x, y, width, height, z, {media_sel},
-                       {parent_sel},
+                       {parent_sel}, {auto_height_sel},
                        created_at, updated_at
                 FROM board_nodes;
             DROP TABLE board_nodes;
@@ -199,41 +200,41 @@ def _migrate_search_index(conn: sqlite3.Connection) -> None:
     existing = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='search_index'"
     ).fetchone()
-    if existing:
-        return
-    try:
+    if not existing:
+        try:
+            conn.executescript(
+                """
+                CREATE VIRTUAL TABLE search_index USING fts5(
+                    entity_type UNINDEXED,
+                    entity_id   UNINDEXED,
+                    board_id    UNINDEXED,
+                    title,
+                    body,
+                    tokenize = 'unicode61 remove_diacritics 2'
+                );
+                """
+            )
+        except sqlite3.OperationalError as e:  # pragma: no cover - FTS5 missing
+            logger.warning("FTS5 unavailable, search will use LIKE scans: %s", e)
+            return
+
+        # Backfill from existing boards, notes, and card-kind board_nodes.
         conn.executescript(
             """
-            CREATE VIRTUAL TABLE search_index USING fts5(
-                entity_type UNINDEXED,
-                entity_id   UNINDEXED,
-                board_id    UNINDEXED,
-                title,
-                body,
-                tokenize = 'unicode61 remove_diacritics 2'
-            );
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                SELECT 'board', id, id, name, '' FROM boards WHERE COALESCE(archived, 0) = 0;
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                SELECT 'note', id, NULL, title, COALESCE(body, '') FROM notes WHERE COALESCE(archived, 0) = 0;
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                SELECT 'card', id, board_id, COALESCE(title,''), COALESCE(body,'')
+                  FROM board_nodes
+                 WHERE kind = 'card';
             """
         )
-    except sqlite3.OperationalError as e:  # pragma: no cover - FTS5 missing
-        logger.warning("FTS5 unavailable, search will use LIKE scans: %s", e)
-        return
-
-    # Backfill from existing boards, notes, and card-kind board_nodes.
-    conn.executescript(
-        """
-        INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
-            SELECT 'board', id, id, name, '' FROM boards WHERE COALESCE(archived, 0) = 0;
-        INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
-            SELECT 'note', id, NULL, title, COALESCE(body, '') FROM notes WHERE COALESCE(archived, 0) = 0;
-        INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
-            SELECT 'card', id, board_id, COALESCE(title,''), COALESCE(body,'')
-              FROM board_nodes
-             WHERE kind = 'card';
-        """
-    )
 
     # Triggers to keep the index in sync. We use AFTER triggers that DELETE+INSERT
     # so UPDATE handling stays simple and doesn't require rowid tracking.
+    # Runs on every start: rebuilding board_nodes drops the triggers on it.
     conn.executescript(
         """
         CREATE TRIGGER IF NOT EXISTS trg_search_boards_ai AFTER INSERT ON boards BEGIN
@@ -260,6 +261,21 @@ def _migrate_search_index(conn: sqlite3.Connection) -> None:
         END;
         CREATE TRIGGER IF NOT EXISTS trg_search_notes_ad AFTER DELETE ON notes BEGIN
             DELETE FROM search_index WHERE entity_type='note' AND entity_id=OLD.id;
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_search_tables_ai AFTER INSERT ON tables BEGIN
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                VALUES ('table', NEW.id, NULL, NEW.name,
+                        (SELECT group_concat(atom, ' ') FROM json_tree(NEW.cells) WHERE atom <> ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_search_tables_au AFTER UPDATE ON tables BEGIN
+            DELETE FROM search_index WHERE entity_type='table' AND entity_id=OLD.id;
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                VALUES ('table', NEW.id, NULL, NEW.name,
+                        (SELECT group_concat(atom, ' ') FROM json_tree(NEW.cells) WHERE atom <> ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_search_tables_ad AFTER DELETE ON tables BEGIN
+            DELETE FROM search_index WHERE entity_type='table' AND entity_id=OLD.id;
         END;
 
         CREATE TRIGGER IF NOT EXISTS trg_search_nodes_ai AFTER INSERT ON board_nodes BEGIN
@@ -426,7 +442,7 @@ CREATE TABLE IF NOT EXISTS board_nodes (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     board_id        INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
     kind            TEXT NOT NULL
-                    CHECK (kind IN ('list','note','card','image','file','group','board')),
+                    CHECK (kind IN ('list','note','card','image','file','group','board','table')),
     ref_id          INTEGER,
     title           TEXT    DEFAULT '',
     body            TEXT    DEFAULT '',
@@ -458,6 +474,24 @@ CREATE TABLE IF NOT EXISTS board_edges (
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_board_edges_board ON board_edges(board_id);
+
+-- cells: JSON rows of raw strings, formulas included. rev counts cell saves.
+CREATE TABLE IF NOT EXISTS tables (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder_id   INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+    name        TEXT    NOT NULL,
+    icon        TEXT    DEFAULT '🧮',
+    color       TEXT    DEFAULT '',
+    pinned      INTEGER DEFAULT 0,
+    archived    INTEGER DEFAULT 0,
+    sort_order  INTEGER DEFAULT 0,
+    cells       TEXT    NOT NULL,
+    col_widths  TEXT    NOT NULL,
+    rev         INTEGER NOT NULL DEFAULT 1,
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_tables_folder ON tables(folder_id);
 
 CREATE TABLE IF NOT EXISTS note_templates (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

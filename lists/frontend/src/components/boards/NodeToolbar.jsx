@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getLists, getNotes, listBoards } from '../../api';
+import { getLists, getNotes, listBoards, listTables } from '../../api';
 
-function Picker({ kind, onPick, onClose, onDragStart, excludeId }) {
+const KINDS = {
+  list: { fetch: getLists, icon: '📋' },
+  note: { fetch: getNotes, icon: '📄' },
+  board: { fetch: listBoards, icon: '🗂️' },
+  table: { fetch: listTables, icon: '🧮' },
+};
+
+function Picker({ kind, onPick, onClose, onDragStart, excludeId, onCreate }) {
   const [items, setItems] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -9,9 +16,8 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId }) {
 
   useEffect(() => {
     let cancelled = false;
-    const fetcher = kind === 'list' ? getLists : kind === 'note' ? getNotes : listBoards;
     setLoading(true);
-    fetcher()
+    KINDS[kind].fetch()
       .then((data) => {
         if (cancelled) return;
         const all = Array.isArray(data) ? data : (data?.items || []);
@@ -42,29 +48,29 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId }) {
     });
   }, [items, query, kind]);
 
-  const placeholder = kind === 'list'
-    ? 'Search lists…'
-    : kind === 'note' ? 'Search notes…' : 'Search boards…';
-  const emptyLabel = kind === 'list'
-    ? 'lists'
-    : kind === 'note' ? 'notes' : 'boards';
-  const itemIcon = kind === 'list' ? '📋' : kind === 'note' ? '📄' : '🗂️';
-
   return (
     <div ref={rootRef} className="board-picker" role="listbox">
       <div className="board-picker-hint">Click to drop at center · drag to place</div>
       <input
         autoFocus
         className="board-picker-search"
-        placeholder={placeholder}
+        placeholder={`Search ${kind}s…`}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
       />
       <div className="board-picker-list">
+        {onCreate && (
+          <button className="board-picker-item" onClick={() => onCreate(query.trim())}>
+            <span className="board-picker-item-icon">➕</span>
+            <span className="board-picker-item-label">
+              {query.trim() ? `New table “${query.trim()}”` : 'New table'}
+            </span>
+          </button>
+        )}
         {loading && <div className="board-picker-empty">Loading…</div>}
         {!loading && filtered.length === 0 && (
-          <div className="board-picker-empty">No {emptyLabel} found.</div>
+          <div className="board-picker-empty">No {kind}s found.</div>
         )}
         {!loading && filtered.map((it) => (
           <button
@@ -75,11 +81,9 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId }) {
             onClick={() => onPick(it)}
             title={(kind === 'note' ? it.title : it.name) || ''}
           >
-            <span className="board-picker-item-icon">{it.icon || itemIcon}</span>
+            <span className="board-picker-item-icon">{it.icon || KINDS[kind].icon}</span>
             <span className="board-picker-item-label">
-              {kind === 'note'
-                ? (it.title || 'Untitled note')
-                : (it.name || (kind === 'list' ? 'Untitled list' : 'Untitled board'))}
+              {(kind === 'note' ? it.title : it.name) || `Untitled ${kind}`}
             </span>
           </button>
         ))}
@@ -93,19 +97,22 @@ export default function NodeToolbar({
   onAddList,
   onAddNote,
   onAddBoard,
+  onAddTable,
+  onNewTable,
   onAddGroup,
   onUploadFiles,
   onDragStartNew,
   currentBoardId,
   onOpenTemplates,
 }) {
-  const [open, setOpen] = useState(null); // 'list' | 'note' | 'board' | null
+  const [open, setOpen] = useState(null); // 'list' | 'note' | 'board' | 'table' | null
   const fileInputRef = useRef(null);
 
   const handlePick = (kind) => (item) => {
     if (kind === 'list') onAddList(item);
     else if (kind === 'note') onAddNote(item);
     else if (kind === 'board') onAddBoard?.(item);
+    else if (kind === 'table') onAddTable(item);
     setOpen(null);
   };
 
@@ -180,6 +187,25 @@ export default function NodeToolbar({
             onClose={() => setOpen(null)}
             onDragStart={(e, kind, item) => { onDragStartNew(e, { kind, item }); setOpen(null); }}
             excludeId={currentBoardId}
+          />
+        )}
+      </div>
+      <div style={{ position: 'relative' }}>
+        <button
+          className="board-toolbar-btn"
+          onClick={() => setOpen((v) => (v === 'table' ? null : 'table'))}
+          title="Add a new or existing table"
+        >
+          <span className="board-toolbar-icon">🧮</span>
+          <span>Add table ▾</span>
+        </button>
+        {open === 'table' && (
+          <Picker
+            kind="table"
+            onPick={handlePick('table')}
+            onClose={() => setOpen(null)}
+            onDragStart={(e, kind, item) => { onDragStartNew(e, { kind, item }); setOpen(null); }}
+            onCreate={(name) => { onNewTable(name); setOpen(null); }}
           />
         )}
       </div>

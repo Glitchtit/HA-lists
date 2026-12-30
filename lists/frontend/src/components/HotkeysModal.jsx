@@ -8,7 +8,7 @@ const SHORTCUTS = [
     { keys: ['Esc'], desc: 'Close palettes / modals' },
   ]},
   { group: 'Editing', items: [
-    { keys: ['F2'], desc: 'Rename selected folder / list / note / board' },
+    { keys: ['F2'], desc: 'Rename selected folder / list / note / board / table' },
     { keys: ['Del'], desc: 'Delete selected entity (with confirm)' },
     { keys: ['Ctrl', 'D'], desc: 'Duplicate folder / list / item' },
     { keys: ['Ctrl', 'F'], desc: 'Find in note (opens CodeMirror search panel)' },
@@ -18,6 +18,14 @@ const SHORTCUTS = [
     { keys: ['t'], desc: 'Open template picker at cursor' },
     { keys: ['c'], desc: 'Quick-capture a blank card at cursor' },
     { keys: ['Ctrl', 'V'], desc: 'Paste image / file as a node' },
+  ]},
+  { group: 'Tables', items: [
+    { keys: ['F2'], desc: 'Edit the cell (or just start typing)' },
+    { keys: ['Enter'], desc: 'Save the cell and move down' },
+    { keys: ['Tab'], desc: 'Save the cell and move right' },
+    { keys: ['Shift', '↓'], desc: 'Extend the selection' },
+    { keys: ['Del'], desc: 'Clear the selected cells' },
+    { keys: ['Ctrl', 'Z'], desc: 'Undo (Ctrl+Y redoes)' },
   ]},
 ];
 

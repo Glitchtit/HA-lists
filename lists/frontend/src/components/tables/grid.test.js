@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  deleteCols, deleteRows, insertCols, insertRows, parseTsv, pasteBlock, setBlock, toTsv,
+} from './grid.js';
+
+const grid = (...cells) => ({ cells, col_widths: cells[0].map(() => 100) });
+
+test('setBlock writes, grows and reports no change', () => {
+  const d = grid(['a', 'b']);
+  assert.equal(setBlock(d, 0, 1, [['b']]), d);
+  const big = setBlock(d, 1, 1, [['x', 'y']]);
+  assert.deepEqual(big.cells, [['a', 'b', ''], ['', 'x', 'y']]);
+  assert.equal(big.col_widths.length, 3);
+});
+
+test('rows and columns can be inserted and deleted', () => {
+  const d = grid(['1', '=A1'], ['2', '=A2']);
+  assert.deepEqual(insertRows(d, 1, 1).cells, [['1', '=A1'], ['', ''], ['2', '=A3']]);
+  assert.deepEqual(deleteRows(d, 0, 1).cells, [['2', '=A1']]);
+  assert.deepEqual(deleteRows(d, 0, 2).cells, [['', '']]);
+  assert.deepEqual(insertCols(d, 0, 1).cells[0], ['', '1', '=B1']);
+  assert.equal(insertCols(d, 0, 1).col_widths.length, 3);
+  assert.deepEqual(deleteCols(d, 0, 1).cells, [['=#REF!'], ['=#REF!']]);
+  assert.deepEqual(deleteCols(d, 0, 2), { cells: [[''], ['']], col_widths: [110] });
+});
+
+test('paste fills the selection and shifts copied formulas', () => {
+  const one = { rows: [['=A1*2']], r: 0, c: 1 };
+  assert.deepEqual(pasteBlock(one, { r1: 1, r2: 2, c1: 1, c2: 1 }), [['=A2*2'], ['=A3*2']]);
+  assert.deepEqual(pasteBlock({ ...one, cut: true }, { r1: 5, r2: 5, c1: 1, c2: 1 }), [['=A1*2']]);
+  const text = { rows: [['=A1', 'b']] };
+  assert.deepEqual(pasteBlock(text, { r1: 3, r2: 3, c1: 0, c2: 0 }), [['=A1', 'b']]);
+});
+
+test('clipboard text round-trips and reads Excel quoting', () => {
+  const rows = [['a', ''], ['"q" x', 'b "c"'], ['', '']];
+  assert.deepEqual(parseTsv(`${toTsv(rows)}\n`), rows);
+  assert.deepEqual(parseTsv('a\t"line 1\nline ""2"""\r\nb'), [['a', 'line 1 line "2"'], ['b', '']]);
+  assert.deepEqual(parseTsv('"odd'), [['"odd']]);
+  assert.deepEqual(parseTsv(''), [['']]);
+});

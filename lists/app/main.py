@@ -149,6 +149,7 @@ from routers import ai as ai_router
 from routers import ai_chat
 from routers import boards
 from routers import search as search_router
+from routers import tables
 from routers import board_templates
 from routers import note_templates
 
@@ -163,6 +164,7 @@ app.include_router(ai_router.router)
 app.include_router(notes.router)
 app.include_router(ai_chat.router)
 app.include_router(boards.router)
+app.include_router(tables.router)
 app.include_router(search_router.router)
 app.include_router(board_templates.router)
 app.include_router(note_templates.router)

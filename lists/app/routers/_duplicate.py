@@ -195,8 +195,49 @@ def duplicate_folder(
     for bid in board_ids:
         duplicate_board(conn, bid, target_folder_id=new_folder_id, name_suffix="")
 
+    table_ids = [
+        r["id"] for r in conn.execute(
+            "SELECT id FROM tables WHERE folder_id = ? ORDER BY sort_order, id",
+            (folder_id,),
+        ).fetchall()
+    ]
+    for tid in table_ids:
+        duplicate_table(conn, tid, target_folder_id=new_folder_id, name_suffix="")
+
     conn.commit()
     return new_folder_id
+
+
+def duplicate_table(
+    conn: sqlite3.Connection,
+    table_id: int,
+    *,
+    target_folder_id: int | None = -1,  # sentinel: -1 means "same folder"
+    name_suffix: str = " (copy)",
+) -> int:
+    """Copy a table with its cells. Returns the new table's id."""
+    src = conn.execute("SELECT * FROM tables WHERE id = ?", (table_id,)).fetchone()
+    if not src:
+        raise ValueError(f"table_id {table_id} not found")
+    folder_id = src["folder_id"] if target_folder_id == -1 else target_folder_id
+    cursor = conn.execute(
+        """INSERT INTO tables
+           (folder_id, name, icon, color, pinned, archived, sort_order, cells, col_widths)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            folder_id,
+            src["name"] + name_suffix,
+            src["icon"],
+            src["color"],
+            src["pinned"],
+            src["archived"],
+            _next_sort_order(conn, "tables", "folder_id IS ?", (folder_id,)),
+            src["cells"],
+            src["col_widths"],
+        ),
+    )
+    conn.commit()
+    return cursor.lastrowid
 
 
 def duplicate_board(

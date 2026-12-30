@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export default function TabBar({ tabs, activeEntity, lists, notes, boards, onSelect, onClose, onTogglePin }) {
+export default function TabBar({ tabs, activeEntity, lists, notes, boards, tables, onSelect, onClose, onTogglePin }) {
   const [menu, setMenu] = useState(null);
   if (!tabs || tabs.length === 0) return null;
 
@@ -16,6 +16,10 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, onSel
     if (t.kind === 'board') {
       const b = boards.find((x) => x.id === t.id);
       return { title: b?.name || `Board #${t.id}`, icon: b?.icon || '🗂️', missing: !b };
+    }
+    if (t.kind === 'table') {
+      const x = tables.find((y) => y.id === t.id);
+      return { title: x?.name || `Table #${t.id}`, icon: x?.icon || '🧮', missing: !x };
     }
     return { title: '?', icon: '?', missing: true };
   }

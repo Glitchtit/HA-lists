@@ -139,6 +139,16 @@ export const duplicateBoard = (id) => api.post(`/boards/${id}/duplicate`).then(r
 export const updateBoardViewport = (id, viewport) =>
   api.patch(`/boards/${id}/viewport`, viewport).then(r => r.data);
 
+// ── Tables ─────────────────────────────────────────────────────────────────
+export const listTables = (params = {}) =>
+  api.get('/tables/', { params }).then(r => r.data);
+export const getTable = (id) => api.get(`/tables/${id}`).then(r => r.data);
+export const createTable = (payload) => api.post('/tables/', payload).then(r => r.data);
+export const updateTable = (id, patch) => api.patch(`/tables/${id}`, patch).then(r => r.data);
+export const saveTableData = (id, data) => api.put(`/tables/${id}/data`, data).then(r => r.data);
+export const deleteTable = (id) => api.delete(`/tables/${id}`);
+export const duplicateTable = (id) => api.post(`/tables/${id}/duplicate`).then(r => r.data);
+
 // ── Board nodes ────────────────────────────────────────────────────────────
 export const createBoardNode = (boardId, payload) =>
   api.post(`/boards/${boardId}/nodes`, payload).then(r => r.data);

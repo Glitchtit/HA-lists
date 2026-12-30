@@ -146,6 +146,20 @@
 }
 .bn-tombstone .bn-header { background: var(--danger-bg); color: var(--danger); }
 
+/* ── Table node ─────────────────────────────────────────── */
+.bn-table {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  max-width: none;
+  overflow: visible; /* the resize handles sit on the border */
+}
+.bn-table-body { display: flex; flex: 1 1 auto; min-height: 0; cursor: default; }
+.bn-table-open { flex: none; padding: 0 6px; color: var(--fg-3); }
+.bn-table-open:hover { color: var(--fg-1); }
+
 /* ── Note node body ─────────────────────────────────────── */
 .bn-note-body {
   max-height: 160px;

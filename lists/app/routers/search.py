@@ -61,7 +61,7 @@ def _snippet(body: str, needle: str, max_len: int = _SNIPPET_MAX) -> str:
 async def search(
     q: str = Query("", min_length=0), limit: int = 20, entity_type: str | None = None
 ) -> dict[str, Any]:
-    """Unified search across boards, notes, and card bodies.
+    """Unified search across boards, notes, tables, and card bodies.
 
     Returns ``{results: [...]}`` ordered by FTS rank. Each result has
     ``{type, id, title, snippet, board_id?}``.
@@ -97,6 +97,10 @@ async def search(
                            SELECT 1 FROM boards b
                             WHERE b.id = search_index.entity_id
                               AND COALESCE(b.archived, 0) = 1))
+                       AND NOT (entity_type = 'table' AND EXISTS (
+                           SELECT 1 FROM tables t
+                            WHERE t.id = search_index.entity_id
+                              AND COALESCE(t.archived, 0) = 1))
                        AND NOT (entity_type = 'card' AND EXISTS (
                            SELECT 1 FROM boards b
                             WHERE b.id = search_index.board_id
@@ -133,6 +137,12 @@ async def search(
                 SELECT 'note', id, title, COALESCE(body,''), NULL
                   FROM notes WHERE (title LIKE ? OR body LIKE ?) AND COALESCE(archived,0)=0
                 UNION ALL
+                SELECT 'table', id, name, body, NULL
+                  FROM (SELECT id, name, COALESCE((SELECT group_concat(atom, ' ')
+                                 FROM json_tree(tables.cells) WHERE atom <> ''), '') AS body
+                          FROM tables WHERE COALESCE(archived,0)=0)
+                 WHERE name LIKE ? OR body LIKE ?
+                UNION ALL
                 SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id
                   FROM board_nodes
                  WHERE kind='card' AND (COALESCE(title,'') LIKE ? OR COALESCE(body,'') LIKE ?)
@@ -141,7 +151,7 @@ async def search(
              WHERE (? IS NULL OR type = ?)
              LIMIT ?
             """,
-            (like, like, like, like, like, entity_type, entity_type, limit),
+            (like, like, like, like, like, like, like, entity_type, entity_type, limit),
         ).fetchall()
         for r in rows:
             results.append(

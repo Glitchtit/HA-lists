@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 
 # ── Health ────────────────────────────────────────────────────────────────────
@@ -343,7 +343,7 @@ class ViewportUpdate(BaseModel):
     zoom: float = 1
 
 
-NodeKind = Literal["list", "note", "card", "image", "file", "group", "board"]
+NodeKind = Literal["list", "note", "card", "image", "file", "group", "board", "table"]
 
 
 class BoardNodeCreate(BaseModel):
@@ -443,6 +443,64 @@ class BoardDetail(BaseModel):
     board: Board
     nodes: list[BoardNode]
     edges: list[BoardEdge]
+
+
+# ── Tables ────────────────────────────────────────────────────────────────────
+
+# Keep in step with MAX_ROWS / MAX_COLS in frontend/src/components/tables/grid.js.
+TABLE_MAX_ROWS = 1000
+TABLE_MAX_COLS = 50
+
+Cell = Annotated[str, Field(max_length=5000)]
+TableRow = Annotated[list[Cell], Field(min_length=1, max_length=TABLE_MAX_COLS)]
+ColWidth = Annotated[int, Field(ge=40, le=1000)]
+
+
+class TableCreate(BaseModel):
+    name: str
+    folder_id: int | None = None
+
+
+class TableUpdate(BaseModel):
+    name: str | None = None
+    folder_id: int | None = None
+    icon: str | None = None
+    color: str | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
+    sort_order: int | None = None
+
+
+class TableData(BaseModel):
+    rev: int
+    cells: Annotated[list[TableRow], Field(min_length=1, max_length=TABLE_MAX_ROWS)]
+    col_widths: list[ColWidth]
+
+    @model_validator(mode="after")
+    def _rectangular(self):
+        width = len(self.col_widths)
+        if any(len(row) != width for row in self.cells):
+            raise ValueError("every row must have one cell per column width")
+        return self
+
+
+class Table(BaseModel):
+    id: int
+    folder_id: int | None
+    name: str
+    icon: str
+    color: str
+    pinned: bool
+    archived: bool
+    sort_order: int
+    rev: int
+    created_at: str
+    updated_at: str
+
+
+class TableDetail(Table):
+    cells: list[list[str]]
+    col_widths: list[int]
 
 
 # ── Board templates ───────────────────────────────────────────────────────────

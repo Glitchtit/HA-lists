@@ -1,0 +1,97 @@
+.tg {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  color: var(--fg-1);
+  font-size: 13px;
+}
+.tg-message { padding: 16px; color: var(--fg-3); font-size: 14px; }
+
+.tg-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line-1);
+}
+.tg-name { min-width: 40px; text-align: center; color: var(--fg-3); font-family: var(--font-mono); font-size: 12px; }
+.tg-formula {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  background: var(--bg-1);
+  color: var(--fg-1);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  outline: none;
+}
+.tg-formula:focus { border-color: var(--brand-cobalt-400); }
+.tg-formula::placeholder { color: var(--fg-4); }
+.tg-btn {
+  flex: none;
+  padding: 4px 8px;
+  background: var(--bg-3);
+  color: var(--fg-1);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+}
+.tg-btn:hover { background: var(--bg-4); }
+.tg-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.tg-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--bg-1); outline: none; user-select: none; color-scheme: dark; }
+.tg-scroll table { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+/* 28px rows: ROW_H in TableGrid.jsx */
+.tg-scroll th, .tg-scroll td {
+  position: relative;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 6px;
+  border-right: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 27px;
+}
+.tg-scroll th { position: sticky; z-index: 1; background: var(--bg-2); color: var(--fg-3); font-size: 11px; font-weight: 500; text-align: center; }
+.tg-scroll thead th { top: 0; z-index: 2; overflow: visible; }
+.tg-scroll tbody th { left: 0; }
+.tg-scroll thead .tg-corner { left: 0; z-index: 3; }
+.tg-scroll th.in { background: var(--bg-3); color: var(--fg-1); }
+.tg-scroll td { cursor: cell; }
+.tg-scroll td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tg-scroll td.err { color: var(--danger); }
+.tg-scroll td.in { background: rgba(46, 107, 214, 0.22); }
+.tg-scroll td.active { background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--fg-4); }
+.tg-scroll:focus td.active, .tg-scroll:focus-within td.active { box-shadow: inset 0 0 0 2px var(--brand-cobalt-400); }
+.tg-editor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 6px;
+  background: var(--bg-0);
+  color: var(--fg-1);
+  border: 2px solid var(--brand-cobalt-400);
+  outline: none;
+  user-select: text;
+}
+.tg-resize { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; touch-action: none; }
+.tg-resize:hover { background: var(--brand-cobalt-400); }
+
+/* On phones the page itself scrolls, so nothing else limits the height and
+   every row of a long table would be drawn. */
+@media (max-width: 767px) {
+  .tg { max-height: 85vh; }
+  .bn-table .tg { max-height: none; }
+}

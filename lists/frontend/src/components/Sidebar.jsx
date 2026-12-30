@@ -6,6 +6,7 @@ import InlineEditLabel from './InlineEditLabel'
 
 const ICON_CHOICES = ['📁', '📋', '📝', '🛒', '🏠', '💼', '🎯', '🔧', '🌱', '🍽️', '🎨', '🏃']
 const NOTE_ICON_CHOICES = ['📝', '📓', '📒', '📕', '📗', '📘', '📙', '🗒️', '📄', '🧠', '💡', '⭐']
+const TABLE_ICON_CHOICES = ['🧮', '📊', '📈', '💰', '🧾', '📅', '🏷️', '📦', '🚗', '🏠', '🛒', '⭐']
 const BOARD_ICON_CHOICES = ['🧩', '🗺️', '🧠', '🪐', '🧭', '🎛️', '📐', '🗂️', '🔗', '✨', '🌌', '🧱']
 
 // Build a "Change icon" submenu: the preset choices plus a Custom… row that
@@ -27,11 +28,12 @@ function buildIconChildren(choices, apply) {
   ]
 }
 
-export default function Sidebar({ folders, lists, notes = [], boards = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
+export default function Sidebar({ folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
   const [newListName, setNewListName] = useState('')
   const [newFolderName, setNewFolderName] = useState('')
   const [newNoteTitle, setNewNoteTitle] = useState('')
   const [newBoardName, setNewBoardName] = useState('')
+  const [newTableName, setNewTableName] = useState('')
   const [adding, setAdding] = useState(null)
   const [menu, setMenu] = useState(null)           // { kind, id, x, y }
   const [confirm, setConfirm] = useState(null)
@@ -96,6 +98,18 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
     onSelect && onSelect({ kind: 'board', id: b.id })
   }
 
+  async function addTable(folderId) {
+    if (!newTableName.trim()) return
+    const t = await api.createTable({
+      name: newTableName.trim(),
+      folder_id: folderId,
+    })
+    setNewTableName('')
+    setAdding(null)
+    await onRefresh()
+    onSelect && onSelect({ kind: 'table', id: t.id })
+  }
+
   const listsByFolder = {}
   const looseLists = []
   for (const l of lists) {
@@ -121,6 +135,13 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
   for (const b of boards) {
     if (b.folder_id == null) looseBoards.push(b)
     else (boardsByFolder[b.folder_id] ||= []).push(b)
+  }
+
+  const tablesByFolder = {}
+  const looseTables = []
+  for (const t of tables) {
+    if (t.folder_id == null) looseTables.push(t)
+    else (tablesByFolder[t.folder_id] ||= []).push(t)
   }
 
   function openMenu(e, kind, id) {
@@ -155,6 +176,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
         if (kind === 'list') await api.updateList(id, { folder_id: target })
         else if (kind === 'note') await api.updateNote(id, { folder_id: target })
         else if (kind === 'board') await api.updateBoard(id, { folder_id: target })
+        else if (kind === 'table') await api.updateTable(id, { folder_id: target })
         onRefresh()
       },
     }
@@ -164,6 +186,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
   const activeListId = activeEntity?.kind === 'list' ? activeEntity.id : null
   const activeNoteId = activeEntity?.kind === 'note' ? activeEntity.id : null
   const activeBoardId = activeEntity?.kind === 'board' ? activeEntity.id : null
+  const activeTableId = activeEntity?.kind === 'table' ? activeEntity.id : null
 
   const pinned = []
   for (const n of notes) {
@@ -171,6 +194,9 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
   }
   for (const b of boards) {
     if (!b.archived && b.pinned) pinned.push({ kind: 'board', id: b.id, title: b.name, icon: b.icon || '🗂️' })
+  }
+  for (const t of tables) {
+    if (!t.archived && t.pinned) pinned.push({ kind: 'table', id: t.id, title: t.name, icon: t.icon || '🧮' })
   }
   pinned.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
 
@@ -187,6 +213,10 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
       const b = boards.find(x => x.id === r.id && !x.archived)
       return b ? { ...r, title: b.name, icon: b.icon || '🗂️' } : null
     }
+    if (r.kind === 'table') {
+      const t = tables.find(x => x.id === r.id && !x.archived)
+      return t ? { ...r, title: t.name, icon: t.icon || '🧮' } : null
+    }
     return null
   }).filter(Boolean).slice(0, 5)
 
@@ -194,12 +224,14 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
   const menuList = menu?.kind === 'list' ? lists.find(l => l.id === menu.id) : null
   const menuNote = menu?.kind === 'note' ? notes.find(n => n.id === menu.id) : null
   const menuBoard = menu?.kind === 'board' ? boards.find(b => b.id === menu.id) : null
+  const menuTable = menu?.kind === 'table' ? tables.find(t => t.id === menu.id) : null
 
   const folderMenuItems = menuFolder ? [
     { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'folder', id: menuFolder.id }) },
     { label: 'New list in folder', icon: '📋', onClick: () => setAdding(`folder-${menuFolder.id}`) },
     { label: 'New note in folder', icon: '📄', onClick: () => setAdding(`note-folder-${menuFolder.id}`) },
     { label: 'New board in folder', icon: '🗂️', onClick: () => setAdding(`board-folder-${menuFolder.id}`) },
+    { label: 'New table in folder', icon: '🧮', onClick: () => setAdding(`table-folder-${menuFolder.id}`) },
     {
       label: 'Change icon', icon: '🎨',
       children: buildIconChildren(ICON_CHOICES, async (ic) => { await api.updateFolder(menuFolder.id, { icon: ic }); onRefresh() }),
@@ -237,7 +269,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
     {
       label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
       onClick: () => {
-        const count = (listsByFolder[menuFolder.id] || []).length + (notesByFolder[menuFolder.id] || []).length + (boardsByFolder[menuFolder.id] || []).length
+        const count = (listsByFolder[menuFolder.id] || []).length + (notesByFolder[menuFolder.id] || []).length + (boardsByFolder[menuFolder.id] || []).length + (tablesByFolder[menuFolder.id] || []).length
         setConfirm({
           title: `Delete folder "${menuFolder.name}"?`,
           message: count > 0
@@ -378,10 +410,55 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
     },
   ] : []
 
+  const tableMenuItems = menuTable ? [
+    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'table', id: menuTable.id }) },
+    { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateTable(menuTable.id); onRefresh() } },
+    {
+      label: 'Move to folder', icon: '📂',
+      children: [
+        {
+          label: '— Unfiled —',
+          onClick: async () => { await api.updateTable(menuTable.id, { folder_id: null }); onRefresh() },
+        },
+        { separator: true },
+        ...folders.map(f => ({
+          label: `${f.icon || '📁'} ${f.name}`,
+          disabled: f.id === menuTable.folder_id,
+          onClick: async () => { await api.updateTable(menuTable.id, { folder_id: f.id }); onRefresh() },
+        })),
+      ],
+    },
+    {
+      label: 'Change icon', icon: '🎨',
+      children: buildIconChildren(TABLE_ICON_CHOICES, async (ic) => { await api.updateTable(menuTable.id, { icon: ic }); onRefresh() }),
+    },
+    {
+      label: menuTable.pinned ? 'Unpin' : 'Pin', icon: '📌',
+      onClick: async () => { await api.updateTable(menuTable.id, { pinned: !menuTable.pinned }); onRefresh() },
+    },
+    {
+      label: menuTable.archived ? 'Unarchive' : 'Archive', icon: '🗄️',
+      onClick: async () => { await api.updateTable(menuTable.id, { archived: !menuTable.archived }); onRefresh() },
+    },
+    { separator: true },
+    {
+      label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
+      onClick: () => {
+        setConfirm({
+          title: `Delete table "${menuTable.name}"?`,
+          message: 'This table and everything in it will be permanently deleted. Boards that show it keep an empty card.',
+          danger: true,
+          onConfirm: async () => { await api.deleteTable(menuTable.id); setConfirm(null); onRefresh() },
+        })
+      },
+    },
+  ] : []
+
   const menuItems =
     menu?.kind === 'folder' ? folderMenuItems :
     menu?.kind === 'note' ? noteMenuItems :
     menu?.kind === 'board' ? boardMenuItems :
+    menu?.kind === 'table' ? tableMenuItems :
     listMenuItems
 
   return (
@@ -564,9 +641,11 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
           lists={listsByFolder[folder.id] || []}
           notes={notesByFolder[folder.id] || []}
           boards={boardsByFolder[folder.id] || []}
+          tables={tablesByFolder[folder.id] || []}
           activeListId={activeListId}
           activeNoteId={activeNoteId}
           activeBoardId={activeBoardId}
+          activeTableId={activeTableId}
           collapsed={collapsedFolders.has(folder.id)}
           onToggleCollapse={() => toggleFolderCollapse(folder.id)}
           onSelect={onSelect}
@@ -578,13 +657,17 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
           setNewNoteTitle={setNewNoteTitle}
           newBoardName={newBoardName}
           setNewBoardName={setNewBoardName}
+          newTableName={newTableName}
+          setNewTableName={setNewTableName}
           addList={addList}
           addNote={addNote}
           addBoard={addBoard}
+          addTable={addTable}
           onFolderMenu={(e) => openMenu(e, 'folder', folder.id)}
           onListMenu={(e, id) => openMenu(e, 'list', id)}
           onNoteMenu={(e, id) => openMenu(e, 'note', id)}
           onBoardMenu={(e, id) => openMenu(e, 'board', id)}
+          onTableMenu={(e, id) => openMenu(e, 'table', id)}
           editing={editing}
           setEditing={setEditing}
           onRefresh={onRefresh}
@@ -625,6 +708,13 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
               title="New board"
             >
               🗂️
+            </button>
+            <button
+              onClick={() => setAdding('table-loose')}
+              className="text-ink-3 hover:text-ink-1"
+              title="New table"
+            >
+              🧮
             </button>
           </div>
         </div>
@@ -706,6 +796,34 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
             onCancelRename={() => setEditing(null)}
           />
         ))}
+        {looseTables.length > 0 && (looseLists.length > 0 || looseNotes.length > 0 || looseBoards.length > 0) && (
+          <div className="my-1 border-t border-line-1 opacity-60" />
+        )}
+        {adding === 'table-loose' && (
+          <form onSubmit={e => { e.preventDefault(); addTable(null) }} className="mb-2 flex gap-1">
+            <input
+              autoFocus
+              value={newTableName}
+              onChange={e => setNewTableName(e.target.value)}
+              placeholder="Table name"
+              className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
+            />
+            <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
+          </form>
+        )}
+        {looseTables.map(board => (
+          <BoardRow
+            kind="table"
+            key={board.id}
+            board={board}
+            active={board.id === activeTableId}
+            onClick={() => onSelect && onSelect({ kind: 'table', id: board.id })}
+            onContextMenu={(e) => openMenu(e, 'table', board.id)}
+            editing={editing?.kind === 'table' && editing.id === board.id}
+            onCommitRename={async (name) => { await api.updateTable(board.id, { name }); setEditing(null); onRefresh() }}
+            onCancelRename={() => setEditing(null)}
+          />
+        ))}
       </div>
         )
       })()}
@@ -732,16 +850,18 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], activ
 }
 
 function FolderSection({
-  folder, lists, notes, boards, activeListId, activeNoteId, activeBoardId, onSelect, adding, setAdding,
+  folder, lists, notes, boards, tables, activeListId, activeNoteId, activeBoardId, activeTableId, onSelect, adding, setAdding,
   collapsed, onToggleCollapse,
   newListName, setNewListName, newNoteTitle, setNewNoteTitle, newBoardName, setNewBoardName,
-  addList, addNote, addBoard,
-  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, editing, setEditing, onRefresh, onNoteRenamed,
+  newTableName, setNewTableName,
+  addList, addNote, addBoard, addTable,
+  onFolderMenu, onListMenu, onNoteMenu, onBoardMenu, onTableMenu, editing, setEditing, onRefresh, onNoteRenamed,
   isDragOver, onDragOver, onDragLeave, onDrop,
 }) {
   const listKey = `folder-${folder.id}`
   const noteKey = `note-folder-${folder.id}`
   const boardKey = `board-folder-${folder.id}`
+  const tableKey = `table-folder-${folder.id}`
   const isEditing = editing?.kind === 'folder' && editing.id === folder.id
   // Expand the folder (if collapsed) before showing an add-item form.
   const startAdding = (key) => { if (collapsed) onToggleCollapse(); setAdding(key) }
@@ -805,6 +925,13 @@ function FolderSection({
             title="New board in folder"
           >
             🗂️
+          </button>
+          <button
+            onClick={() => startAdding(tableKey)}
+            className="text-ink-3 hover:text-ink-1 text-xs"
+            title="New table in folder"
+          >
+            🧮
           </button>
         </div>
       </div>
@@ -884,6 +1011,34 @@ function FolderSection({
           onContextMenu={(e) => onBoardMenu(e, b.id)}
           editing={editing?.kind === 'board' && editing.id === b.id}
           onCommitRename={async (name) => { await api.updateBoard(b.id, { name }); setEditing(null); onRefresh() }}
+          onCancelRename={() => setEditing(null)}
+        />
+      ))}
+      {tables.length > 0 && (lists.length > 0 || notes.length > 0 || boards.length > 0) && (
+        <div className="my-1 border-t border-line-1 opacity-60" />
+      )}
+      {adding === tableKey && (
+        <form onSubmit={e => { e.preventDefault(); addTable(folder.id) }} className="mb-2 flex gap-1">
+          <input
+            autoFocus
+            value={newTableName}
+            onChange={e => setNewTableName(e.target.value)}
+            placeholder="Table name"
+            className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded"
+          />
+          <button className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400">Add</button>
+        </form>
+      )}
+      {tables.map(b => (
+        <BoardRow
+          kind="table"
+          key={b.id}
+          board={b}
+          active={b.id === activeTableId}
+          onClick={() => onSelect && onSelect({ kind: 'table', id: b.id })}
+          onContextMenu={(e) => onTableMenu(e, b.id)}
+          editing={editing?.kind === 'table' && editing.id === b.id}
+          onCommitRename={async (name) => { await api.updateTable(b.id, { name }); setEditing(null); onRefresh() }}
           onCancelRename={() => setEditing(null)}
         />
       ))}
@@ -973,13 +1128,14 @@ function NoteRow({ note, active, onClick, onContextMenu, editing, onCommitRename
   )
 }
 
-function BoardRow({ board, active, onClick, onContextMenu, editing, onCommitRename, onCancelRename }) {
+// Also used for tables, which have the same fields.
+function BoardRow({ kind = 'board', board, active, onClick, onContextMenu, editing, onCommitRename, onCancelRename }) {
   const onDragStart = (e) => {
     if (editing) return;
     try {
-      const sidebarPayload = JSON.stringify({ kind: 'board', id: board.id, folder_id: board.folder_id ?? null });
+      const sidebarPayload = JSON.stringify({ kind, id: board.id, folder_id: board.folder_id ?? null });
       const boardPayload = JSON.stringify({
-        kind: 'board',
+        kind,
         item: {
           id: board.id,
           name: board.name,
@@ -1005,7 +1161,7 @@ function BoardRow({ board, active, onClick, onContextMenu, editing, onCommitRena
       onClick={editing ? undefined : onClick}
       title={board.archived ? 'Archived' : undefined}
     >
-      <span>{board.icon || '🧩'}</span>
+      <span>{board.icon || (kind === 'table' ? '🧮' : '🧩')}</span>
       {editing ? (
         <InlineEditLabel
           value={board.name}
