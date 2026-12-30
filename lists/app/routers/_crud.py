@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -21,11 +22,20 @@ def apply_update(
     if touch_updated_at:
         set_clause += ", updated_at = CURRENT_TIMESTAMP"
     values = list(fields.values()) + [row_id]
-    conn.execute(
-        f"UPDATE {table} SET {set_clause} WHERE {id_column} = ?",
-        values,
-    )
+    try:
+        conn.execute(
+            f"UPDATE {table} SET {set_clause} WHERE {id_column} = ?",
+            values,
+        )
+    except Exception:
+        conn.rollback()  # the next request's commit must not save half a change
+        raise
     conn.commit()
+
+
+def utc_now() -> str:
+    """The current time as SQLite's CURRENT_TIMESTAMP writes it."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def coerce_bool_cols(row: dict, *cols: str) -> dict:

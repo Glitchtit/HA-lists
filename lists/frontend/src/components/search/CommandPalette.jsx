@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { searchAll } from '../../api';
 
 const TYPE_META = {
+  list: { icon: '📋', label: 'List' },
+  item: { icon: '✅', label: 'Task' },
   board: { icon: '🧩', label: 'Board' },
   note: { icon: '📝', label: 'Note' },
   card: { icon: '🃏', label: 'Card' },
@@ -35,16 +37,21 @@ export default function CommandPalette({ open, onClose, onJump }) {
       return;
     }
     setLoading(true);
+    let stale = false; // a slow answer must not replace a newer one
     debounceRef.current = setTimeout(() => {
       searchAll(query, 20)
+        .catch(() => null)
         .then((data) => {
+          if (stale) return;
           setResults(data?.results || []);
           setActive(0);
-        })
-        .catch(() => setResults([]))
-        .finally(() => setLoading(false));
+          setLoading(false);
+        });
     }, 150);
-    return () => clearTimeout(debounceRef.current);
+    return () => {
+      stale = true;
+      clearTimeout(debounceRef.current);
+    };
   }, [q, open]);
 
   const jump = useCallback((r) => {
@@ -52,6 +59,8 @@ export default function CommandPalette({ open, onClose, onJump }) {
     if (r.type === 'board') onJump({ kind: 'board', id: r.id });
     else if (r.type === 'note') onJump({ kind: 'note', id: r.id });
     else if (r.type === 'table') onJump({ kind: 'table', id: r.id });
+    else if (r.type === 'list') onJump({ kind: 'list', id: r.id });
+    else if (r.type === 'item') onJump({ kind: 'list', id: r.list_id, itemId: r.id });
     else if (r.type === 'card' && r.board_id) onJump({ kind: 'board', id: r.board_id });
     onClose();
   }, [onJump, onClose]);
@@ -72,7 +81,7 @@ export default function CommandPalette({ open, onClose, onJump }) {
 
   const hint = useMemo(() => {
     if (loading) return 'Searching…';
-    if (!q.trim()) return 'Type to search boards, notes, tables, and cards';
+    if (!q.trim()) return 'Type to search lists, tasks, notes, boards, tables, and cards';
     if (!results.length) return 'No matches';
     return `${results.length} result${results.length === 1 ? '' : 's'}`;
   }, [loading, q, results.length]);

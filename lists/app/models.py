@@ -27,12 +27,14 @@ class FolderCreate(BaseModel):
     sort_order: int = 0
 
 
+# In the *Update bodies every field may be left out (pydantic does not check a
+# default), but only a field typed `| None` may be sent as null.
 class FolderUpdate(BaseModel):
-    name: str | None = None
-    icon: str | None = None
-    color: str | None = None
-    sort_order: int | None = None
-    archived: bool | None = None
+    name: str = None
+    icon: str = None
+    color: str = None
+    sort_order: int = None
+    archived: bool = None
     folder_note_id: int | None = None
 
 
@@ -60,12 +62,12 @@ class ListCreate(BaseModel):
 
 
 class ListUpdate(BaseModel):
-    name: str | None = None
+    name: str = None
     folder_id: int | None = None
-    icon: str | None = None
-    color: str | None = None
-    sort_order: int | None = None
-    archived: bool | None = None
+    icon: str = None
+    color: str = None
+    sort_order: int = None
+    archived: bool = None
 
 
 class List_(BaseModel):
@@ -113,13 +115,14 @@ def _normalise_due_at(value: str) -> str | None:
 
 
 DueAt = Annotated[str, AfterValidator(_normalise_due_at)]
+PersonId = Annotated[str, AfterValidator(lambda v: v.strip() or None)]  # blank = nobody
 
 
 class ItemCreate(BaseModel):
     list_id: int
     title: str
     notes: str = ""
-    assigned_to: str | None = None
+    assigned_to: PersonId | None = None
     due_at: DueAt | None = None
     priority: int = 0
     estimate_min: int | None = None
@@ -129,17 +132,17 @@ class ItemCreate(BaseModel):
 
 
 class ItemUpdate(BaseModel):
-    list_id: int | None = None
-    title: str | None = None
-    notes: str | None = None
-    status: ItemStatus | None = None
-    assigned_to: str | None = None
+    list_id: int = None
+    title: str = None
+    notes: str = None
+    status: ItemStatus = None
+    assigned_to: PersonId | None = None
     due_at: DueAt | None = None
-    priority: int | None = None
+    priority: int = None
     estimate_min: int | None = None
     estimate_max: int | None = None
-    spiciness: int | None = Field(None, ge=1, le=5)
-    sort_order: int | None = None
+    spiciness: int = Field(None, ge=1, le=5)
+    sort_order: int = None
 
 
 class Item(BaseModel):
@@ -176,9 +179,9 @@ class SubtaskCreate(BaseModel):
 
 
 class SubtaskUpdate(BaseModel):
-    title: str | None = None
-    status: SubtaskStatus | None = None
-    sort_order: int | None = None
+    title: str = None
+    status: SubtaskStatus = None
+    sort_order: int = None
 
 
 class Subtask(BaseModel):
@@ -201,8 +204,8 @@ class TagCreate(BaseModel):
 
 
 class TagUpdate(BaseModel):
-    name: str | None = None
-    color: str | None = None
+    name: str = None
+    color: str = None
 
 
 class Tag(BaseModel):
@@ -238,15 +241,15 @@ class NoteCreate(BaseModel):
 
 
 class NoteUpdate(BaseModel):
-    title: str | None = None
-    body: str | None = None
+    title: str = None
+    body: str = None
     base_body: str | None = None  # the text `body` was edited from
     folder_id: int | None = None
-    icon: str | None = None
-    color: str | None = None
-    pinned: bool | None = None
-    archived: bool | None = None
-    sort_order: int | None = None
+    icon: str = None
+    color: str = None
+    pinned: bool = None
+    archived: bool = None
+    sort_order: int = None
 
 
 class Note(BaseModel):
@@ -294,12 +297,12 @@ class NoteTemplateCreate(BaseModel):
 
 
 class NoteTemplateUpdate(BaseModel):
-    name: str | None = None
-    icon: str | None = None
-    title_tpl: str | None = None
-    body_md: str | None = None
-    category: str | None = None
-    sort_order: int | None = None
+    name: str = None
+    icon: str = None
+    title_tpl: str = None
+    body_md: str = None
+    category: str = None
+    sort_order: int = None
 
 
 # ── Boards ────────────────────────────────────────────────────────────────────
@@ -315,13 +318,13 @@ class BoardCreate(BaseModel):
 
 
 class BoardUpdate(BaseModel):
-    name: str | None = None
+    name: str = None
     folder_id: int | None = None
-    icon: str | None = None
-    color: str | None = None
-    pinned: bool | None = None
-    archived: bool | None = None
-    sort_order: int | None = None
+    icon: str = None
+    color: str = None
+    pinned: bool = None
+    archived: bool = None
+    sort_order: int = None
 
 
 class Board(BaseModel):
@@ -366,15 +369,15 @@ class BoardNodeCreate(BaseModel):
 
 
 class BoardNodeUpdate(BaseModel):
-    title: str | None = None
-    body: str | None = None
+    title: str = None
+    body: str = None
     color: str | None = None
-    x: float | None = None
-    y: float | None = None
-    width: float | None = None
-    height: float | None = None
-    auto_height: bool | None = None
-    z: int | None = None
+    x: float = None
+    y: float = None
+    width: float = None
+    height: float = None
+    auto_height: bool = None
+    z: int = None
     media_alt: str | None = None
     parent_group_id: int | None = None
 
@@ -427,7 +430,7 @@ class BoardEdgeCreate(BaseModel):
 
 class BoardEdgeUpdate(BaseModel):
     label: str | None = None
-    style: str | None = None
+    style: str = None
 
 
 class BoardEdge(BaseModel):
@@ -463,13 +466,13 @@ class TableCreate(BaseModel):
 
 
 class TableUpdate(BaseModel):
-    name: str | None = None
+    name: str = None
     folder_id: int | None = None
-    icon: str | None = None
-    color: str | None = None
-    pinned: bool | None = None
-    archived: bool | None = None
-    sort_order: int | None = None
+    icon: str = None
+    color: str = None
+    pinned: bool = None
+    archived: bool = None
+    sort_order: int = None
 
 
 class TableData(BaseModel):
@@ -533,11 +536,11 @@ class BoardTemplateCreate(BaseModel):
 
 
 class BoardTemplateUpdate(BaseModel):
-    name: str | None = None
-    icon: str | None = None
-    color: str | None = None
-    title: str | None = None
-    body_md: str | None = None
-    width: float | None = None
-    height: float | None = None
-    category: str | None = None
+    name: str = None
+    icon: str = None
+    color: str = None
+    title: str = None
+    body_md: str = None
+    width: float = None
+    height: float = None
+    category: str = None

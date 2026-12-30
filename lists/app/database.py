@@ -67,11 +67,48 @@ def _migrate_pre_schema(conn: sqlite3.Connection) -> None:
 def _migrate(conn: sqlite3.Connection) -> None:
     """Idempotent migrations for existing databases that predate newer features."""
     _migrate_board_nodes(conn)
+    _repair_nulls(conn)
+    _create_board_touch_triggers(conn)
     _migrate_search_index(conn)
     _migrate_note_aliases(conn)
     _migrate_folder_note_id(conn)
     _seed_board_templates(conn)
     _seed_note_templates(conn)
+
+
+def _repair_nulls(conn: sqlite3.Connection) -> None:
+    """Put the column default back where an older version stored an explicit null.
+
+    The API refuses such nulls now, but one stored earlier makes every answer
+    that includes the row fail."""
+    for t in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        table = t["name"]
+        cols = [
+            (c["name"], c["dflt_value"])
+            for c in conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+            if c["dflt_value"] is not None and not c["notnull"]
+        ]
+        if cols:
+            conn.execute(
+                f'UPDATE "{table}" SET '
+                + ", ".join(f"{name} = COALESCE({name}, {default})" for name, default in cols)
+                + " WHERE " + " OR ".join(f"{name} IS NULL" for name, _ in cols)
+            )
+    conn.commit()
+
+
+def _create_board_touch_triggers(conn: sqlite3.Connection) -> None:
+    """Changing a board's cards or edges counts as changing the board."""
+    # Runs on every start: rebuilding board_nodes drops the triggers on it.
+    conn.executescript("".join(
+        f"""
+        CREATE TRIGGER IF NOT EXISTS trg_touch_{table}_{event.lower()} AFTER {event} ON {table} BEGIN
+            UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = {row}.board_id;
+        END;
+        """
+        for table in ("board_nodes", "board_edges")
+        for event, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD"))
+    ))
 
 
 def _migrate_folder_note_id(conn: sqlite3.Connection) -> None:
@@ -241,7 +278,9 @@ def _migrate_search_index(conn: sqlite3.Connection) -> None:
             INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
                 VALUES ('board', NEW.id, NEW.id, NEW.name, '');
         END;
-        CREATE TRIGGER IF NOT EXISTS trg_search_boards_au AFTER UPDATE ON boards BEGIN
+        -- Until 1.7 this fired on every update, and each one scans the index.
+        DROP TRIGGER IF EXISTS trg_search_boards_au;
+        CREATE TRIGGER trg_search_boards_au AFTER UPDATE OF name, archived ON boards BEGIN
             DELETE FROM search_index WHERE entity_type='board' AND entity_id=OLD.id;
             INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
                 VALUES ('board', NEW.id, NEW.id, NEW.name, '');
@@ -294,6 +333,48 @@ def _migrate_search_index(conn: sqlite3.Connection) -> None:
         END;
         """
     )
+
+    # Lists and items came later than the index. Their triggers and the rows of
+    # what already exists go in together, so the triggers show it was done.
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_search_lists_ai'"
+    ).fetchone():
+        conn.executescript(
+            """
+            BEGIN;
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                SELECT 'list', id, NULL, name, '' FROM lists;
+            INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                SELECT 'item', id, NULL, title, COALESCE(notes,'') FROM items;
+
+            CREATE TRIGGER trg_search_lists_ai AFTER INSERT ON lists BEGIN
+                INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                    VALUES ('list', NEW.id, NULL, NEW.name, '');
+            END;
+            CREATE TRIGGER trg_search_lists_au AFTER UPDATE OF name ON lists BEGIN
+                DELETE FROM search_index WHERE entity_type='list' AND entity_id=OLD.id;
+                INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                    VALUES ('list', NEW.id, NULL, NEW.name, '');
+            END;
+            CREATE TRIGGER trg_search_lists_ad AFTER DELETE ON lists BEGIN
+                DELETE FROM search_index WHERE entity_type='list' AND entity_id=OLD.id;
+            END;
+
+            CREATE TRIGGER trg_search_items_ai AFTER INSERT ON items BEGIN
+                INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                    VALUES ('item', NEW.id, NULL, NEW.title, COALESCE(NEW.notes,''));
+            END;
+            CREATE TRIGGER trg_search_items_au AFTER UPDATE OF title, notes ON items BEGIN
+                DELETE FROM search_index WHERE entity_type='item' AND entity_id=OLD.id;
+                INSERT INTO search_index (entity_type, entity_id, board_id, title, body)
+                    VALUES ('item', NEW.id, NULL, NEW.title, COALESCE(NEW.notes,''));
+            END;
+            CREATE TRIGGER trg_search_items_ad AFTER DELETE ON items BEGIN
+                DELETE FROM search_index WHERE entity_type='item' AND entity_id=OLD.id;
+            END;
+            COMMIT;
+            """
+        )
     conn.commit()
 
 

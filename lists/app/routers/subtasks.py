@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from database import get_connection
 from models import Subtask, SubtaskCreate, SubtaskUpdate
-from routers._crud import apply_update, coerce_bool_cols
+from routers._crud import apply_update, coerce_bool_cols, utc_now
 
 router = APIRouter(prefix="/api/subtasks", tags=["subtasks"])
 
@@ -72,17 +72,7 @@ async def update_subtask(subtask_id: int, body: SubtaskUpdate):
         updates["ai_generated"] = 0
     # If status flips to completed, stamp completed_at; if back to open, clear it.
     if "status" in updates:
-        if updates["status"] == "completed":
-            conn.execute(
-                "UPDATE subtasks SET completed_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (subtask_id,),
-            )
-        else:
-            conn.execute(
-                "UPDATE subtasks SET completed_at = NULL WHERE id = ?",
-                (subtask_id,),
-            )
-        conn.commit()
+        updates["completed_at"] = utc_now() if updates["status"] == "completed" else None
     apply_update(conn, "subtasks", subtask_id, updates, touch_updated_at=False)
     return await get_subtask(subtask_id)
 

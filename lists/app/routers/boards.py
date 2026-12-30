@@ -384,7 +384,8 @@ async def update_viewport(board_id: int, body: ViewportUpdate):
     conn = get_connection()
     _require_board(conn, board_id)
     vp_json = json.dumps({"x": body.x, "y": body.y, "zoom": body.zoom})
-    apply_update(conn, "boards", board_id, {"viewport": vp_json})
+    # Looking around is not a change; triggers in database.py stamp updated_at for cards and edges.
+    apply_update(conn, "boards", board_id, {"viewport": vp_json}, touch_updated_at=False)
     row = conn.execute("SELECT * FROM boards WHERE id = ?", (board_id,)).fetchone()
     return _row_to_board(row)
 

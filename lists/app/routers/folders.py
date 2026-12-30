@@ -78,5 +78,9 @@ async def duplicate_folder_endpoint(folder_id: int):
     conn = get_connection()
     if not conn.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone():
         raise HTTPException(404, "Folder not found")
-    new_id = duplicate_folder(conn, folder_id)
+    try:
+        new_id = duplicate_folder(conn, folder_id)
+    except Exception:
+        conn.rollback()
+        raise
     return await get_folder(new_id)

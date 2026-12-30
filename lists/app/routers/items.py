@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from database import get_connection
 from models import Item, ItemCreate, ItemUpdate
-from routers._crud import apply_update
+from routers._crud import apply_update, utc_now
 from routers._duplicate import duplicate_item
 
 
@@ -153,15 +153,9 @@ async def update_item(item_id: int, body: ItemUpdate):
     # Home Assistant's "completed since" query. "archived" keeps the timestamp
     # (HA's "Clear completed" archives without dropping it).
     if updates.get("status") == "completed" and current["status"] != "completed":
-        conn.execute(
-            "UPDATE items SET completed_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (item_id,),
-        )
+        updates["completed_at"] = utc_now()
     elif updates.get("status") == "open":
-        conn.execute(
-            "UPDATE items SET completed_at = NULL, completed_by = NULL WHERE id = ?",
-            (item_id,),
-        )
+        updates["completed_at"] = updates["completed_by"] = None
     apply_update(conn, "items", item_id, updates)
     return await get_item(item_id)
 

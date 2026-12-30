@@ -33,6 +33,9 @@ async def list_lists(folder_id: int | None = None, include_archived: bool = Fals
         params.append(folder_id)
     if not include_archived:
         clauses.append("archived = 0")
+        clauses.append(
+            "(folder_id IS NULL OR folder_id NOT IN (SELECT id FROM folders WHERE archived = 1))"
+        )
     sql = "SELECT * FROM lists"
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)

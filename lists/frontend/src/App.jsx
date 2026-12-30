@@ -210,9 +210,9 @@ export default function App() {
     setTimeout(() => setToast(null), 3000)
   }
 
-  function onSelect({ kind, id }) {
+  function onSelect({ kind, id, itemId = null }) {
     setActiveEntity({ kind, id })
-    setActiveItemId(null)
+    setActiveItemId(itemId)
   }
 
   // ── Note handlers ─────────────────────────────────────────────────────────
@@ -525,7 +525,7 @@ export default function App() {
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
-        onJump={(e) => setActiveEntity(e)}
+        onJump={onSelect}
       />
       <HotkeysModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
       <CustomCSSModal open={cssOpen} onClose={() => setCssOpen(false)} />

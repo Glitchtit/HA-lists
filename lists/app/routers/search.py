@@ -15,6 +15,23 @@ router = APIRouter(prefix="/api", tags=["search"])
 
 _SNIPPET_MAX = 160
 
+# (type, id) of everything that is archived, or sits in an archived folder, list
+# or board. The note chat (type 'note') also works with notes in archived
+# folders, so those stay in its results.
+_HIDDEN = """
+    old_folders AS (SELECT id FROM folders WHERE archived = 1 AND :type IS NOT 'note'),
+    old_boards AS (SELECT id FROM boards WHERE archived = 1 OR folder_id IN old_folders),
+    old_lists AS (SELECT id FROM lists WHERE archived = 1 OR folder_id IN old_folders),
+    hidden AS (
+        SELECT 'board', id FROM old_boards
+        UNION ALL SELECT 'card', id FROM board_nodes WHERE board_id IN old_boards
+        UNION ALL SELECT 'list', id FROM old_lists
+        UNION ALL SELECT 'item', id FROM items WHERE list_id IN old_lists
+        UNION ALL SELECT 'note', id FROM notes WHERE archived = 1 OR folder_id IN old_folders
+        UNION ALL SELECT 'table', id FROM tables WHERE archived = 1 OR folder_id IN old_folders
+    )
+"""
+
 
 def _fts_available(conn: sqlite3.Connection) -> bool:
     row = conn.execute(
@@ -61,10 +78,10 @@ def _snippet(body: str, needle: str, max_len: int = _SNIPPET_MAX) -> str:
 async def search(
     q: str = Query("", min_length=0), limit: int = 20, entity_type: str | None = None
 ) -> dict[str, Any]:
-    """Unified search across boards, notes, tables, and card bodies.
+    """Unified search across lists, items, notes, boards, tables, and card bodies.
 
     Returns ``{results: [...]}`` ordered by FTS rank. Each result has
-    ``{type, id, title, snippet, board_id?}``.
+    ``{type, id, title, snippet, board_id?, list_id?}`` (``list_id`` for items).
 
     ``entity_type`` (a plain parameter, not a ``Query`` — the note chat's
     ``search_notes`` tool calls this function directly) keeps only rows of
@@ -84,32 +101,20 @@ async def search(
         if fts_q:
             try:
                 rows = conn.execute(
-                    """
+                    f"""
+                    WITH {_HIDDEN}
                     SELECT entity_type, entity_id, board_id, title, body,
+                           CASE entity_type WHEN 'item' THEN
+                               (SELECT list_id FROM items WHERE id = entity_id) END AS list_id,
                            snippet(search_index, 4, '', '', '…', 10) AS snip
                       FROM search_index
-                     WHERE search_index MATCH ?
-                       AND NOT (entity_type = 'note' AND EXISTS (
-                           SELECT 1 FROM notes n
-                            WHERE n.id = search_index.entity_id
-                              AND COALESCE(n.archived, 0) = 1))
-                       AND NOT (entity_type = 'board' AND EXISTS (
-                           SELECT 1 FROM boards b
-                            WHERE b.id = search_index.entity_id
-                              AND COALESCE(b.archived, 0) = 1))
-                       AND NOT (entity_type = 'table' AND EXISTS (
-                           SELECT 1 FROM tables t
-                            WHERE t.id = search_index.entity_id
-                              AND COALESCE(t.archived, 0) = 1))
-                       AND NOT (entity_type = 'card' AND EXISTS (
-                           SELECT 1 FROM boards b
-                            WHERE b.id = search_index.board_id
-                              AND COALESCE(b.archived, 0) = 1))
-                       AND (? IS NULL OR entity_type = ?)
+                     WHERE search_index MATCH :match
+                       AND (entity_type, entity_id) NOT IN hidden
+                       AND (:type IS NULL OR entity_type = :type)
                      ORDER BY rank
-                     LIMIT ?
+                     LIMIT :limit
                     """,
-                    (fts_q, entity_type, entity_type, limit),
+                    {"match": fts_q, "type": entity_type, "limit": limit},
                 ).fetchall()
                 for r in rows:
                     snip = r["snip"] or _snippet(r["body"] or "", q)
@@ -120,6 +125,7 @@ async def search(
                             "title": r["title"] or ("Untitled " + r["entity_type"]),
                             "snippet": snip,
                             "board_id": r["board_id"],
+                            "list_id": r["list_id"],
                         }
                     )
             except sqlite3.OperationalError:
@@ -127,31 +133,33 @@ async def search(
 
     if not results:
         # LIKE fallback — used when FTS is missing or query has only stopwords.
-        like = f"%{q}%"
+        like = "%" + re.sub(r"([\\%_])", r"\\\1", q) + "%"
         rows = conn.execute(
-            """
+            f"""
+            WITH {_HIDDEN}
             SELECT * FROM (
-                SELECT 'board' AS type, id, name AS title, '' AS body, id AS board_id
-                  FROM boards WHERE name LIKE ? AND COALESCE(archived,0)=0
+                SELECT 'board' AS type, id, name AS title, '' AS body, id AS board_id, NULL AS list_id
+                  FROM boards
                 UNION ALL
-                SELECT 'note', id, title, COALESCE(body,''), NULL
-                  FROM notes WHERE (title LIKE ? OR body LIKE ?) AND COALESCE(archived,0)=0
+                SELECT 'note', id, title, COALESCE(body,''), NULL, NULL FROM notes
                 UNION ALL
-                SELECT 'table', id, name, body, NULL
-                  FROM (SELECT id, name, COALESCE((SELECT group_concat(atom, ' ')
-                                 FROM json_tree(tables.cells) WHERE atom <> ''), '') AS body
-                          FROM tables WHERE COALESCE(archived,0)=0)
-                 WHERE name LIKE ? OR body LIKE ?
+                SELECT 'table', id, name, COALESCE((SELECT group_concat(atom, ' ')
+                           FROM json_tree(tables.cells) WHERE atom <> ''), ''), NULL, NULL
+                  FROM tables
                 UNION ALL
-                SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id
-                  FROM board_nodes
-                 WHERE kind='card' AND (COALESCE(title,'') LIKE ? OR COALESCE(body,'') LIKE ?)
-                   AND board_id NOT IN (SELECT id FROM boards WHERE COALESCE(archived,0)=1)
+                SELECT 'card', id, COALESCE(title,''), COALESCE(body,''), board_id, NULL
+                  FROM board_nodes WHERE kind='card'
+                UNION ALL
+                SELECT 'list', id, name, '', NULL, NULL FROM lists
+                UNION ALL
+                SELECT 'item', id, title, COALESCE(notes,''), NULL, list_id FROM items
             )
-             WHERE (? IS NULL OR type = ?)
-             LIMIT ?
+             WHERE (title LIKE :like ESCAPE '\\' OR body LIKE :like ESCAPE '\\')
+               AND (type, id) NOT IN hidden
+               AND (:type IS NULL OR type = :type)
+             LIMIT :limit
             """,
-            (like, like, like, like, like, like, like, entity_type, entity_type, limit),
+            {"like": like, "type": entity_type, "limit": limit},
         ).fetchall()
         for r in rows:
             results.append(
@@ -161,6 +169,7 @@ async def search(
                     "title": r["title"] or f"Untitled {r['type']}",
                     "snippet": _snippet(r["body"] or "", q),
                     "board_id": r["board_id"],
+                    "list_id": r["list_id"],
                 }
             )
 

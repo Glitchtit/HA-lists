@@ -5,7 +5,8 @@ All three operations share the same logic:
 - Recursively copy children.
 - Append to the target parent (sort_order = max + 1).
 
-Each helper works on an open sqlite3 connection and commits at the end.
+Each helper works on an open sqlite3 connection and commits at the end, unless
+a bigger copy it is part of does that (``commit=False``).
 They return the ID of the newly created row so the router can re-serialize it.
 """
 
@@ -30,6 +31,7 @@ def duplicate_item(
     *,
     target_list_id: int | None = None,
     name_suffix: str = " (copy)",
+    commit: bool = True,
 ) -> int:
     """Deep-copy an item (+ subtasks + tag attachments) into `target_list_id`
     (or the same list if omitted). Returns the new item's id."""
@@ -78,7 +80,8 @@ def duplicate_item(
         (new_item_id, item_id),
     )
 
-    conn.commit()
+    if commit:
+        conn.commit()
     return new_item_id
 
 
@@ -88,6 +91,7 @@ def duplicate_list(
     *,
     target_folder_id: int | None = -1,  # sentinel: -1 means "same folder"
     name_suffix: str = " (copy)",
+    commit: bool = True,
 ) -> int:
     """Deep-copy a list (+ every item + each item's subtasks + tag attachments)
     into `target_folder_id`. Returns the new list's id.
@@ -127,9 +131,10 @@ def duplicate_list(
         ).fetchall()
     ]
     for iid in item_ids:
-        duplicate_item(conn, iid, target_list_id=new_list_id, name_suffix="")
+        duplicate_item(conn, iid, target_list_id=new_list_id, name_suffix="", commit=False)
 
-    conn.commit()
+    if commit:
+        conn.commit()
     return new_list_id
 
 
@@ -164,8 +169,11 @@ def duplicate_folder(
             (folder_id,),
         ).fetchall()
     ]
+    copies: dict[str, dict[int, int]] = {"list": {}, "note": {}, "board": {}, "table": {}}
     for lid in list_ids:
-        duplicate_list(conn, lid, target_folder_id=new_folder_id, name_suffix="")
+        copies["list"][lid] = duplicate_list(
+            conn, lid, target_folder_id=new_folder_id, name_suffix="", commit=False
+        )
 
     note_ids = [
         r["id"] for r in conn.execute(
@@ -177,9 +185,11 @@ def duplicate_folder(
     # stays shared with the original folder.
     folder_note_id = src["folder_note_id"]
     for nid in note_ids:
-        new_nid = duplicate_note(conn, nid, target_folder_id=new_folder_id, name_suffix="")
+        copies["note"][nid] = duplicate_note(
+            conn, nid, target_folder_id=new_folder_id, name_suffix="", commit=False
+        )
         if nid == src["folder_note_id"]:
-            folder_note_id = new_nid
+            folder_note_id = copies["note"][nid]
     if folder_note_id is not None:
         conn.execute(
             "UPDATE folders SET folder_note_id = ? WHERE id = ?",
@@ -193,7 +203,9 @@ def duplicate_folder(
         ).fetchall()
     ]
     for bid in board_ids:
-        duplicate_board(conn, bid, target_folder_id=new_folder_id, name_suffix="")
+        copies["board"][bid] = duplicate_board(
+            conn, bid, target_folder_id=new_folder_id, name_suffix="", commit=False
+        )
 
     table_ids = [
         r["id"] for r in conn.execute(
@@ -202,7 +214,21 @@ def duplicate_folder(
         ).fetchall()
     ]
     for tid in table_ids:
-        duplicate_table(conn, tid, target_folder_id=new_folder_id, name_suffix="")
+        copies["table"][tid] = duplicate_table(
+            conn, tid, target_folder_id=new_folder_id, name_suffix="", commit=False
+        )
+
+    # Last, because boards can show each other: cards for something in this
+    # folder now show its copy.
+    for n in conn.execute(
+        """SELECT n.id, n.kind, n.ref_id FROM board_nodes n
+             JOIN boards b ON b.id = n.board_id
+            WHERE b.folder_id = ? AND n.ref_id IS NOT NULL""",
+        (new_folder_id,),
+    ).fetchall():
+        new_ref = copies.get(n["kind"], {}).get(n["ref_id"])
+        if new_ref is not None:
+            conn.execute("UPDATE board_nodes SET ref_id = ? WHERE id = ?", (new_ref, n["id"]))
 
     conn.commit()
     return new_folder_id
@@ -214,6 +240,7 @@ def duplicate_table(
     *,
     target_folder_id: int | None = -1,  # sentinel: -1 means "same folder"
     name_suffix: str = " (copy)",
+    commit: bool = True,
 ) -> int:
     """Copy a table with its cells. Returns the new table's id."""
     src = conn.execute("SELECT * FROM tables WHERE id = ?", (table_id,)).fetchone()
@@ -236,7 +263,8 @@ def duplicate_table(
             src["col_widths"],
         ),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return cursor.lastrowid
 
 
@@ -246,6 +274,7 @@ def duplicate_board(
     *,
     target_folder_id: int | None = -1,  # sentinel: -1 means "same folder"
     name_suffix: str = " (copy)",
+    commit: bool = True,
 ) -> int:
     """Deep-copy a board (+ all nodes + all edges, with id remapping).
 
@@ -360,7 +389,8 @@ def duplicate_board(
         except OSError:
             pass
 
-    conn.commit()
+    if commit:
+        conn.commit()
     return new_board_id
 
 
@@ -370,6 +400,7 @@ def duplicate_note(
     *,
     target_folder_id: int | None = -1,  # sentinel: -1 means "same folder"
     name_suffix: str = " (copy)",
+    commit: bool = True,
 ) -> int:
     """Copy a note (row + wikilinks) into `target_folder_id`. Returns the new
     note's id.
@@ -410,5 +441,6 @@ def duplicate_note(
 
     _sync_links(conn, new_id, src["body"] or "")
 
-    conn.commit()
+    if commit:
+        conn.commit()
     return new_id
