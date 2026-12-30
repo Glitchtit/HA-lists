@@ -1,3 +1,8 @@
+## 1.7.1
+
+- Boards can be zoomed out much further, to 10% instead of 50%
+- Clicking the small map on a board centers the view there
+
 ## 1.7.0
 
 - New: tables that work like a small spreadsheet, next to lists, notes and boards in the sidebar (🧮). Type in cells, move with the arrow keys, Tab and Enter, copy and paste to and from Excel or Google Sheets, insert and delete rows and columns, drag column borders, and undo with Ctrl+Z

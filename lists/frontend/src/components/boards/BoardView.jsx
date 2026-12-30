@@ -465,6 +465,11 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     }, 500);
   }, [boardId]);
 
+  const onMapClick = (_e, { x, y }) => {
+    rf.setCenter(x, y, { zoom: rf.getZoom() });
+    onMove(null, rf.getViewport()); // ReactFlow only reports moves made on the canvas
+  };
+
   // ─ Node creation helpers ─────────────────────────────────
   const viewportCenter = useCallback(() => {
     const el = wrapperRef.current;
@@ -987,6 +992,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         onEdgeContextMenu={onEdgeContextMenu}
         connectionMode="strict"
         deleteKeyCode={null}
+        minZoom={0.1}
         fitView={!viewport}
         defaultViewport={viewport || undefined}
         proOptions={{ hideAttribution: true }}
@@ -995,6 +1001,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         <HelperLines horizontal={helperLineH} vertical={helperLineV} />
         <Controls />
         <MiniMap
+          onClick={onMapClick}
           nodeColor={(n) => n.data?.color || 'var(--brand-cobalt)'}
           maskColor="rgba(10, 13, 20, 0.6)"
         />
