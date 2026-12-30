@@ -1,4 +1,4 @@
-ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest
+ARG BUILD_FROM=ghcr.io/home-assistant/base:latest
 
 # ── Stage 1: Build the React frontend ──────────────────────────────────────
 FROM node:20-alpine AS frontend-builder
