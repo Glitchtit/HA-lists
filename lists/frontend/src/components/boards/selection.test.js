@@ -46,3 +46,16 @@ test('a group dragged with some of its cards keeps them and pulls only the other
   const moved = [node(9, 'group', 1000, 0), node(1, 'card', 1020, 20, { parent_group_id: 9 })];
   assert.deepEqual(regroup([...nodes, other], moved), []);
 });
+
+test('a dragged group takes along loose cards lying in it, but not those of another group', () => {
+  const group = node(9, 'group', 0, 0);
+  const loose = node(1, 'card', 20, 20);
+  const others = [node(2, 'card', 150, 20, { parent_group_id: 8 }), node(3, 'card', 900, 0), node(8, 'group', 100, 0)];
+  const nodes = [group, loose, ...others];
+  assert.deepEqual(followers(nodes, [group]).map((n) => n.id), ['1']);
+  assert.deepEqual(regroup(nodes, [loose]), [{ id: '1', parent_group_id: 9 }]);
+  assert.deepEqual(followers(nodes, [group, loose]), []);
+  // In a smaller group on top: that one owns it.
+  const small = { ...node(7, 'group', 0, 0), width: 150, height: 150 };
+  assert.deepEqual(followers([small, ...nodes], [group]), []);
+});

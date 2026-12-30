@@ -7,9 +7,13 @@ export function holdsContent({ data }) {
 }
 
 // Cards that have to come along because their group is dragged and they are not.
+// A loose card lying in the group counts too: it looks like part of it.
 export function followers(nodes, dragged) {
   const ids = new Set(dragged.map((n) => n.id));
-  return nodes.filter((n) => ids.has(String(n.data?.parent_group_id)) && !ids.has(n.id));
+  const groups = nodes.filter((n) => n.data?.kind === 'group');
+  return nodes.filter((n) => !ids.has(n.id) && ids.has(n.data?.parent_group_id == null && n.data?.kind !== 'group'
+    ? containingGroup(n, groups)?.id
+    : String(n.data?.parent_group_id)));
 }
 
 // The smallest group whose box contains the node's center, or null.

@@ -88,7 +88,7 @@ function toFlowNode(bn, handlers) {
     height: isCard
       ? (cardFixed ? (bn.height || undefined) : undefined)
       : (bn.height || undefined),
-    zIndex: isGroup ? -10 : 0,
+    zIndex: isGroup ? -1010 : 0, // ReactFlow adds 1000 to what is selected; a group stays behind its cards
     style: (isGroup || cardFixed || bn.kind === 'table') && bn.width && bn.height
       ? { width: bn.width, height: bn.height }
       : undefined,
@@ -409,9 +409,11 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   // The last argument holds every dragged node, not only the grabbed one.
   const onNodeDragStart = useCallback((_e, _node, dragged) => {
+    const list = followers(nodesRef.current, dragged);
     dragRef.current = {
       start: dragged[0].position,
-      followers: followers(nodesRef.current, dragged).map((n) => ({ id: n.id, start: n.position })),
+      followers: list.map((n) => ({ id: n.id, start: n.position })),
+      joining: regroup(nodesRef.current, list.filter((n) => n.data.parent_group_id == null)),
     };
   }, []);
 
@@ -433,7 +435,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     setHelperLineV(undefined);
     for (const n of dragged) pendingPositionsRef.current.set(n.id, n.position);
     for (const [id, position] of followerPositions(dragged)) pendingPositionsRef.current.set(id, position);
-    setParents(regroup(nodesRef.current, dragged));
+    setParents([...regroup(nodesRef.current, dragged), ...dragRef.current.joining]);
   }, [setParents]);
 
   // Dragging the selection box: same, without a grabbed node.
@@ -939,6 +941,13 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [nodes, insertNode, setParents]);
 
   const removeFromGroup = useCallback(async (node) => {
+    // Next to the group, as a card lying in it belongs to it.
+    const group = nodesRef.current.find((n) => n.id === String(node.data.parent_group_id));
+    if (group) {
+      const position = { x: group.position.x + (group.width || 0) + 20, y: node.position.y };
+      setNodes((ns) => ns.map((n) => (n.id === node.id ? { ...n, position } : n)));
+      pendingPositionsRef.current.set(node.id, position);
+    }
     handleNodeUpdate(node.id, { parent_group_id: null });
   }, [handleNodeUpdate]);
 

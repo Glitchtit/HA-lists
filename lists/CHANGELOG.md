@@ -1,3 +1,9 @@
+## 1.7.2
+
+- Boards: dragging a group takes along every card lying in it, also cards that were created, pasted or left there and never became part of the group
+- Boards: a selected group no longer covers its cards
+- Boards: "Remove from group" puts the card next to the group
+
 ## 1.7.1
 
 - Boards can be zoomed out much further, to 10% instead of 50%
