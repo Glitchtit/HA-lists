@@ -16,9 +16,15 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
 
   async function addItem(e) {
     e.preventDefault()
-    if (!newTitle.trim() || !list) return
-    await api.createItem({ list_id: list.id, title: newTitle.trim() })
+    const title = newTitle.trim()
+    if (!title || !list) return
     setNewTitle('')
+    try {
+      await api.createItem({ list_id: list.id, title })
+    } catch (err) {
+      setNewTitle(cur => cur || title)
+      throw err
+    }
     onRefresh()
   }
 
@@ -26,6 +32,20 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
     if (isDone(item)) await api.reopenItem(item.id)
     else await api.completeItem(item.id)
     onRefresh()
+  }
+
+  function confirmDelete(item) {
+    setConfirm({
+      title: `Delete "${item.title}"?`,
+      message: 'The item and its subtasks will be permanently deleted.',
+      danger: true,
+      onConfirm: async () => {
+        await api.deleteItem(item.id)
+        setConfirm(null)
+        if (item.id === activeItemId) onSelectItem(null)
+        onRefresh()
+      },
+    })
   }
 
   // Keyboard shortcuts when an item is active.
@@ -40,12 +60,7 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
       if (e.key === 'F2') { e.preventDefault(); setEditingId(item.id) }
       else if (e.key === 'Delete') {
         e.preventDefault()
-        setConfirm({
-          title: `Delete "${item.title}"?`,
-          message: 'The item and its subtasks will be permanently deleted.',
-          danger: true,
-          onConfirm: async () => { await api.deleteItem(item.id); setConfirm(null); onRefresh() },
-        })
+        confirmDelete(item)
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault()
         api.duplicateItem(item.id).then(onRefresh)
@@ -124,17 +139,12 @@ export default function ItemList({ list, items, activeItemId, onSelectItem, onRe
     { separator: true },
     {
       label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
-      onClick: () => setConfirm({
-        title: `Delete "${menuItem.title}"?`,
-        message: 'The item and its subtasks will be permanently deleted.',
-        danger: true,
-        onConfirm: async () => { await api.deleteItem(menuItem.id); setConfirm(null); onRefresh() },
-      }),
+      onClick: () => confirmDelete(menuItem),
     },
   ] : []
 
   return (
-    <section className="flex-1 flex flex-col border-r border-line-1 min-w-0">
+    <section className={`flex-1 flex-col border-r border-line-1 min-w-0 ${activeItemId ? 'hidden lg:flex' : 'flex'}`}>
       <header className="p-4 border-b border-line-1 flex items-center justify-between gap-2 bg-surface-1/80 backdrop-blur-md">
         <h2 className="text-lg font-semibold truncate font-display tracking-tight">
           {list.icon || '📝'} {list.name}

@@ -69,7 +69,7 @@ export default function ConfirmDialog({
             className={[
               'px-3 py-1.5 text-sm rounded font-medium',
               danger
-                ? 'bg-semantic-danger/80 hover:bg-semantic-danger text-white'
+                ? 'bg-semantic-danger hover:opacity-90 text-white'
                 : 'bg-brand-cobalt hover:bg-brand-cobalt-400 text-white',
             ].join(' ')}
           >

@@ -18,6 +18,7 @@ export default function InlineEditLabel({
   const [draft, setDraft] = useState(value)
   const ref = useRef(null)
 
+  // Not on `value`: a rename by someone else must not replace what is being typed.
   useEffect(() => {
     if (editing) {
       setDraft(value)
@@ -26,7 +27,7 @@ export default function InlineEditLabel({
         ref.current?.select()
       })
     }
-  }, [editing, value])
+  }, [editing])
 
   if (!editing) {
     return <span className={className}>{value}</span>

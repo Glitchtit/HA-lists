@@ -25,3 +25,8 @@ test('changes in the same place keep both texts', () => {
   assert.equal(merge('', 'mine', 'theirs'), 'theirs\nmine');
   assert.equal(merge('a b c', 'a X c', 'a Y c'), 'a Y\nX c');
 });
+
+test('words that share letters with the text beside them stay whole', () => {
+  assert.equal(merge('the cat', 'then the cat', 'they the cat'), 'they the\nthen the cat');
+  assert.equal(merge('x cat', 'x bobcat', 'x tomcat'), 'x tomcat\nbobcat');
+});

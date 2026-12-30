@@ -6,18 +6,80 @@ import AiJobToast from './AiJobToast'
 import ContextMenu from './ContextMenu'
 import ConfirmDialog from './ConfirmDialog'
 import InlineEditLabel from './InlineEditLabel'
+import { errorText } from './notes/errorText'
 
 const TONES = ['formal', 'casual', 'concise', 'kind', 'firm']
 const TAG_COLORS = ['#64748b', '#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899']
 
-export default function ItemDetail({ itemId, persons, onChange, onClose }) {
+// Fields the user edits here before they are saved.
+const DRAFTS = ['title', 'notes', 'spiciness', 'due_at']
+// item id → { item, saved }: text that could not be saved, kept while other items are open.
+const unsaved = new Map()
+// item id → its last save, so a reopened item waits for the answer.
+const saving = new Map()
+const same = (a, b) => (a || '') === (b || '')
+
+export default function ItemDetail(props) {
+  const [job, setJob] = useState(null) // the last breakdown: { taskId, itemId, title, running }
+  const reloadRef = useRef(null)
+  const ended = () => setJob(cur => cur && { ...cur, running: false })
+  return (
+    <>
+      {/* The key gives every item its own panel, so late answers never land in another item. */}
+      <Panel
+        key={props.itemId}
+        {...props}
+        reloadRef={reloadRef}
+        breakingDown={!!job?.running && job.itemId === props.itemId}
+        onBreakdown={setJob}
+      />
+      {job && (
+        <AiJobToast
+          key={job.taskId}
+          taskId={job.taskId}
+          label={`Breaking down “${job.title}”`}
+          onDone={() => { ended(); reloadRef.current?.(); props.onChange?.() }}
+          onError={ended}
+          onDismiss={() => setJob(null)}
+        />
+      )}
+    </>
+  )
+}
+
+// A date typed on the keyboard is saved on leaving the field: half-typed, it reads as empty.
+function DueInput({ value, onSave }) {
+  const [draft, setDraft] = useState(null) // null while nobody is editing
+  const typing = useRef(false)
+  return (
+    <input
+      type="datetime-local"
+      value={draft ?? value}
+      onPointerDown={() => { typing.current = false }}
+      onKeyDown={() => { typing.current = true; setDraft(cur => cur ?? value) }}
+      onChange={e => {
+        const picked = !typing.current && !e.target.validity.badInput
+        setDraft(picked ? null : e.target.value)
+        if (picked) onSave(e.target.value || null)
+      }}
+      onBlur={e => {
+        typing.current = false
+        if (e.target.validity.badInput) return
+        setDraft(null)
+        if (e.target.value !== value) onSave(e.target.value || null)
+      }}
+      className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
+    />
+  )
+}
+
+function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakingDown, onBreakdown }) {
   const [item, setItem] = useState(null)
   const [subtasks, setSubtasks] = useState([])
   const [newSub, setNewSub] = useState('')
   const [newTag, setNewTag] = useState('')
   const [aiBusy, setAiBusy] = useState(null)
   const [aiError, setAiError] = useState(null)
-  const [breakdownTaskId, setBreakdownTaskId] = useState(null)
   const [tone, setTone] = useState('formal')
   const [menu, setMenu] = useState(null)           // { kind: 'subtask'|'tag', id|name, x, y }
   const [confirm, setConfirm] = useState(null)
@@ -26,21 +88,25 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
   itemRef.current = item
   const savedRef = useRef(null) // the item as the server last had it
 
+  function edit(fields) {
+    itemRef.current = { ...itemRef.current, ...fields }
+    setItem(itemRef.current)
+  }
+
   // Show the server's copy, except for text still being typed. `sent` holds
   // the fields this copy is the answer to.
   function accept(fresh, sent = {}) {
     const cur = itemRef.current
     if (cur?.id !== fresh.id) return
-    const typing = Object.fromEntries(['title', 'notes', 'spiciness']
-      .filter(f => cur[f] !== savedRef.current[f] && cur[f] !== sent[f])
+    const typing = Object.fromEntries(DRAFTS
+      .filter(f => !same(cur[f], f in sent ? sent[f] : savedRef.current[f]))
       .map(f => [f, cur[f]]))
-    const base = Object.fromEntries(Object.keys(typing).map(f => [f, savedRef.current[f]]))
+    const base = Object.fromEntries(Object.keys(typing).map(f => [f, f in sent ? sent[f] : savedRef.current[f]]))
     savedRef.current = { ...fresh, ...base }
-    itemRef.current = { ...fresh, ...typing }
-    setItem(itemRef.current)
+    edit({ ...fresh, ...typing })
   }
 
-  useLiveChanges(async () => {
+  async function reload() {
     if (!itemId) return
     try {
       const [i, s] = await Promise.all([api.getItem(itemId), api.getSubtasks(itemId)])
@@ -50,54 +116,90 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
     } catch (e) {
       if (e.response?.status === 404 && itemRef.current?.id === itemId) onClose?.()
     }
-  })
+  }
+  reloadRef.current = reload
+  useLiveChanges(reload)
 
   useEffect(() => {
     if (!itemId) { setItem(null); setSubtasks([]); return }
     let active = true
-    Promise.all([api.getItem(itemId), api.getSubtasks(itemId)]).then(([i, s]) => {
+    Promise.resolve(saving.get(itemId)).then(() => Promise.all([api.getItem(itemId), api.getSubtasks(itemId)])).then(([i, s]) => {
       if (!active) return
-      savedRef.current = i
-      setItem(i)
+      const kept = unsaved.get(itemId)
+      savedRef.current = kept?.saved || i
+      itemRef.current = kept?.item || i
+      accept(i)
       setSubtasks(s)
+    }).catch(e => {
+      if (!active) return
+      onError?.(errorText(e))
+      onClose?.()
     })
     return () => { active = false }
   }, [itemId])
 
   if (!itemId || !item) {
     return (
-      <aside className="hidden lg:flex w-96 border-l border-line-1 items-center justify-center text-ink-4">
-        Select an item to see details.
+      <aside className={`${itemId ? 'flex w-full' : 'hidden lg:flex'} lg:w-96 border-l border-line-1 items-center justify-center text-ink-4`}>
+        {itemId ? 'Loading…' : 'Select an item to see details.'}
       </aside>
     )
   }
 
-  async function patch(fields) {
-    const next = await api.updateItem(item.id, fields)
-    accept(next, fields)
-    onChange?.()
+  const isDirty = (f) => !same(itemRef.current[f], savedRef.current[f])
+
+  // One save at a time, so an answer always belongs to the newest text.
+  // `run` returns false when there was nothing to save.
+  function save(run) {
+    const kind = `item-${item.id}`
+    const result = Promise.resolve(saving.get(item.id)).then(run).then((sent) => {
+      if (sent === false) {
+        if (!DRAFTS.some(isDirty) && unsaved.delete(item.id)) onError?.(null, kind)
+        return
+      }
+      onError?.(null, kind)
+      onChange?.()
+      if (unsaved.delete(item.id)) DRAFTS.forEach(commit) // saving works again: send the rest
+    }, e => {
+      if (!DRAFTS.some(isDirty)) { onError?.(errorText(e)); return }
+      unsaved.set(item.id, { item: itemRef.current, saved: savedRef.current })
+      onError?.(`“${savedRef.current.title}” not saved: ${errorText(e)}`, kind)
+    })
+    saving.set(item.id, result)
+    return result
   }
 
-  // Leaving a field saves it only if it was changed.
+  const patch = (fields) => save(async () => accept(await api.updateItem(item.id, fields), fields))
+
+  // Leaving a field saves it only if it was changed. Compared when its turn
+  // comes: until then an earlier save may still be on its way.
   function commit(field) {
-    if (item[field] !== savedRef.current[field]) return patch({ [field]: item[field] })
-  }
-
-  async function commitNotes() {
-    const mine = item.notes || ''
-    const base = savedRef.current.notes || ''
-    if (mine === base) return
-    const theirs = (await api.getItem(item.id)).notes || ''
-    const notes = merge(base, mine, theirs)
-    accept(await api.updateItem(item.id, { notes }), { notes: item.notes })
-    onChange?.()
+    save(async () => {
+      if (!isDirty(field)) return false
+      if (field !== 'notes') {
+        const fields = { [field]: itemRef.current[field] }
+        accept(await api.updateItem(item.id, fields), fields)
+        return
+      }
+      const mine = itemRef.current.notes || ''
+      const base = savedRef.current.notes || ''
+      // A closing page has no time to ask.
+      const theirs = api.leaving ? base : (await api.getItem(item.id)).notes || ''
+      accept(await api.updateItem(item.id, { notes: merge(base, mine, theirs) }), { notes: mine })
+    })
   }
 
   async function addSubtask(e) {
     e.preventDefault()
-    if (!newSub.trim()) return
-    await api.createSubtask({ item_id: item.id, title: newSub.trim() })
+    const title = newSub.trim()
+    if (!title) return
     setNewSub('')
+    try {
+      await api.createSubtask({ item_id: item.id, title })
+    } catch (err) {
+      setNewSub(cur => cur || title)
+      throw err
+    }
     setSubtasks(await api.getSubtasks(item.id))
   }
 
@@ -112,21 +214,21 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
     if (!name) return
     try {
       const next = await api.attachTag(item.id, name)
-      setItem({ ...item, tags: next.tags })
-      setNewTag('')
+      edit({ tags: next.tags })
+      setNewTag(cur => cur === newTag ? '' : cur)
       onChange?.()
     } catch (err) {
-      window.alert(`Could not add tag "${name}": ${err.response?.data?.detail || err.message}`)
+      onError?.(`Could not add tag "${name}": ${errorText(err)}`)
     }
   }
 
   async function removeTag(name) {
     try {
       const next = await api.detachTag(item.id, name)
-      setItem({ ...item, tags: next.tags })
+      edit({ tags: next.tags })
       onChange?.()
     } catch (err) {
-      window.alert(`Could not remove tag "${name}": ${err.response?.data?.detail || err.message}`)
+      onError?.(`Could not remove tag "${name}": ${errorText(err)}`)
     }
   }
 
@@ -134,9 +236,9 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
     setAiError(null); setAiBusy('breakdown')
     try {
       const { task_id } = await api.aiBreakdown(item.id, item.spiciness)
-      setBreakdownTaskId(task_id)
+      onBreakdown({ taskId: task_id, itemId: item.id, title: item.title, running: true })
     } catch (e) {
-      setAiError(e.response?.data?.detail || e.message)
+      setAiError(errorText(e))
     } finally {
       setAiBusy(null)
     }
@@ -146,10 +248,10 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
     setAiError(null); setAiBusy('estimate')
     try {
       const r = await api.aiEstimate(item.id)
-      setItem({ ...item, estimate_min: r.estimate_min, estimate_max: r.estimate_max })
+      edit({ estimate_min: r.estimate_min, estimate_max: r.estimate_max })
       onChange?.()
     } catch (e) {
-      setAiError(e.response?.data?.detail || e.message)
+      setAiError(errorText(e))
     } finally {
       setAiBusy(null)
     }
@@ -160,9 +262,15 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
     setAiError(null); setAiBusy('formalize')
     try {
       const r = await api.aiFormalize(item.notes, tone)
+      const now = await api.getItem(item.id)
+      if (itemRef.current.notes !== item.notes || now.notes !== item.notes) {
+        setAiError('The notes changed while they were being formalized. Try again.')
+        return
+      }
+      edit({ notes: r.text })
       await patch({ notes: r.text })
     } catch (e) {
-      setAiError(e.response?.data?.detail || e.message)
+      setAiError(errorText(e))
     } finally {
       setAiBusy(null)
     }
@@ -192,7 +300,7 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
       onConfirm: async () => {
         await api.deleteTag(tag.id)
         setConfirm(null)
-        setItem({ ...item, tags: (item.tags || []).filter(t => t !== name) })
+        edit({ tags: (itemRef.current.tags || []).filter(t => t !== name) })
         onChange?.()
       },
     })
@@ -208,12 +316,12 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
       await api.updateTag(tag.id, { name: fresh.trim() })
     } catch (e) {
       if (e.response?.status === 409) {
-        window.alert(`Tag "${fresh}" already exists.`)
+        onError?.(`Tag "${fresh}" already exists.`)
         return
       }
       throw e
     }
-    setItem(await api.getItem(item.id))
+    edit({ tags: (await api.getItem(item.id)).tags })
     onChange?.()
   }
 
@@ -226,13 +334,13 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
 
   const menuSubtask = menu?.kind === 'subtask' ? subtasks.find(s => s.id === menu.id) : null
   const subtaskMenuItems = menuSubtask ? [
-    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditingSubId(menuSubtask.id) },
+    { label: 'Rename', icon: '✏️', onClick: () => setEditingSubId(menuSubtask.id) },
     {
       label: menuSubtask.status === 'completed' ? 'Reopen' : 'Complete', icon: '✔️',
       onClick: () => toggleSub(menuSubtask),
     },
     { separator: true },
-    { label: 'Delete', icon: '🗑️', danger: true, hint: 'Del', onClick: () => deleteSubtaskConfirm(menuSubtask) },
+    { label: 'Delete', icon: '🗑️', danger: true, onClick: () => deleteSubtaskConfirm(menuSubtask) },
   ] : []
 
   const tagMenuItems = menu?.kind === 'tag' ? [
@@ -253,7 +361,7 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
       <div className="p-4 border-b border-line-1 flex items-start gap-2">
         <input
           value={item.title}
-          onChange={e => setItem({ ...item, title: e.target.value })}
+          onChange={e => edit({ title: e.target.value })}
           onBlur={() => commit('title')}
           className="flex-1 bg-transparent text-lg font-semibold outline-none"
         />
@@ -267,8 +375,8 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
           <span className="text-xs uppercase text-ink-3">Notes</span>
           <textarea
             value={item.notes || ''}
-            onChange={e => setItem({ ...item, notes: e.target.value })}
-            onBlur={commitNotes}
+            onChange={e => edit({ notes: e.target.value })}
+            onBlur={() => commit('notes')}
             rows={4}
             className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
           />
@@ -283,7 +391,8 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
             min={1}
             max={5}
             value={item.spiciness}
-            onChange={e => setItem({ ...item, spiciness: Number(e.target.value) })}
+            onChange={e => edit({ spiciness: Number(e.target.value) })}
+            onKeyUp={() => commit('spiciness')}
             onMouseUp={() => commit('spiciness')}
             onTouchEnd={() => commit('spiciness')}
             className="w-full spice"
@@ -306,11 +415,9 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
 
         <label className="block">
           <span className="text-xs uppercase text-ink-3">Due</span>
-          <input
-            type="datetime-local"
+          <DueInput
             value={!item.due_at ? '' : item.due_at.length === 10 ? `${item.due_at}T00:00` : item.due_at.slice(0, 16)}
-            onChange={e => patch({ due_at: e.target.value || null })}
-            className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
+            onSave={due_at => { edit({ due_at }); commit('due_at') }}
           />
         </label>
 
@@ -344,7 +451,7 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
           <div className="mt-1 mb-2 flex flex-wrap items-center gap-1 text-xs">
             <button
               onClick={runBreakdown}
-              disabled={aiBusy === 'breakdown' || !!breakdownTaskId}
+              disabled={aiBusy === 'breakdown' || breakingDown}
               className="px-2 py-1 bg-brand-orange rounded hover:bg-brand-orange-400 disabled:opacity-50"
               title="AI breakdown into subtasks at current spiciness"
             >
@@ -424,17 +531,6 @@ export default function ItemDetail({ itemId, persons, onChange, onClose }) {
           </form>
         </div>
       </div>
-      {breakdownTaskId && (
-        <AiJobToast
-          taskId={breakdownTaskId}
-          label="Breaking down into subtasks"
-          onDone={async () => {
-            setSubtasks(await api.getSubtasks(item.id))
-            onChange?.()
-          }}
-          onDismiss={() => setBreakdownTaskId(null)}
-        />
-      )}
 
       <ContextMenu
         open={!!menu}

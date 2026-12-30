@@ -42,7 +42,7 @@ export default function CustomCSSModal({ open, onClose }) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
     >
       <div className="w-full max-w-2xl max-h-[80vh] flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">

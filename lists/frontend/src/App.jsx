@@ -3,12 +3,14 @@ import { EditorView } from '@codemirror/view'
 import { openSearchPanel } from '@codemirror/search'
 import * as api from './api'
 import { useLiveChanges, useLivePolling } from './live'
+import useEscape from './useEscape'
 import Sidebar from './components/Sidebar'
 import ItemList from './components/ItemList'
 import ItemDetail from './components/ItemDetail'
 import CompileDialog from './components/CompileDialog'
 import NoteEditor from './components/notes/NoteEditor'
 import { createNoteDoc } from './components/notes/noteDoc'
+import { errorText } from './components/notes/errorText'
 import AiChatPanel from './components/notes/AiChatPanel'
 import NoteToolbar from './components/notes/NoteToolbar'
 import NotesRightPane from './components/notes/NotesRightPane'
@@ -35,8 +37,14 @@ export default function App() {
   const [persons, setPersons] = useState([])
   const [activeEntity, setActiveEntity] = useState(null) // {kind:'list'|'note'|'board'|'table', id}
   const [activeItemId, setActiveItemId] = useState(null)
-  const [activeNote, setActiveNote] = useState(null)
-  const [error, setError] = useState(null)
+  const [loadedNote, setActiveNote] = useState(null)
+  // Null while a note loads, so the previous one is never shown (or edited) in its place.
+  const activeNote = activeEntity?.kind === 'note' && loadedNote?.id === activeEntity.id ? loadedNote : null
+  // Messages by kind: 'action' goes away with the next success or view, 'load'
+  // with the next load, 'note-1' and the like when that text has been saved.
+  const [errors, setErrors] = useState({})
+  const setError = (text, kind = 'action') =>
+    setErrors((cur) => ((cur[kind] ?? null) === text ? cur : { ...cur, [kind]: text }))
   const [toast, setToast] = useState(null)
   const [compileOpen, setCompileOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(null) // null until first opened
@@ -49,6 +57,8 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('lists_recent') || '[]') } catch { return [] }
   })
   const [tabs, setTabs] = useState([]) // [{kind, id}]
+  const tabsRef = useRef(tabs)
+  tabsRef.current = tabs
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
   const [hotkeysOpen, setHotkeysOpen] = useState(false)
   const [workspacesOpen, setWorkspacesOpen] = useState(false)
@@ -80,14 +90,26 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [paletteOpen])
 
+  // Saves and menu actions that do not handle their own errors end up here.
+  useEffect(() => {
+    const onRejection = (e) => {
+      if (!e.reason?.isAxiosError) return
+      e.preventDefault()
+      setError(errorText(e.reason))
+    }
+    window.addEventListener('unhandledrejection', onRejection)
+    return () => window.removeEventListener('unhandledrejection', onRejection)
+  }, [])
+
   async function loadTopLevel() {
+    const openTabs = tabsRef.current // only what was open before asking can turn out to be deleted
     try {
       const [f, l, n, b, t, p] = await Promise.all([
-        api.getFolders(showArchived),
-        api.getLists({ include_archived: showArchived }),
-        api.getNotes({ archived: showArchived }),
-        api.listBoards({ archived: showArchived }),
-        api.listTables({ archived: showArchived }),
+        api.getFolders(true),
+        api.getLists({ include_archived: true }),
+        api.getNotes({ archived: true }),
+        api.listBoards({ archived: true }),
+        api.listTables({ archived: true }),
         api.getPersons(),
       ])
       setFolders(f)
@@ -96,10 +118,18 @@ export default function App() {
       setBoards(b)
       setTables(t)
       setPersons(p)
-      setError(null)
+      setError(null, 'load')
+      const rows = { list: l, note: n, board: b, table: t }
+      closeDeleted(openTabs.filter((tab) => !rows[tab.kind].some((row) => row.id === tab.id)))
     } catch (e) {
-      setError(e.message || 'Failed to load')
+      setError(errorText(e), 'load')
     }
+  }
+
+  // After something the user did here worked.
+  function refresh() {
+    setError(null)
+    return loadTopLevel()
   }
 
   // Answers can arrive after the user has moved on.
@@ -111,7 +141,7 @@ export default function App() {
       const loaded = await api.getItems({ list_id: listId })
       if (isOpen('list', listId)) setItems(loaded)
     } catch (e) {
-      setError(e.message || 'Failed to load items')
+      setError(errorText(e), 'load')
     }
   }
 
@@ -123,32 +153,41 @@ export default function App() {
       if (docs.has(id)) docs.get(id).sync()
       else {
         docs.set(id, createNoteDoc(note, api, {
-          onNote: (fresh) => setActiveNote((cur) => (cur?.id === id ? fresh : cur)),
+          onNote: (fresh) => {
+            if (isOpen('note', id)) setActiveNote(fresh)
+            setError(null, `note-${id}`)
+          },
           onError: (e, unsaved) => handleNoteError(id, e, unsaved),
         }))
       }
-      if (isOpen('note', id)) setActiveNote(note)
+      if (!isOpen('note', id)) return
+      setActiveNote(note)
+      setError(null)
     } catch (e) {
-      setError(e.message || 'Failed to load note')
+      if (e.response?.status === 404) closeDeleted([{ kind: 'note', id }])
+      else if (isOpen('note', id)) setError(errorText(e))
+      // Text that was never saved must stay in reach.
+      const doc = noteDocsRef.current.get(id)
+      if (doc && isOpen('note', id)) setActiveNote(notes.find((n) => n.id === id) || { id, title: '', body: doc.getDraft() })
     }
   }
 
   function handleNoteError(id, e, unsaved) {
     if (e.response?.status === 404 && !unsaved) {
-      noteDocsRef.current.delete(id)
-      if (isOpen('note', id)) {
-        setActiveEntity(null)
-        flashToast('This note was deleted')
-      }
+      closeDeleted([{ kind: 'note', id }])
       return
     }
-    setError(unsaved ? `Note not saved: ${e.message}` : (e.message || 'Failed to load note'))
+    if (unsaved) setError(`Note not saved: ${errorText(e)}`, `note-${id}`)
+    else setError(errorText(e), 'load')
   }
 
   const activeDoc = () => noteDocsRef.current.get(activeRef.current?.kind === 'note' ? activeRef.current.id : null)
 
   // A rename or Claude may have changed the open note on the server.
-  async function reloadActiveNote() { await activeDoc()?.sync() }
+  async function reloadActiveNote() {
+    if (activeDoc()) await activeDoc().sync()
+    else if (activeRef.current?.kind === 'note') await loadNote(activeRef.current.id) // the first load failed
+  }
 
   useLivePolling()
   useLiveChanges(() => {
@@ -165,7 +204,20 @@ export default function App() {
     return () => clearInterval(timer)
   }, [])
 
-  useEffect(() => { loadTopLevel() }, [showArchived])
+  // Text typed in the last moment before the page is closed, reloaded or put away.
+  useEffect(() => {
+    const save = () => { for (const doc of noteDocsRef.current.values()) if (doc.isDirty()) doc.sync() }
+    const onHide = () => { document.activeElement?.blur(); save() } // leaving a field saves it
+    const onVisibility = () => { if (document.hidden) save() }
+    window.addEventListener('pagehide', onHide)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => { loadTopLevel() }, [])
 
   function toggleShowArchived() {
     setShowArchived((v) => {
@@ -173,10 +225,12 @@ export default function App() {
       return !v
     })
   }
+  const visible = (rows) => (showArchived ? rows : rows.filter((r) => !r.archived))
   // Archived lists stay out of "move to" / "extract to" pickers.
   const liveLists = lists.filter((l) => !l.archived)
 
   useEffect(() => {
+    setError(null)
     if (!activeEntity) { setItems([]); setActiveNote(null); return }
     if (activeEntity.kind === 'list') {
       setActiveNote(null)
@@ -224,9 +278,10 @@ export default function App() {
     try {
       const updated = await api.updateNote(activeNote.id, partial)
       setActiveNote((cur) => (cur?.id === updated.id ? updated : cur))
-      await loadTopLevel()
+      setError(null, `title-${updated.id}`)
+      await refresh()
     } catch (e) {
-      setError(e.message || 'Failed to save note')
+      setError(`Note not saved: ${errorText(e)}`, `title-${activeNote.id}`)
     }
   }
 
@@ -256,7 +311,7 @@ export default function App() {
         setActiveEntity({ kind: 'note', id: n.id })
       }
     } catch (e) {
-      setError(e.message || 'Wikilink resolve failed')
+      setError(errorText(e))
     }
   }
 
@@ -273,7 +328,7 @@ export default function App() {
       })
       flashToast(`Opened "${title}" in a new tab`)
     } catch (e) {
-      setError(e.message || 'Wikilink resolve failed')
+      setError(errorText(e))
     }
   }
 
@@ -304,20 +359,38 @@ export default function App() {
       await loadTopLevel()
       setActiveEntity({ kind: 'note', id: n.id })
     } catch (e) {
-      setError(e.message || 'Failed to open daily note')
+      setError(errorText(e))
     }
   }
 
+  const sameTab = (a) => (b) => a?.kind === b.kind && a.id === b.id
+
+  function closeTabs(closing) {
+    const stays = (t) => !closing.some(sameTab(t))
+    setTabs((prev) => prev.filter(stays))
+    if (!closing.some(sameTab(activeRef.current))) return
+    const fallback = tabsRef.current.filter(stays).at(-1)
+    setActiveEntity(fallback ? { kind: fallback.kind, id: fallback.id } : null)
+    setActiveItemId(null)
+  }
+
+  function forgetNote(id) {
+    noteDocsRef.current.delete(id)
+    setError(null, `note-${id}`)
+  }
+
   function closeTab(tab) {
-    setTabs((prev) => {
-      const next = prev.filter((t) => !(t.kind === tab.kind && t.id === tab.id))
-      const isActive = activeEntity?.kind === tab.kind && activeEntity.id === tab.id
-      if (isActive) {
-        const fallback = next[next.length - 1]
-        setActiveEntity(fallback ? { kind: fallback.kind, id: fallback.id } : null)
-      }
-      return next
-    })
+    if (tab.kind === 'note' && !notes.some((n) => n.id === tab.id)) forgetNote(tab.id)
+    closeTabs([tab])
+  }
+
+  // A deleted note with text that was never saved stays, so the text can be copied.
+  function closeDeleted(deleted) {
+    const closing = deleted.filter((t) => t.kind !== 'note' || !noteDocsRef.current.get(t.id)?.isDirty())
+    if (!closing.length) return
+    if (closing.some(sameTab(activeRef.current))) flashToast(`This ${activeRef.current.kind} was deleted`)
+    for (const t of closing) if (t.kind === 'note') forgetNote(t.id)
+    closeTabs(closing)
   }
 
   function togglePinTab(tab) {
@@ -362,7 +435,7 @@ export default function App() {
             await loadTopLevel()
             setActiveEntity({ kind: 'note', id: n.id })
           } catch (err) {
-            setError(err.message || 'Create note failed')
+            setError(errorText(err))
           }
         })()
       } else if (ctrl && e.altKey && (e.key === 't' || e.key === 'T')) {
@@ -384,8 +457,6 @@ export default function App() {
         if (inEditable) return
         e.preventDefault()
         setHotkeysOpen(true)
-      } else if (e.key === 'Escape' && hotkeysOpen) {
-        setHotkeysOpen(false)
       } else if (ctrl && e.key === 'Enter') {
         if (activeEntity?.kind !== 'note') return
         e.preventDefault()
@@ -394,20 +465,30 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [activeEntity?.kind, activeEntity?.id, activeNote, activeList, hotkeysOpen, editorMode])
+  }, [activeEntity?.kind, activeEntity?.id, activeNote, activeList, editorMode])
+
+  useEscape(() => {
+    setHotkeysOpen(false)
+    setWorkspacesOpen(false)
+    setCssOpen(false)
+    setStatsOpen(false)
+    setCalendarOpen(false)
+  })
+
+  const error = [...new Set(Object.values(errors).filter(Boolean))].join('\n')
 
   return (
     <div className="h-full flex flex-col md:flex-row">
       <WhatsNewModal />
       <Sidebar
-        folders={folders}
-        lists={lists}
-        notes={notes}
-        boards={boards}
-        tables={tables}
+        folders={visible(folders)}
+        lists={visible(lists)}
+        notes={visible(notes)}
+        boards={visible(boards)}
+        tables={visible(tables)}
         activeEntity={activeEntity}
         onSelect={onSelect}
-        onRefresh={loadTopLevel}
+        onRefresh={refresh}
         onNoteRenamed={reloadActiveNote}
         onOpenSearch={() => setPaletteOpen(true)}
         onOpenDailyNote={openDailyNote}
@@ -430,7 +511,7 @@ export default function App() {
           notes={notes}
           boards={boards}
           tables={tables}
-          onSelect={(e) => setActiveEntity(e)}
+          onSelect={onSelect}
           onClose={closeTab}
           onTogglePin={togglePinTab}
         />
@@ -455,10 +536,10 @@ export default function App() {
         <div className="flex-1 min-w-0 flex flex-col">
           <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} />
           <div className="flex-1 min-h-0" data-note-pane>
-            <NoteEditor
-              key={activeNote?.id}
+            {!activeNote ? <div className="p-4 text-sm text-ink-4">Loading…</div> : <NoteEditor
+              key={activeNote.id}
               note={activeNote}
-              doc={noteDocsRef.current.get(activeNote?.id)}
+              doc={noteDocsRef.current.get(activeNote.id)}
               mode={editorMode}
               onModeChange={setEditorMode}
               onChange={handleNoteChange}
@@ -467,18 +548,18 @@ export default function App() {
               onNoteSelect={(id) => setActiveEntity({ kind: 'note', id })}
               onEmbedFetch={handleEmbedFetch}
               onExtracted={() => { loadTopLevel(); flashToast('Extracted to new note') }}
-            />
+            />}
           </div>
         </div>
       ) : (
         <ItemList
           list={activeList}
-          items={items}
+          items={items.filter((i) => i.list_id === activeEntity?.id)}
           lists={liveLists}
           persons={persons}
           activeItemId={activeItemId}
-          onSelectItem={setActiveItemId}
-          onRefresh={() => { loadItems(activeEntity?.id); loadTopLevel() }}
+          onSelectItem={(id) => { if (id !== activeItemId) setError(null); setActiveItemId(id) }}
+          onRefresh={() => { loadItems(activeEntity?.id); refresh() }}
           onCompile={activeList ? () => setCompileOpen(true) : null}
         />
       )}
@@ -493,7 +574,8 @@ export default function App() {
         <ItemDetail
           itemId={activeItemId}
           persons={persons}
-          onChange={() => loadItems(activeEntity?.id)}
+          onChange={() => { setError(null); loadItems(activeEntity?.id) }}
+          onError={setError}
           onClose={() => setActiveItemId(null)}
         />
       )}
@@ -513,16 +595,20 @@ export default function App() {
         </div>
       </div>
 
-      {error && (
-        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-80 bg-[rgba(239,68,68,0.18)] text-semantic-danger px-3 py-2 rounded text-sm">
-          {error}
-        </div>
-      )}
-      {toast && (
-        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-80 bg-surface-2 border border-line-1 text-ink-1 px-3 py-2 rounded text-sm shadow-lg">
-          {toast}
-        </div>
-      )}
+      {/* Above dialogs: an action confirmed in one can fail. */}
+      <div className="fixed z-[210] bottom-4 left-4 right-4 md:left-auto md:w-80 space-y-2 pointer-events-none">
+        {error && (
+          <div role="alert" className="pointer-events-auto flex items-start gap-2 bg-surface-2 border border-red-700 text-semantic-danger px-3 py-2 rounded text-sm shadow-lg">
+            <span className="flex-1 min-w-0 break-words whitespace-pre-line">{error}</span>
+            <button onClick={() => setErrors({})} className="text-ink-4 hover:text-white" aria-label="Dismiss">✕</button>
+          </div>
+        )}
+        {toast && (
+          <div className="bg-surface-2 border border-line-1 text-ink-1 px-3 py-2 rounded text-sm shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -542,8 +628,11 @@ export default function App() {
         tabs={tabs}
         activeEntity={activeEntity}
         onRestore={(w) => {
-          setTabs(w.tabs || [])
-          setActiveEntity(w.activeEntity || null)
+          const rows = { list: lists, note: notes, board: boards, table: tables }
+          const exists = (t) => rows[t.kind]?.some((row) => row.id === t.id)
+          setTabs((w.tabs || []).filter(exists))
+          setActiveEntity(w.activeEntity?.kind === 'graph' || (w.activeEntity && exists(w.activeEntity)) ? w.activeEntity : null)
+          setActiveItemId(null)
         }}
       />
       <NoteTemplatePicker

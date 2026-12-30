@@ -1,16 +1,16 @@
 const SHORTCUTS = [
   { group: 'Navigation', items: [
     { keys: ['Ctrl', 'K'], desc: 'Open command palette / global search' },
-    { keys: ['Ctrl', 'N'], desc: 'New note' },
+    { keys: ['Ctrl', 'N'], desc: 'New note (installed app only; browser tabs open a window)' },
     { keys: ['Ctrl', 'Alt', 'T'], desc: "Open today's daily note" },
     { keys: ['Ctrl', 'Enter'], desc: 'Toggle view/split in note editor' },
     { keys: ['?'], desc: 'Open this shortcuts help' },
     { keys: ['Esc'], desc: 'Close palettes / modals' },
   ]},
   { group: 'Editing', items: [
-    { keys: ['F2'], desc: 'Rename selected folder / list / note / board / table' },
-    { keys: ['Del'], desc: 'Delete selected entity (with confirm)' },
-    { keys: ['Ctrl', 'D'], desc: 'Duplicate folder / list / item' },
+    { keys: ['F2'], desc: 'Rename the focused sidebar entry or the open item' },
+    { keys: ['Del'], desc: 'Delete it (asks first)' },
+    { keys: ['Ctrl', 'D'], desc: 'Duplicate it' },
     { keys: ['Ctrl', 'F'], desc: 'Find in note (opens CodeMirror search panel)' },
     { keys: ['Ctrl', 'G'], desc: 'Jump to next find match' },
   ]},

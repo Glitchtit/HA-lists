@@ -21,8 +21,11 @@ export function merge(base, mine, theirs) {
   const apart = m.start !== t.start;
   if (apart && m.end <= t.start) return base.slice(0, m.start) + m.text + base.slice(m.end, t.start) + t.text + base.slice(t.end);
   if (apart && t.end <= m.start) return base.slice(0, t.start) + t.text + base.slice(t.end, m.start) + m.text + base.slice(m.end);
-  const lo = Math.min(m.start, t.start);
-  const hi = Math.max(m.end, t.end);
+  // Whole words, or letters both versions share with the text beside them get cut.
+  let lo = Math.min(m.start, t.start);
+  let hi = Math.max(m.end, t.end);
+  while (lo > 0 && /\S/.test(base[lo - 1])) lo -= 1;
+  while (hi < base.length && /\S/.test(base[hi])) hi += 1;
   const whole = (h) => base.slice(lo, h.start) + h.text + base.slice(h.end, hi);
   return `${base.slice(0, lo)}${whole(t)}\n${whole(m)}${base.slice(hi)}`;
 }

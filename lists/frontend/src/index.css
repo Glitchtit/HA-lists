@@ -41,20 +41,6 @@ input[type="range"].spice::-moz-range-thumb {
   cursor: pointer;
 }
 
-/* ── AI job toast — animated shimmer on running ──────────────────────────── */
-@keyframes ai-shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-.ai-running::before {
-  content: '';
-  position: absolute; inset: 0;
-  background: linear-gradient(90deg, transparent 0%, rgba(255,122,61,0.15) 50%, transparent 100%);
-  background-size: 200% 100%;
-  animation: ai-shimmer 2s linear infinite;
-  pointer-events: none;
-}
-
 @keyframes slide-up {
   from { transform: translateY(10px); opacity: 0; }
   to   { transform: translateY(0);    opacity: 1; }

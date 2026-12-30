@@ -23,8 +23,16 @@ api.interceptors.response.use(
   (e) => { writeDone(e.config); return Promise.reject(e); },
 );
 
+// While the page is closing, only a keepalive fetch gets through. Browsers cap those at 64 KB.
+export let leaving = false;
+window.addEventListener('pagehide', () => { leaving = true; });
+window.addEventListener('pageshow', () => { leaving = false; });
+const patchText = (url, data) => {
+  const keepalive = (leaving || document.hidden) && new Blob([JSON.stringify(data)]).size < 60000;
+  return api.patch(url, data, keepalive ? { adapter: 'fetch', fetchOptions: { keepalive } } : {}).then(r => r.data);
+};
+
 export const getChanges = () => api.get('/changes').then(r => r.data);
-export const getHealth = () => api.get('/health').then(r => r.data);
 
 export const getFolders = (includeArchived = false) =>
   api.get('/folders/', { params: { include_archived: includeArchived } }).then(r => r.data);
@@ -42,7 +50,7 @@ export const getItems = (params = {}) =>
   api.get('/items/', { params }).then(r => r.data);
 export const getItem = (id) => api.get(`/items/${id}`).then(r => r.data);
 export const createItem = (data) => api.post('/items/', data).then(r => r.data);
-export const updateItem = (id, data) => api.patch(`/items/${id}`, data).then(r => r.data);
+export const updateItem = (id, data) => patchText(`/items/${id}`, data);
 export const deleteItem = (id) => api.delete(`/items/${id}`);
 export const completeItem = (id, completedBy) =>
   api.post(`/items/${id}/complete`, null, { params: completedBy ? { completed_by: completedBy } : {} }).then(r => r.data);
@@ -58,7 +66,6 @@ export const deleteSubtask = (id) => api.delete(`/subtasks/${id}`);
 export const toggleSubtask = (id) => api.post(`/subtasks/${id}/toggle`).then(r => r.data);
 
 export const getTags = () => api.get('/tags/').then(r => r.data);
-export const createTag = (data) => api.post('/tags/', data).then(r => r.data);
 export const updateTag = (id, data) => api.patch(`/tags/${id}`, data).then(r => r.data);
 export const deleteTag = (id) => api.delete(`/tags/${id}`);
 
@@ -68,8 +75,6 @@ export const duplicateItem = (id, body) => api.post(`/items/${id}/duplicate`, bo
 
 export const getPersons = (includeInactive = false) =>
   api.get('/persons/', { params: { include_inactive: includeInactive } }).then(r => r.data);
-export const getMe = () => api.get('/persons/me').then(r => r.data);
-export const syncPersons = () => api.post('/persons/sync').then(r => r.data);
 
 // ── AI (Goblin Tools) ───────────────────────────────────────────────────────
 export const aiBreakdown = (itemId, spiciness) =>
@@ -87,7 +92,7 @@ export const getNotes = (params = {}) =>
   api.get('/notes/', { params }).then(r => r.data);
 export const getNote = (id) => api.get(`/notes/${id}`).then(r => r.data);
 export const createNote = (data) => api.post('/notes/', data).then(r => r.data);
-export const updateNote = (id, data) => api.patch(`/notes/${id}`, data).then(r => r.data);
+export const updateNote = (id, data) => patchText(`/notes/${id}`, data);
 export const deleteNote = (id) => api.delete(`/notes/${id}`);
 export const duplicateNote = (id) => api.post(`/notes/${id}/duplicate`).then(r => r.data);
 export const getBacklinks = (id) => api.get(`/notes/${id}/backlinks`).then(r => r.data);
@@ -124,12 +129,6 @@ export const renameNoteTag = (oldName, newName) =>
   api.post('/notes/tags/rename', { old: oldName, new: newName }).then(r => r.data);
 export const getNoteTemplates = (params = {}) =>
   api.get('/note-templates/', { params }).then(r => r.data);
-export const createNoteTemplate = (payload) =>
-  api.post('/note-templates/', payload).then(r => r.data);
-export const updateNoteTemplate = (id, patch) =>
-  api.patch(`/note-templates/${id}`, patch).then(r => r.data);
-export const deleteNoteTemplate = (id) =>
-  api.delete(`/note-templates/${id}`);
 export const applyNoteTemplate = (id, payload) =>
   api.post(`/note-templates/${id}/apply`, payload || null).then(r => r.data);
 
@@ -172,8 +171,6 @@ export const deleteBoardNode = (boardId, nodeId) =>
   api.delete(`/boards/${boardId}/nodes/${nodeId}`);
 export const bulkUpdateBoardNodePositions = (boardId, positions) =>
   api.post(`/boards/${boardId}/nodes/bulk-positions`, { positions }).then(r => r.data);
-export const translateBoardGroup = (boardId, groupId, dx, dy) =>
-  api.post(`/boards/${boardId}/nodes/${groupId}/translate`, { dx, dy }).then(r => r.data);
 
 // ── Board edges ────────────────────────────────────────────────────────────
 export const createBoardEdge = (boardId, payload) =>
@@ -199,15 +196,7 @@ export const searchAll = (q, limit = 20) =>
   api.get('/search', { params: { q, limit } }).then(r => r.data);
 export const getBoardBacklinks = (boardId) =>
   api.get(`/boards/${boardId}/backlinks`).then(r => r.data);
-export const getNoteBoardBacklinks = (noteId) =>
-  api.get(`/notes/${noteId}/board_backlinks`).then(r => r.data);
 
 // ── Board templates ────────────────────────────────────────────────────────
 export const getBoardTemplates = (params = {}) =>
   api.get('/board-templates/', { params }).then(r => r.data);
-export const createBoardTemplate = (payload) =>
-  api.post('/board-templates/', payload).then(r => r.data);
-export const updateBoardTemplate = (id, patch) =>
-  api.patch(`/board-templates/${id}`, patch).then(r => r.data);
-export const deleteBoardTemplate = (id) =>
-  api.delete(`/board-templates/${id}`);

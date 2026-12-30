@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import useEscape from '../useEscape';
 
 /* CHANGELOG entries are injected at build time by vite.config.js. Each entry
  * is { version: "X.Y.Z", body: "..." }. The build also injects __APP_ID__,
@@ -83,6 +84,8 @@ export default function WhatsNewModal() {
     if (currentVersion) localStorage.setItem(STORAGE_KEY, currentVersion);
     setShow(false);
   };
+
+  useEscape(() => { if (show) dismiss(); });
 
   if (!show || newEntries.length === 0) return null;
 

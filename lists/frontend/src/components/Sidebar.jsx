@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as api from '../api'
 import ContextMenu from './ContextMenu'
 import ConfirmDialog from './ConfirmDialog'
@@ -455,6 +455,23 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
     menu?.kind === 'table' ? tableMenuItems :
     listMenuItems
 
+  // F2, Del and Ctrl+D on a focused row run the menu action that shows the same hint.
+  useEffect(() => {
+    if (!menu?.run) return
+    setMenu(null)
+    menuItems.find((it) => it.hint === menu.run)?.onClick()
+  }, [menu])
+
+  function onRowKey(e) {
+    const run = e.key === 'F2' ? 'F2' : e.key === 'Delete' ? 'Del' : (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' ? 'Ctrl+D' : null
+    const row = run && !e.target.closest('input') && e.target.closest('[data-row]')
+    if (!row) return
+    e.preventDefault()
+    e.stopPropagation() // the item list listens on the document for the same keys
+    const [kind, id] = row.dataset.row.split('-')
+    setMenu({ kind, id: Number(id), run })
+  }
+
   const groupProps = {
     activeEntity, editing, setEditing, adding, setAdding, onAdd: add,
     onSelect, onRefresh, onNoteRenamed, openMenu, toggleMenu,
@@ -467,7 +484,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
   ]
 
   return (
-    <aside className="w-full md:w-64 bg-surface-2 border-r border-line-1 p-3 overflow-y-auto">
+    <aside className="w-full md:w-64 bg-surface-2 border-r border-line-1 p-3 overflow-y-auto" onKeyDown={onRowKey}>
       <div className="flex gap-2 mb-2">
         <button
           onClick={onOpenSearch}
@@ -554,7 +571,7 @@ export default function Sidebar({ folders, lists, notes = [], boards = [], table
       </div>
 
       <ContextMenu
-        open={!!menu}
+        open={!!menu && !menu.run}
         x={menu?.x || 0}
         y={menu?.y || 0}
         items={menuItems}
@@ -588,10 +605,17 @@ function Chevron({ collapsed }) {
 
 function AddForm({ kind, onAdd, onCancel }) {
   const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
   const label = `${KINDS[kind]?.label || 'Folder'} name`
+  async function submit(e) {
+    e.preventDefault()
+    if (!name.trim() || busy) return
+    setBusy(true)
+    try { await onAdd(name.trim()) } finally { setBusy(false) }
+  }
   return (
     <form
-      onSubmit={(e) => { e.preventDefault(); if (name.trim()) onAdd(name.trim()) }}
+      onSubmit={submit}
       className="my-1 flex gap-1"
     >
       <input
@@ -629,6 +653,7 @@ function FolderSection({
       <div
         className={`group flex items-center gap-1 px-1 py-1 text-sm font-semibold text-ink-1 rounded-lg hover:bg-surface-3 ${folder?.archived ? 'opacity-50' : ''}`}
         title={folder?.archived ? 'Archived' : undefined}
+        data-row={folder ? `folder-${folder.id}` : undefined}
         onContextMenu={folder ? (e) => openMenu(e, 'folder', folder.id) : undefined}
       >
         {isEditing ? (
@@ -738,6 +763,7 @@ function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, ed
   }
   return (
     <div
+      data-row={`${kind}-${entity.id}`}
       onContextMenu={onContextMenu}
       draggable={!editing}
       onDragStart={onDragStart}

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import * as api from '../api'
+import useEscape from '../useEscape'
 import AiJobToast from './AiJobToast'
+import { errorText } from './notes/errorText'
 
 export default function CompileDialog({ listId, listName, onClose, onRefresh }) {
   const [text, setText] = useState('')
@@ -17,21 +19,22 @@ export default function CompileDialog({ listId, listName, onClose, onRefresh }) 
       const { task_id } = await api.aiCompile(listId, text.trim())
       setTaskId(task_id)
     } catch (e) {
-      setError(e.response?.data?.detail || e.message)
+      setError(errorText(e))
       setBusy(false)
     }
   }
+
+  // Only the buttons may throw away text.
+  const closeIfEmpty = () => { if (!text.trim()) onClose() }
+  useEscape(closeIfEmpty)
 
   return (
     <>
       <div
         className="fixed inset-0 z-40 bg-black/60 flex items-center justify-center p-4"
-        onClick={onClose}
+        onMouseDown={e => { if (e.target === e.currentTarget) closeIfEmpty() }}
       >
-        <div
-          className="w-full max-w-lg bg-surface-1 border border-line-1 rounded-xl shadow-2xl"
-          onClick={e => e.stopPropagation()}
-        >
+        <div className="w-full max-w-lg bg-surface-1 border border-line-1 rounded-xl shadow-2xl">
           <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
             <h2 className="text-base font-semibold flex items-center gap-2">
               ✨ Compile brain-dump → {listName || 'list'}
