@@ -1,5 +1,7 @@
 ## 1.8.0
 
+- Boards: groups can lie inside larger groups and move along with everything in them
+- Boards: groups have connection points, so they can be linked like cards
 - Phones: the side menu is now a panel you open with ☰, so what you have open gets the whole screen. The bar on top shows its name and a search button.
 - Touch: press and hold opens the same menus as a right-click, on folders, lists, notes, items, subtasks, tags, cards and table headers. The ⋯ buttons are always visible.
 - Touch: submenus open in place with a way back, and menus stay inside the screen.

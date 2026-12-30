@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { NodeResizer } from 'reactflow';
+import { Handle, NodeResizer, Position } from 'reactflow';
 
 const PRESET_TINTS = [
   { name: 'cobalt', stroke: 'var(--brand-cobalt)',   fill: 'rgba(0, 71, 171, 0.12)' },
@@ -44,6 +44,7 @@ function GroupNode({ data, selected }) {
         minHeight={140}
         onResizeEnd={(_e, size) => commitSize(size.width, size.height)}
       />
+      <Handle type="target" position={Position.Top} />
       <div className="bn-group-header" style={{ background: palette.stroke }}>
         <span className="bn-group-icon">📦</span>
         <input
@@ -78,6 +79,7 @@ function GroupNode({ data, selected }) {
           ))}
         </div>
       )}
+      <Handle type="source" position={Position.Bottom} />
     </div>
   );
 }

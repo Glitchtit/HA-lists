@@ -41,7 +41,7 @@ import BacklinksDrawer from './BacklinksDrawer';
 import TemplatePicker from './TemplatePicker';
 import HelperLines from './HelperLines';
 import { getHelperLines, getResizeHelperLines } from './helperLines';
-import { followers, holdsContent, regroup } from './selection';
+import { followers, holdsContent, regroup, stackGroups } from './selection';
 import ConfirmDialog from '../ConfirmDialog';
 import { isTouch, keepOnScreen } from '../../touch';
 import './boards.css';
@@ -93,7 +93,7 @@ function toFlowNode(bn, handlers) {
     height: isCard
       ? (cardFixed ? (bn.height || undefined) : undefined)
       : (bn.height || undefined),
-    zIndex: isGroup ? -1010 : 0, // ReactFlow adds 1000 to what is selected; a group stays behind its cards
+    zIndex: 0, // stackGroups puts groups behind
     style: (isGroup || cardFixed || bn.kind === 'table') && bn.width && bn.height
       ? { width: bn.width, height: bn.height }
       : undefined,
@@ -153,6 +153,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
+  const stackedNodes = useMemo(() => stackGroups(nodes), [nodes]);
 
   const rf = useReactFlow();
   const wrapperRef = useRef(null);
@@ -1037,7 +1038,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         <span>Backlinks</span>
       </button>
       <ReactFlow
-        nodes={nodes}
+        nodes={stackedNodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange}

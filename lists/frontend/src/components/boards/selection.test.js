@@ -1,7 +1,7 @@
 // Run: node --test src/components/boards/selection.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { followers, holdsContent, regroup } from './selection.js';
+import { followers, holdsContent, regroup, stackGroups } from './selection.js';
 
 const node = (id, kind, x, y, data = {}) => ({
   id: String(id), position: { x, y }, width: kind === 'group' ? 400 : 100, height: kind === 'group' ? 300 : 100, data: { kind, ...data },
@@ -57,5 +57,30 @@ test('a dragged group takes along loose cards lying in it, but not those of anot
   assert.deepEqual(followers(nodes, [group, loose]), []);
   // In a smaller group on top: that one owns it.
   const small = { ...node(7, 'group', 0, 0), width: 150, height: 150 };
-  assert.deepEqual(followers([small, ...nodes], [group]), []);
+  assert.deepEqual(followers([small, ...nodes], [small]).map((n) => n.id), ['1']);
+});
+
+test('groups lie in larger groups and move with everything in them', () => {
+  const outer = { ...node(9, 'group', 0, 0), width: 800, height: 600 };
+  const inner = node(8, 'group', 100, 100, { parent_group_id: 9 });
+  const looseInner = { ...node(7, 'group', 520, 100), width: 200, height: 200 };
+  const nodes = [node(1, 'card', 120, 120, { parent_group_id: 8 }), inner, looseInner, node(2, 'card', 540, 120), outer];
+  assert.deepEqual(followers(nodes, [outer]).map((n) => n.id).sort(), ['1', '2', '7', '8']);
+  assert.deepEqual(followers(nodes, [inner]).map((n) => n.id), ['1']);
+  assert.deepEqual(regroup(nodes, [looseInner]), [{ id: '7', parent_group_id: 9 }]);
+  assert.deepEqual(regroup(nodes, [{ ...inner, position: { x: 2000, y: 0 } }]), [{ id: '8', parent_group_id: null }]);
+  assert.deepEqual(regroup(nodes, [outer]), []); // never into a group of its own
+  const grown = nodes.map((n) => (n === inner ? { ...inner, width: 2000, height: 2000 } : n));
+  assert.deepEqual(regroup(grown, [outer]), []);
+});
+
+test('a group is drawn behind cards and smaller groups, selected or not', () => {
+  const outer = { ...node(9, 'group', 0, 0), width: 800, height: 600 };
+  const inner = node(8, 'group', 100, 100);
+  for (const selected of [false, true]) {
+    const nodes = stackGroups([{ ...inner }, { ...outer, selected }, { ...node(1, 'card', 0, 0), zIndex: 0 }]);
+    const [i, o, c] = nodes.map((n) => n.zIndex + (n.selected ? 1000 : 0));
+    assert.ok(o < i && i < c);
+    assert.equal(stackGroups(nodes)[1], nodes[1]);
+  }
 });
