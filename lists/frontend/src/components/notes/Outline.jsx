@@ -12,6 +12,7 @@ function slugify(text) {
 function parseHeadings(body) {
   const lines = (body || '').split('\n');
   const out = [];
+  const seen = Object.create(null);
   let inFence = false;
   for (const raw of lines) {
     const line = raw;
@@ -24,7 +25,9 @@ function parseHeadings(body) {
     if (!m) continue;
     const level = m[1].length;
     const text = m[2].trim();
-    out.push({ level, text, id: slugify(text) });
+    const id = slugify(text);
+    seen[id] = (seen[id] ?? -1) + 1;
+    out.push({ level, text, id, nth: seen[id] }); // nth heading with this same id
   }
   return out;
 }
@@ -32,11 +35,13 @@ function parseHeadings(body) {
 export default function Outline({ body }) {
   const headings = useMemo(() => parseHeadings(body), [body]);
 
-  const handleClick = (id) => (e) => {
+  const handleClick = ({ id, nth }) => (e) => {
     e.preventDefault();
     // Find the heading inside the nearest `.note-preview` on the page.
     const preview = document.querySelector('.note-preview');
-    const target = preview?.querySelector(`[data-heading-slug="${CSS.escape(id)}"]`);
+    const same = [...(preview?.querySelectorAll(`[data-heading-slug="${CSS.escape(id)}"]`) || [])]
+      .filter((el) => el.closest('.note-preview') === preview); // not those of embedded notes
+    const target = same[nth] || same.at(-1);
     if (target && target.scrollIntoView) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -56,7 +61,7 @@ export default function Outline({ body }) {
               <li key={`${h.id}-${i}`} style={{ paddingLeft: `${(h.level - 1) * 12}px` }}>
                 <a
                   href={`#${h.id}`}
-                  onClick={handleClick(h.id)}
+                  onClick={handleClick(h)}
                   className="block truncate rounded px-1.5 py-0.5 text-xs text-ink-2 hover:bg-surface-2 hover:text-ink-1"
                 >
                   {h.text}

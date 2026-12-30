@@ -38,6 +38,9 @@ function toggleChecklistAt(body, offset) {
   return body.slice(0, absIdx + 1) + replacement + body.slice(absIdx + 2);
 }
 
+// Tells the toolbar whether there is text to extract (see window.__listsExtractSelection).
+const announceSelection = (hasText) => window.dispatchEvent(new CustomEvent('lists:note-selection', { detail: hasText }));
+
 const noDoc = { subscribe: () => () => {}, getDraft: () => '' };
 
 export default function NoteEditor({
@@ -172,7 +175,13 @@ export default function NoteEditor({
               ref={sourceRef}
               value={draftBody}
               onChange={(v) => doc.edit(v)}
-              onBlur={() => { if (doc.isDirty()) doc.sync(); }}
+              onBlur={() => {
+                setLinkTrigger(null);
+                setTagTrigger(null);
+                setSlashTrigger(null);
+                if (doc.isDirty()) doc.sync();
+              }}
+              onSelection={announceSelection}
               onLinkAutocomplete={setLinkTrigger}
               onTagAutocomplete={setTagTrigger}
               onSlashAutocomplete={setSlashTrigger}
@@ -223,7 +232,7 @@ export default function NoteEditor({
           const ref = sourceRef.current;
           if (ref && slashTrigger) {
             const text = typeof cmd.snippet === 'function' ? cmd.snippet() : cmd.snippet;
-            ref.replaceRange(slashTrigger.from, slashTrigger.to, text);
+            ref.replaceRange(slashTrigger.from, slashTrigger.to, text, cmd.cursorOffset);
           }
           setSlashTrigger(null);
         }}

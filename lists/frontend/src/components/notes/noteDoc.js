@@ -9,7 +9,11 @@ export function createNoteDoc(note, api, { onNote, onError }) {
   let draft = saved;
   let timer = null;
   let queue = Promise.resolve();
+  const unanswered = new Set(); // texts sent without getting an answer: the server may have them
   const listeners = new Set();
+
+  // An unanswered save counts too: the server may hold text that was taken back here since.
+  const isDirty = () => draft !== saved || unanswered.size > 0;
 
   const setDraft = (next) => {
     if (next === draft) return;
@@ -19,6 +23,8 @@ export function createNoteDoc(note, api, { onNote, onError }) {
 
   function receive(fresh) {
     const body = fresh.body || '';
+    if (unanswered.has(body)) saved = body; // our own save, not somebody else's change
+    unanswered.clear();
     setDraft(merge(saved, draft, body));
     saved = body;
     onNote(fresh);
@@ -26,7 +32,7 @@ export function createNoteDoc(note, api, { onNote, onError }) {
 
   async function run() {
     clearTimeout(timer);
-    while (draft !== saved) {
+    while (isDirty()) {
       const sent = draft;
       try {
         const fresh = await api.updateNote(note.id, { body: sent, base_body: saved });
@@ -34,7 +40,7 @@ export function createNoteDoc(note, api, { onNote, onError }) {
         receive(fresh);
         return;
       } catch (e) {
-        if (e?.response?.status !== 409) throw e;
+        if (e?.response?.status !== 409) { unanswered.add(sent); throw e; }
         receive(await api.getNote(note.id)); // someone saved first: merge, then save again
       }
     }
@@ -51,13 +57,13 @@ export function createNoteDoc(note, api, { onNote, onError }) {
   return {
     id: note.id,
     getDraft: () => draft,
-    isDirty: () => draft !== saved,
+    isDirty,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     // `next` was made from `base`, which may be older than the current draft.
     edit(next, base = draft) {
       setDraft(merge(base, next, draft));
       clearTimeout(timer);
-      if (draft !== saved) timer = setTimeout(sync, SAVE_DELAY_MS);
+      if (isDirty()) timer = setTimeout(sync, SAVE_DELAY_MS);
     },
     sync,
     async flush() {

@@ -44,21 +44,23 @@ export default function NotesRightPane({ note, onSelect, onTagRenamed }) {
 
   return (
     <aside className="hidden md:flex md:w-72 flex-col border-l border-line-1 bg-surface-1">
-      <div className="flex items-center border-b border-line-1 bg-surface-2 text-xs">
-        {['outline', 'backlinks', 'outgoing', 'aliases', 'tags'].map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={`flex-1 px-3 py-2 uppercase tracking-wider transition-colors ${
-              tab === t
-                ? 'bg-surface-1 text-ink-1 border-b-2 border-brand-cobalt'
-                : 'text-ink-3 hover:text-ink-1 hover:bg-surface-3'
-            }`}
-          >
-            {t}
-          </button>
-        ))}
+      <div className="flex items-start border-b border-line-1 bg-surface-2 text-xs">
+        <div className="flex min-w-0 flex-1 flex-wrap">
+          {['outline', 'backlinks', 'outgoing', 'aliases', 'tags'].map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`flex-1 px-2 py-2 uppercase tracking-wider transition-colors ${
+                tab === t
+                  ? 'bg-surface-1 text-ink-1 border-b-2 border-brand-cobalt'
+                  : 'text-ink-3 hover:text-ink-1 hover:bg-surface-3'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           title="Hide sidebar"

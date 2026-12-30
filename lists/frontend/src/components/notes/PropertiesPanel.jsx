@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { setFrontmatter } from './frontmatter';
+import { isNumber, isValidKey, setFrontmatter } from './frontmatter';
 import { valueText, isUnchanged } from './valueEdit.js';
 
 function PropertyValueView({ value }) {
@@ -41,8 +41,7 @@ function parseValueInput(raw) {
   if (v === 'true') return true;
   if (v === 'false') return false;
   if (v === 'null') return null;
-  if (/^-?\d+$/.test(v)) return Number(v);
-  if (/^-?\d+\.\d+$/.test(v)) return Number(v);
+  if (isNumber(v)) return Number(v);
   if (v.startsWith('[') && v.endsWith(']')) {
     const inner = v.slice(1, -1).trim();
     if (!inner) return [];
@@ -77,6 +76,7 @@ export default function PropertiesPanel({ props, body, onBodyChange, readOnlyHin
   const [addOpen, setAddOpen] = useState(false);
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
+  const [keyError, setKeyError] = useState(false);
 
   const hasProps = props && Object.keys(props).length > 0;
   const editable = typeof onBodyChange === 'function';
@@ -103,6 +103,7 @@ export default function PropertiesPanel({ props, body, onBodyChange, readOnlyHin
   function addProperty() {
     const k = newKey.trim();
     if (!k) return;
+    if (!isValidKey(k)) { setKeyError(true); return; }
     const v = parseValueInput(newValue);
     setValue(k, v);
     setNewKey('');
@@ -183,11 +184,16 @@ export default function PropertiesPanel({ props, body, onBodyChange, readOnlyHin
       {readOnlyHint && (
         <div className="mt-1 text-xs text-ink-4">{readOnlyHint}</div>
       )}
+      {editable && addOpen && keyError && (
+        <div role="alert" className="mt-2 text-xs text-semantic-danger">
+          Start the key with a letter or digit, and use only letters, digits, spaces and _ . -
+        </div>
+      )}
       {editable && addOpen && (
         <div className="mt-2 pt-2 border-t border-line-1 flex gap-1">
           <input
             value={newKey}
-            onChange={(e) => setNewKey(e.target.value)}
+            onChange={(e) => { setNewKey(e.target.value); setKeyError(false); }}
             placeholder="key"
             className="w-1/3 px-2 py-1 text-xs bg-surface-3 text-ink-1 rounded outline-none"
             onKeyDown={(e) => { if (e.key === 'Enter') addProperty(); if (e.key === 'Escape') setAddOpen(false); }}

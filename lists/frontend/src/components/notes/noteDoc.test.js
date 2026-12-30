@@ -18,7 +18,7 @@ function setup(body) {
   };
   const errors = [];
   const doc = createNoteDoc(server, api, { onNote() {}, onError: (e) => errors.push(e) });
-  return { server, doc, errors };
+  return { server, doc, errors, api };
 }
 
 test('two people typing in different places both keep their text', async () => {
@@ -62,4 +62,29 @@ test('a failed save keeps the text for the next try', async () => {
   server.offline = false;
   await doc.sync();
   assert.equal(server.body, 'ab');
+});
+
+test('after a lost answer, text taken back by either side stays gone', async () => {
+  const { server, doc, api } = setup('A');
+  const loseAnswer = async (text) => {
+    const { updateNote } = api;
+    api.updateNote = async (...args) => { await updateNote(...args); throw new Error('answer lost'); };
+    doc.edit(text);
+    await doc.sync();
+    api.updateNote = updateNote;
+  };
+  await loseAnswer('A mine');
+  doc.edit('A');
+  assert.equal(doc.isDirty(), true);
+  await doc.sync();
+  assert.equal(server.body, 'A');
+
+  await loseAnswer('A mine');
+  await doc.sync();
+  server.body = 'A mine theirs';
+  await doc.sync();
+  server.body = 'A mine'; // they undo their change
+  await doc.sync();
+  assert.equal(doc.getDraft(), 'A mine');
+  assert.equal(doc.isDirty(), false);
 });

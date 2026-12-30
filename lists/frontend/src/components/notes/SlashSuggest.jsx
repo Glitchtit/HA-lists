@@ -45,6 +45,7 @@ export default function SlashSuggest({ trigger, onPick, onClose }) {
   useEffect(() => {
     if (!trigger) return undefined;
     function onKey(e) {
+      if (e.ctrlKey || e.metaKey) return; // Ctrl+Enter switches the mode, it does not pick
       if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(filtered.length - 1, i + 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
       else if (e.key === 'Enter' || e.key === 'Tab') {
@@ -62,6 +63,7 @@ export default function SlashSuggest({ trigger, onPick, onClose }) {
   return (
     <div
       role="listbox"
+      onMouseDown={(e) => e.preventDefault()} // keep focus in the editor: losing it closes the list
       style={{ position: 'fixed', left, top, width: W, zIndex: 60 }}
       className="rounded-lg border border-line-1 bg-surface-2 shadow-glow-cobalt overflow-hidden"
     >

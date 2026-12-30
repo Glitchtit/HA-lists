@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { noteMarkdown } from './exportNote.js';
 
 function safeFilename(name) {
@@ -24,6 +25,13 @@ function exportNote(note) {
 }
 
 export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
+  const [hasSelection, setHasSelection] = useState(false);
+  useEffect(() => {
+    const on = (e) => setHasSelection(e.detail);
+    window.addEventListener('lists:note-selection', on);
+    return () => window.removeEventListener('lists:note-selection', on);
+  }, []);
+
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line-1 bg-surface-1 px-4 py-2">
       <button
@@ -43,10 +51,12 @@ export default function NoteToolbar({ note, chatOpen, onToggleChat }) {
       <span className="ml-2 text-[11px] uppercase tracking-wider text-ink-3">Refactor</span>
       <button
         type="button"
-        disabled={!note}
+        disabled={!note || !hasSelection}
         onClick={() => typeof window !== 'undefined' && window.__listsExtractSelection?.()}
         className="inline-flex items-center gap-1.5 rounded-md border border-line-1 bg-surface-2 px-2.5 py-1 text-xs text-ink-2 hover:bg-surface-3 disabled:opacity-50"
-        title="Extract selected text to a new note, leaving a [[wikilink]] in its place. Requires source / split mode."
+        title={hasSelection
+          ? 'Extract selected text to a new note, leaving a [[wikilink]] in its place'
+          : 'Select some text in source or split mode first, then extract it to a new note'}
       >
         ✂️ Extract
       </button>

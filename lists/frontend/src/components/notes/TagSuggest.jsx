@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as api from '../../api';
+import { matchTags } from './matchTags.js';
 
 const W = 240;
 const MAX_ROWS = 8;
@@ -37,11 +38,7 @@ export default function TagSuggest({ trigger, onPick, onClose }) {
 
   const filtered = useMemo(() => {
     if (!trigger) return [];
-    const q = (trigger.query || '').toLowerCase();
-    const arr = q
-      ? tags.filter((t) => t.tag.toLowerCase().includes(q))
-      : tags;
-    return arr.slice(0, MAX_ROWS);
+    return matchTags(tags, trigger.query || '').slice(0, MAX_ROWS);
   }, [tags, trigger]);
 
   useEffect(() => { setIdx(0); }, [trigger?.query]);
@@ -49,6 +46,7 @@ export default function TagSuggest({ trigger, onPick, onClose }) {
   useEffect(() => {
     if (!trigger) return undefined;
     function onKey(e) {
+      if (e.ctrlKey || e.metaKey) return; // Ctrl+Enter switches the mode, it does not pick
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setIdx((i) => Math.min(filtered.length - 1, i + 1));
@@ -76,6 +74,7 @@ export default function TagSuggest({ trigger, onPick, onClose }) {
   return (
     <div
       role="listbox"
+      onMouseDown={(e) => e.preventDefault()} // keep focus in the editor: losing it closes the list
       style={{ position: 'fixed', left, top, width: W, zIndex: 60 }}
       className="rounded-lg border border-line-1 bg-surface-2 shadow-glow-cobalt overflow-hidden"
     >

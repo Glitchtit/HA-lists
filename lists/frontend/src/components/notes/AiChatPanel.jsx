@@ -243,10 +243,11 @@ export default function AiChatPanel({
     }
   }
 
-  const send = () => {
+  const send = async () => {
     const prompt = message.trim();
     if (!prompt || busy || running) return;
-    act(async () => {
+    setMessage(''); // now, so text typed while this is on its way stays
+    const sent = await act(async () => {
       await saveNow();
       const next = await api.sendAiMessage({
         chat_id: chatId, prompt, note_id: note?.id, selection: note ? selection : '', model: activeModel, effort,
@@ -255,9 +256,10 @@ export default function AiChatPanel({
       store('lists_chat_id', next.id);
       setChat(next);
       setChatId(next.id);
-      setMessage('');
       clearSelection();
+      return true;
     });
+    if (!sent) setMessage((m) => m || message);
   };
 
   const undo = async (turnId, data) => {

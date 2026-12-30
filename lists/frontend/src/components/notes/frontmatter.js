@@ -6,14 +6,25 @@
 
 export const FENCE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
+// Letters of any language, digits, space, _ . and -. Not "- ", which starts a
+// list item, nor "---", which ends the block.
+const KEY = String.raw`(?!- |---)[\p{L}\p{N}_.\-](?:[\p{L}\p{M}\p{N}_.\- ]*[\p{L}\p{M}\p{N}_.\-])?`;
+const VALID_KEY = new RegExp(`^${KEY}$`, 'u');
+const PARSED_LINE = new RegExp(`^(${KEY}):\\s*(.*)$`, 'u');
+const EDITABLE_LINE = new RegExp(`^(${KEY}):(?:\\s+(.*)|)$`, 'u');
+
+export const isValidKey = (key) => VALID_KEY.test(key);
+
+// A number that reads the same when written back: not 00100, 1.10 or a very long id.
+export const isNumber = (v) => /^-?\d+(\.\d+)?$/.test(v) && String(Number(v)) === v;
+
 function parseScalar(raw) {
   const v = raw.trim();
   if (v === '') return '';
   if (v === 'true') return true;
   if (v === 'false') return false;
   if (v === 'null' || v === '~') return null;
-  if (/^-?\d+$/.test(v)) return Number(v);
-  if (/^-?\d+\.\d+$/.test(v)) return Number(v);
+  if (isNumber(v)) return Number(v);
   if (v.startsWith('"') && v.endsWith('"')) {
     return v.slice(1, -1).replace(/\\(["\\])/g, '$1');
   }
@@ -23,10 +34,11 @@ function parseScalar(raw) {
   return v;
 }
 
-function parseFlowList(raw) {
+// The items of `[a, "b, c"]` as written: a comma inside quotes does not split.
+function flowItems(raw) {
   const inner = raw.trim().slice(1, -1).trim();
   if (!inner) return [];
-  return inner.split(',').map((s) => parseScalar(s));
+  return [...inner.matchAll(/(?:^|,)\s*("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,]*?)\s*(?=,|$)/g)].map((m) => m[1]);
 }
 
 function quoteScalar(v) {
@@ -34,16 +46,13 @@ function quoteScalar(v) {
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'number') return String(v);
   const s = String(v);
-  // Quote when necessary (contains special chars or starts/ends with whitespace)
-  if (/^[\sA-Za-z0-9._\-/+:?@!]*$/.test(s) && s.trim() === s && s !== '') {
-    if (['true', 'false', 'null', '~'].includes(s)) return `"${s}"`;
-    if (/^-?\d+(\.\d+)?$/.test(s)) return `"${s}"`;
-    return s;
-  }
+  // Quote when necessary: special characters, or text the reader would refuse
+  // or take for something else (a number, true, null).
+  if (/^[\sA-Za-z0-9._\-/+:?@!]*$/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) && plainScalar(s) && parseScalar(s) === s) return s;
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-export function serializeFrontmatter(props) {
+function serializeFrontmatter(props) {
   if (!props || typeof props !== 'object') return '';
   const keys = Object.keys(props);
   if (keys.length === 0) return '';
@@ -90,7 +99,7 @@ export function parseFrontmatter(body) {
       props[currentKey].push(parseScalar(blockItem[1]));
       continue;
     }
-    const kv = line.match(/^([A-Za-z0-9_.\-]+):\s*(.*)$/);
+    const kv = line.match(PARSED_LINE);
     if (!kv) continue;
     const key = kv[1];
     const rawVal = kv[2];
@@ -102,7 +111,7 @@ export function parseFrontmatter(body) {
     }
     currentKey = key;
     if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
-      props[key] = parseFlowList(rawVal);
+      props[key] = flowItems(rawVal).map(parseScalar);
     } else {
       props[key] = parseScalar(rawVal);
     }
@@ -129,7 +138,7 @@ export function frontmatterIsEditable(body) {
       if (!listKey || !plainScalar(item[1])) return false;
       continue;
     }
-    const kv = line.match(/^([A-Za-z0-9_.\-]+):(?:\s+(.*)|)$/);
+    const kv = line.match(EDITABLE_LINE);
     if (!kv || seen.has(kv[1])) return false;
     seen.add(kv[1]);
     const val = (kv[2] || '').trim();
@@ -137,9 +146,7 @@ export function frontmatterIsEditable(body) {
     if (val === '') continue;
     if (val.startsWith('[')) {
       if (!val.endsWith(']')) return false;
-      const inner = val.slice(1, -1).trim();
-      if (/[[\]{}]/.test(inner)) return false;
-      if (inner && !inner.split(',').every((s) => plainScalar(s))) return false;
+      if (!flowItems(val).every((s) => plainScalar(s) && (/^["']/.test(s) || !/[[\]{}]/.test(s)))) return false;
     } else if (!plainScalar(val)) {
       return false;
     }
@@ -156,8 +163,7 @@ function plainScalar(raw) {
   if (v === '') return false;
   if (/^[[\]{}|>&*!%@`]/.test(v)) return false;
   if (/^[-?](\s|$)/.test(v)) return false;
-  if (/\s#/.test(v)) return false;
   if (v[0] === '"') return /^"(?:[^"\\]|\\["\\])*"$/.test(v);
   if (v[0] === "'") return /^'(?:[^']|'')*'$/.test(v);
-  return !/:(\s|$)/.test(v);
+  return !/:(\s|$)|\s#/.test(v);
 }

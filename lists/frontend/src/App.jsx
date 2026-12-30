@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { EditorView } from '@codemirror/view'
+import { openSearchPanel } from '@codemirror/search'
 import * as api from './api'
 import { useLiveChanges, useLivePolling } from './live'
 import Sidebar from './components/Sidebar'
@@ -368,17 +370,16 @@ export default function App() {
         e.preventDefault()
         openDailyNote()
       } else if (ctrl && !e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) {
-        // Ctrl+F: switch to split mode (if needed) so CodeMirror's own
-        // search panel (registered via @codemirror/search) can take over.
-        if (activeEntity?.kind === 'note' && editorMode === 'view') {
-          setEditorMode('split')
-          requestAnimationFrame(() => {
-            const cm = document.querySelector('.cm-editor .cm-content')
-            if (cm) cm.focus()
-          })
-          // Don't prevent default — let the browser pass Ctrl+F on the next
-          // tick so the CodeMirror keymap catches it.
-        }
+        // Search the note's text in the editor. With the cursor already in the
+        // editor, CodeMirror has opened its panel itself.
+        if (e.defaultPrevented || activeEntity?.kind !== 'note' || !activeNote) return
+        e.preventDefault()
+        if (editorMode === 'view') setEditorMode('split')
+        requestAnimationFrame(() => {
+          const cm = document.querySelector('[data-note-pane] .cm-editor')
+          const view = cm && EditorView.findFromDOM(cm)
+          if (view) openSearchPanel(view)
+        })
       } else if (e.key === '?' && !ctrl && !e.altKey) {
         if (inEditable) return
         e.preventDefault()

@@ -8,7 +8,7 @@ import { foldGutter, foldKeymap } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { hunk } from '../../merge.js';
 
-const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onLinkAutocomplete, onTagAutocomplete, onSlashAutocomplete, className = '' }, ref) {
+const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onSelection, onLinkAutocomplete, onTagAutocomplete, onSlashAutocomplete, className = '' }, ref) {
   const hostRef = useRef(null);
   const viewRef = useRef(null);
   const onLinkAutocompleteRef = useRef(onLinkAutocomplete);
@@ -39,12 +39,12 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
       });
       view.focus();
     },
-    replaceRange(from, to, text) {
+    replaceRange(from, to, text, cursor = text.length) {
       const view = viewRef.current;
       if (!view) return;
       view.dispatch({
         changes: { from, to, insert: text },
-        selection: { anchor: from + text.length },
+        selection: { anchor: from + cursor },
       });
       view.focus();
     },
@@ -54,6 +54,8 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
 
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
   useEffect(() => { onBlurRef.current = onBlur; }, [onBlur]);
+  const onSelectionRef = useRef(onSelection);
+  useEffect(() => { onSelectionRef.current = onSelection; }, [onSelection]);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -63,6 +65,11 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
         onChangeRef.current(upd.state.doc.toString());
       }
       if (upd.docChanged || upd.selectionSet) {
+        const { from, to } = upd.state.selection.main;
+        onSelectionRef.current?.(!!upd.state.sliceDoc(from, to).trim());
+      }
+      // Without focus this is someone else's change, not typing: no suggestions.
+      if ((upd.docChanged || upd.selectionSet) && upd.view.hasFocus) {
         const view = upd.view;
         const pos = view.state.selection.main.head;
         const lineStart = view.state.doc.lineAt(pos).from;
@@ -81,7 +88,7 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
                   x: coords.left,
                   y: coords.bottom + 4,
                   from: lineStart + open,
-                  to: pos,
+                  to: view.state.sliceDoc(pos, pos + 2) === ']]' ? pos + 2 : pos,
                 });
                 handled = true;
               }
@@ -147,7 +154,7 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
         search({ top: true }),
         highlightSelectionMatches(),
         foldGutter(),
-        keymap.of([...searchKeymap, ...foldKeymap, ...defaultKeymap, ...historyKeymap]),
+        keymap.of([...searchKeymap, ...foldKeymap, ...defaultKeymap.filter((k) => k.key !== 'Mod-Enter'), ...historyKeymap]), // Ctrl+Enter switches the mode, see App.jsx
         markdown(),
         oneDark,
         EditorView.lineWrapping,
@@ -166,6 +173,7 @@ const NoteSource = forwardRef(function NoteSource({ value, onChange, onBlur, onL
     return () => {
       view.destroy();
       viewRef.current = null;
+      onSelectionRef.current?.(false);
     };
     // Only mount once; value syncing handled by effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
