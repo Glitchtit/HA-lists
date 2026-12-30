@@ -33,7 +33,6 @@ function ImageNode({ data, selected }) {
     <>
       <div
         className={`bn bn-image ${selected ? 'selected' : ''}`}
-        onClick={(e) => e.stopPropagation()}
       >
         <Handle type="target" position={Position.Top} />
         <div className="bn-image-wrap">

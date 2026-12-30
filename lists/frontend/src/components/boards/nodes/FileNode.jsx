@@ -30,7 +30,6 @@ function FileNode({ data, selected }) {
   return (
     <div
       className={`bn bn-file ${selected ? 'selected' : ''}`}
-      onClick={(e) => e.stopPropagation()}
     >
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">

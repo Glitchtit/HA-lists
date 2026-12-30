@@ -225,6 +225,10 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
             "ALTER TABLE board_nodes ADD COLUMN auto_height INTEGER NOT NULL DEFAULT 1"
         )
         conn.commit()
+    if "locked" not in cols:  # added in v1.9.0
+        logger.info("Migrating board_nodes: add locked column")
+        conn.execute("ALTER TABLE board_nodes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
 
 
 def _migrate_search_index(conn: sqlite3.Connection) -> None:
@@ -533,6 +537,7 @@ CREATE TABLE IF NOT EXISTS board_nodes (
     width           REAL    NOT NULL DEFAULT 240,
     height          REAL    NOT NULL DEFAULT 160,
     auto_height     INTEGER NOT NULL DEFAULT 1,
+    locked          INTEGER NOT NULL DEFAULT 0,
     z               INTEGER DEFAULT 0,
     media_filename  TEXT,
     media_mime      TEXT,

@@ -1384,6 +1384,17 @@ class TestBoards:
         node = next(n for n in reloaded["nodes"] if n["id"] == card["id"])
         assert node["auto_height"] is False and node["height"] == 200
 
+    def test_lock_is_saved_and_copied_with_the_board(self, client):
+        bid = client.post("/api/boards/", json={"name": "B"}).json()["id"]
+        url = f"/api/boards/{bid}/nodes"
+        group = client.post(url, json={"kind": "group", "title": "G"}).json()
+        assert group["locked"] is False
+        assert client.patch(f"{url}/{group['id']}", json={"locked": True}).json()["locked"] is True
+        copy = client.post(f"/api/boards/{bid}/duplicate").json()
+        copied = client.get(f"/api/boards/{copy['id']}").json()["nodes"]
+        assert [n["locked"] for n in copied] == [True]
+        assert client.patch(f"{url}/{group['id']}", json={"locked": False}).json()["locked"] is False
+
     def test_folder_delete_detaches_boards(self, client):
         fid = client.post("/api/folders/", json={"name": "F"}).json()["id"]
         bid = client.post(

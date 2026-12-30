@@ -377,6 +377,7 @@ class BoardNodeUpdate(BaseModel):
     width: float = None
     height: float = None
     auto_height: bool = None
+    locked: bool = None
     z: int = None
     media_alt: str | None = None
     parent_group_id: int | None = None
@@ -400,6 +401,7 @@ class BoardNode(BaseModel):
     width: float
     height: float
     auto_height: bool = True
+    locked: bool = False
     z: int
     media_filename: str | None = None
     media_mime: str | None = None

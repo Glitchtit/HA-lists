@@ -153,7 +153,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
-  const stackedNodes = useMemo(() => stackGroups(nodes), [nodes]);
+  const stackedNodes = useMemo(() => stackGroups(nodes).map((n) => (n.data.locked
+    ? { ...n, draggable: false, className: 'bn-locked' }
+    : n)), [nodes]);
 
   const rf = useReactFlow();
   const wrapperRef = useRef(null);
@@ -222,10 +224,12 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   }, [boardId, saveFailed]);
 
   // Asks first when something would be lost for good.
-  const requestDelete = useCallback((nodeIds, edgeIds = []) => {
+  const requestDelete = useCallback((ids, edgeIds = []) => {
+    const nodeIds = ids.filter((id) => !nodesRef.current.find((n) => n.id === id)?.data.locked);
+    if (nodeIds.length < ids.length) toast('Locked cards and groups were kept. Unlock them to delete them.');
     if (nodesRef.current.some((n) => nodeIds.includes(n.id) && holdsContent(n))) setConfirmDelete({ nodeIds, edgeIds });
     else if (nodeIds.length || edgeIds.length) deleteNow(nodeIds, edgeIds);
-  }, [deleteNow]);
+  }, [deleteNow, toast]);
 
   // Stable, as the dialog puts the focus back on Cancel when these change.
   const cancelDelete = useCallback(() => setConfirmDelete(null), []);
@@ -1003,6 +1007,13 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     handleNodeUpdate(node.id, { parent_group_id: null });
   }, [handleNodeUpdate]);
 
+  // The whole selection when the card is part of it.
+  const toggleLock = (node) => {
+    const locked = !node.data.locked;
+    nodes.filter((n) => n.id === node.id || (node.selected && n.selected))
+      .forEach((n) => handleNodeUpdate(n.id, { locked }));
+  };
+
   if (loading) return <div className="board-loading">Loading board…</div>;
   if (error) return <div className="board-error">Error: {error}</div>;
 
@@ -1089,7 +1100,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
               )}
               <button onClick={() => { duplicateNode(ctxMenu.target); closeCtx(); }}>Duplicate</button>
               <button onClick={() => { changeColor(ctxMenu.target); closeCtx(); }}>Change colour…</button>
-              {ctxMenu.target.data?.kind === 'group' && (
+              <button onClick={() => { toggleLock(ctxMenu.target); closeCtx(); }}>
+                {ctxMenu.target.data?.locked ? 'Unlock' : 'Lock'}
+              </button>
+              {ctxMenu.target.data?.kind === 'group' && !ctxMenu.target.data.locked && (
                 <button onClick={() => { deleteNow([ctxMenu.target.id], []); closeCtx(); }}>
                   Ungroup
                 </button>
@@ -1100,7 +1114,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
                   Group selection
                 </button>
               )}
-              {ctxMenu.target.data?.kind !== 'group' && ctxMenu.target.data?.parent_group_id != null && (
+              {ctxMenu.target.data?.kind !== 'group' && ctxMenu.target.data?.parent_group_id != null
+                && !ctxMenu.target.data.locked && (
                 <button onClick={() => { removeFromGroup(ctxMenu.target); closeCtx(); }}>
                   Remove from group
                 </button>

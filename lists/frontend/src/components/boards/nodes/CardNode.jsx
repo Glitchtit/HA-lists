@@ -107,11 +107,10 @@ function CardNode({ data, selected, id }) {
         minWidth: fixed ? undefined : 240, // without a title only the text would set the width
         minHeight: (!fixed && light) ? (data?.width || 200) : undefined,
       }}
-      onClick={(e) => e.stopPropagation()}
     >
       <NodeResizer
         color="var(--brand-cobalt)"
-        isVisible={selected}
+        isVisible={selected && !data?.locked}
         minWidth={160}
         minHeight={90}
         onResizeEnd={() => {

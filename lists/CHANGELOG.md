@@ -1,3 +1,8 @@
+## 1.9.0
+
+- Boards: lock a card or group from its menu (right-click, or press and hold). A locked one shows 🔒 and can't be moved, resized or deleted until you unlock it
+- Boards: with several cards selected, Lock and Unlock change all of them
+
 ## 1.8.0
 
 - Boards: groups can lie inside larger groups and move along with everything in them

@@ -35,11 +35,10 @@ function GroupNode({ data, selected }) {
         background: palette.fill,
         borderColor: palette.stroke,
       }}
-      onClick={(e) => e.stopPropagation()}
     >
       <NodeResizer
         color={palette.stroke}
-        isVisible={selected}
+        isVisible={selected && !data?.locked}
         minWidth={200}
         minHeight={140}
         onResizeEnd={(_e, size) => commitSize(size.width, size.height)}

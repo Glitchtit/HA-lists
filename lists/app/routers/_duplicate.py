@@ -318,8 +318,8 @@ def duplicate_board(
             """INSERT INTO board_nodes
                (board_id, kind, ref_id, title, body, color, x, y, width, height, z,
                 media_filename, media_mime, media_size, media_alt, auto_height,
-                parent_group_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
+                locked, parent_group_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
             (
                 new_board_id,
                 n["kind"],
@@ -337,6 +337,7 @@ def duplicate_board(
                 n["media_size"],
                 n["media_alt"],
                 n["auto_height"],
+                n["locked"],
             ),
         )
         id_map[n["id"]] = cur.lastrowid

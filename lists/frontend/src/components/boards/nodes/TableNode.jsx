@@ -13,7 +13,7 @@ function TableNode({ data, selected, id }) {
     >
       <NodeResizer
         color="var(--brand-cobalt)"
-        isVisible={selected}
+        isVisible={selected && !data?.locked}
         minWidth={260}
         minHeight={150}
         onResizeEnd={() => {

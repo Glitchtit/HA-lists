@@ -628,6 +628,17 @@
   box-shadow: 0 0 0 2px var(--brand-cobalt-400),
               inset 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
+/* On the wrapper, so it works for every kind of card. */
+.react-flow__node.bn-locked::after {
+  content: '🔒';
+  content: '🔒' / 'Locked';
+  position: absolute;
+  top: -10px;
+  left: -8px;
+  font-size: 14px;
+  line-height: 1;
+  pointer-events: none;
+}
 .bn-group-header {
   display: flex;
   align-items: center;
