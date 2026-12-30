@@ -932,7 +932,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         currentBoardId={boardId}
         onUploadFiles={onToolbarUpload}
         onDragStartNew={handleToolbarDragStart}
-        onOpenTemplates={() => setTemplatePicker({ x: 80, y: 60, flow: null })}
+        onOpenTemplates={() => setTemplatePicker((v) => (v ? null : { x: 80, y: 60, flow: null }))}
       />
       <button
         className="board-backlinks-toggle"

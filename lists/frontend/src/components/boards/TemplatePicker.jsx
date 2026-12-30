@@ -25,10 +25,12 @@ export default function TemplatePicker({ open, anchor, onPick, onClose }) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e) => {
+      if (e.target.closest('[data-templates-toggle]')) return; // its own click closes the picker
       if (rootRef.current && !rootRef.current.contains(e.target)) onClose();
     };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    // Capture: the canvas stops mousedown from bubbling up to here.
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
   }, [open, onClose]);
 
   const filtered = useMemo(() => {

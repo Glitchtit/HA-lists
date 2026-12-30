@@ -6,6 +6,7 @@
 - When two people edit a table at the same time, both edits are kept
 - Search finds text in tables
 - A duplicated list, note or board card on a board no longer shows as deleted until the board is reloaded
+- Clicking an open menu in the board toolbar, such as Add list or Templates, closes it again, and so does clicking the canvas
 
 ## 1.6.5
 

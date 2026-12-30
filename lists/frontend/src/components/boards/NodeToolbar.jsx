@@ -33,10 +33,12 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId, onCreate }) {
 
   useEffect(() => {
     function handleDown(e) {
-      if (rootRef.current && !rootRef.current.contains(e.target)) onClose();
+      // The parent also holds the toolbar button, whose own click closes the picker.
+      if (!rootRef.current?.parentElement.contains(e.target)) onClose();
     }
-    document.addEventListener('mousedown', handleDown);
-    return () => document.removeEventListener('mousedown', handleDown);
+    // Capture: the canvas stops mousedown from bubbling up to here.
+    document.addEventListener('mousedown', handleDown, true);
+    return () => document.removeEventListener('mousedown', handleDown, true);
   }, [onClose]);
 
   const filtered = useMemo(() => {
@@ -221,6 +223,7 @@ export default function NodeToolbar({
       </button>
       <button
         className="board-toolbar-btn"
+        data-templates-toggle
         onClick={() => { setOpen(null); onOpenTemplates?.(); }}
         title="Insert a card from a template (shortcut: t)"
       >
