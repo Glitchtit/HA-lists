@@ -1,6 +1,6 @@
 {
   "name": "Lists",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "slug": "ha_lists",
   "description": "Goblin-Tools-style to-do add-on: ad-hoc lists, AI task breakdown, household assignment",
   "url": "https://github.com/Glitchtit/HA-lists",
@@ -10,6 +10,7 @@
   ],
   "startup": "application",
   "boot": "auto",
+  "backup": "cold",
   "admin": false,
   "panel_admin": false,
   "hassio_api": true,

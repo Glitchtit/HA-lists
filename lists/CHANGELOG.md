@@ -1,3 +1,7 @@
+## 1.11.1
+
+- Backups: Home Assistant now stops Lists briefly while it backs it up and starts it again afterwards, so the database in a backup is always complete.
+
 ## 1.11.0
 
 - Tables: formulas can use cells and ranges from other tables, such as `='Guest List'!E4*40+100` or `=SUM(Budget!C4:C27)`. Put quotes around names with spaces or special characters. The result follows the other table live, also when someone else changes it
