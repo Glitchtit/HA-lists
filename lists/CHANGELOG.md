@@ -1,3 +1,7 @@
+## 1.11.3
+
+- Updating straight from 1.6 or older no longer stops Lists from starting
+
 ## 1.11.2
 
 - Boards: the borders and corners of cards, groups and tables are much easier to grab for resizing, also when the board is zoomed out

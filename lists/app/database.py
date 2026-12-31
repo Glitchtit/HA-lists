@@ -253,7 +253,8 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE board_nodes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         conn.commit()
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(tables)").fetchall()}
-    if "formats" not in cols:  # added in v1.11.0
+    # Before the schema runs, a database from before v1.7.0 has no tables table.
+    if cols and "formats" not in cols:  # added in v1.11.0
         logger.info("Migrating tables: add formats column")
         conn.execute("ALTER TABLE tables ADD COLUMN formats TEXT NOT NULL DEFAULT '{}'")
         conn.commit()
