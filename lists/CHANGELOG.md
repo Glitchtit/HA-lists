@@ -1,3 +1,9 @@
+## 1.11.4
+
+- Notes: editing one property no longer rewrites the others: zip 00100, version 1.10, an empty 'status:' and block lists stay as you wrote them
+- Tables: in a copied folder, table formulas read the copied tables instead of the originals with the same names
+- Tables: inserting or deleting rows or columns now also moves the formulas in other tables that point to them, such as `=Income!A4`, and a table's references to itself by its own name. Formulas pointing at deleted cells show #REF!. Undo and redo move them back and forth too; a formula that became #REF! stays #REF!
+
 ## 1.11.3
 
 - Updating straight from 1.6 or older no longer stops Lists from starting

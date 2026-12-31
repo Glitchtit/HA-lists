@@ -100,3 +100,21 @@ test('a list item in quotes may contain a comma', () => {
   assert.equal(frontmatterIsEditable(note('t: [a, ]')), false);
   assert.equal(frontmatterIsEditable(note('t: [a, "b" c]')), false);
 });
+
+// setFrontmatter already drops the blank line after the block; not what these test.
+const fm = (yaml) => `---\n${yaml}\n---\nBody\n`;
+
+test('editing one property keeps the other lines exactly as written', () => {
+  const kept = ['zip: 00100', 'version: 1.10', 'id: 12345678901234567890', 'status:', 'tags:\n  - a\n  - b', "q: 'it''s'"];
+  const body = fm(`title: x\n${kept.join('\n')}`);
+  assert.equal(frontmatterIsEditable(body), true);
+  const { props } = parseFrontmatter(body);
+  const after = setFrontmatter(body, { ...props, title: 'y', added: 'new' });
+  assert.equal(after, fm(`title: y\n${kept.join('\n')}\nadded: new`));
+});
+
+test('a property whose value changes is written anew', () => {
+  const body = fm('zip: 00100\ntags:\n  - a\nstatus:');
+  const after = setFrontmatter(body, { zip: '00200', tags: ['a', 'b'] });
+  assert.equal(after, fm('zip: "00200"\ntags: [a, b]'));
+});

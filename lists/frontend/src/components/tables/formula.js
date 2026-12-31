@@ -309,15 +309,16 @@ function createSheet(cells, sheet) {
 }
 
 // Every cell's value: null, number, string, boolean or FormulaError.
-// find(name) gives the cells of another table, LOADING, or null if there is none.
+// find(name, from) gives the cells of another table, LOADING, or null if there is none;
+// `from` is the cells of the table whose formula names it.
 export function evaluate(cells, find = () => null) {
   const sheets = new Map(); // by cells, so a loop through other tables comes back to the same sheet
   const open = (grid) => {
-    if (!sheets.has(grid)) sheets.set(grid, createSheet(grid, sheet));
+    if (!sheets.has(grid)) sheets.set(grid, createSheet(grid, (name) => sheet(name, grid)));
     return sheets.get(grid);
   };
-  const sheet = (name) => {
-    const grid = find(name) ?? fail('#REF!');
+  const sheet = (name, from) => {
+    const grid = find(name, from) ?? fail('#REF!');
     if (grid === LOADING) throw LOADING;
     return open(grid);
   };
@@ -334,6 +335,10 @@ export function evaluate(cells, find = () => null) {
 // ── Rewriting references ──────────────────────────────────────────────────
 
 const REWRITE = new RegExp(`${STRING}|(?<![\\w$.!])${REF}`, 'gu');
+const AS_WRITTEN = Symbol('as written');
+
+// The name of a table as a reference writes it: 'Guest List' is Guest List.
+export const tableName = (raw) => (raw.startsWith("'") ? raw.slice(1, -1).replaceAll("''", "'") : raw);
 
 function mapRefs(raw, fn) {
   if (!raw.startsWith('=')) return raw;
@@ -342,6 +347,7 @@ function mapRefs(raw, fn) {
     const from = { c: colIndex(c1), r: Number(r1) - 1, absC: absC1, absR: absR1 };
     const to = c2 === undefined ? null : { c: colIndex(c2), r: Number(r2) - 1, absC: absC2, absR: absR2 };
     const out = fn(from, to, table);
+    if (out === AS_WRITTEN) return all;
     if (!out) return '#REF!';
     return (table ? `${table}!` : '') + out.filter(Boolean).map((x) => `${x.absC}${colName(x.c)}${x.absR}${x.r + 1}`).join(':');
   });
@@ -357,12 +363,12 @@ export function shiftRefs(raw, dr, dc) {
 }
 
 // Rows (axis "r") or columns ("c") were inserted (count > 0) or deleted (< 0) at `at`.
-// shortcut: references with a table name stay as they are, also when the name is this table's
-// own, and other tables' references to this one are not updated; do that on the server if needed.
-export function spliceRefs(raw, axis, at, count) {
+// moves(table name as written, or undefined) says which references point to the changed table;
+// by default the ones without a table name.
+export function spliceRefs(raw, axis, at, count, moves = (table) => !table) {
   const end = at - count; // first index after a deleted block
   return mapRefs(raw, (from, to, table) => {
-    if (table) return [from, to];
+    if (!moves(table)) return AS_WRITTEN;
     let lo = Math.min(from[axis], (to || from)[axis]);
     let hi = Math.max(from[axis], (to || from)[axis]);
     if (count > 0) {

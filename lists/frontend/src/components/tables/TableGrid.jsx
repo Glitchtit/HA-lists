@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import ContextMenu from '../ContextMenu';
 import { isTouch } from '../../touch';
-import useTable, { useValues } from './useTable';
+import useTable, { useValues, workbook } from './useTable';
 import { colName, format, formatNumber, FormulaError, LOADING } from './formula';
 import {
   MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, formatAt, insertCols, insertRows,
@@ -37,7 +37,7 @@ export default function TableGrid({ tableId }) {
   const tapToEdit = useRef(false); // the finger is on the cell that was already selected
   const uid = useId();
 
-  const values = useValues(data?.cells);
+  const values = useValues(data?.cells, tableId);
 
   const changeEdit = (next) => { editRef.current = next; store.typing = !!next; setEdit(next); };
 
@@ -113,9 +113,9 @@ export default function TableGrid({ tableId }) {
 
   const startEdit = (value, bar = false) => changeEdit({ r: sel.r, c: sel.c, value, bar });
 
-  const apply = (op) => {
+  const apply = (op, after) => {
     setLimit(null);
-    store.apply(op);
+    store.apply(op, after);
     scrollRef.current.focus({ preventScroll: true }); // so Ctrl+Z works after a menu or button
   };
 
@@ -145,13 +145,20 @@ export default function TableGrid({ tableId }) {
     row.map((_, j) => ({ ...formatAt(d, box.r1 + i, box.c1 + j), ...patch })))));
   const toggle = (name) => restyle({ [name]: active[name] ? null : true });
 
+  // Insert (n > 0) or delete (n < 0) rows or columns; references to them, in this table and
+  // in the others, move along, also on undo and redo.
+  const splice = (axis, at, n) => {
+    const moves = workbook.pointsTo(tableId, tableId);
+    const op = { r: [insertRows, deleteRows], c: [insertCols, deleteCols] }[axis][n > 0 ? 0 : 1];
+    apply((d) => op(d, at, Math.abs(n), moves), (sign) => workbook.followSplice(tableId, axis, at, sign * n));
+  };
   const addRows = (at, n) => {
     if (rows + n > MAX_ROWS) setLimit(`A table can have ${MAX_ROWS} rows.`);
-    else apply((d) => insertRows(d, at, n));
+    else splice('r', at, n);
   };
   const addCols = (at, n) => {
     if (cols + n > MAX_COLS) setLimit(`A table can have ${MAX_COLS} columns.`);
-    else apply((d) => insertCols(d, at, n));
+    else splice('c', at, n);
   };
 
   // ── Keyboard ────────────────────────────────────────────
@@ -315,8 +322,8 @@ export default function TableGrid({ tableId }) {
     { separator: true },
     { label: 'Format cells…', icon: '🎨', onClick: () => setMenu({ ...menu, format: true }) },
     { label: 'Clear cells', icon: '✕', hint: 'Del', onClick: clear },
-    { label: `Delete ${plural(nRows, 'row')}`, icon: '🗑️', danger: true, onClick: () => apply((d) => deleteRows(d, box.r1, nRows)) },
-    { label: `Delete ${plural(nCols, 'column')}`, icon: '🗑️', danger: true, onClick: () => apply((d) => deleteCols(d, box.c1, nCols)) },
+    { label: `Delete ${plural(nRows, 'row')}`, icon: '🗑️', danger: true, onClick: () => splice('r', box.r1, -nRows) },
+    { label: `Delete ${plural(nCols, 'column')}`, icon: '🗑️', danger: true, onClick: () => splice('c', box.c1, -nCols) },
   ];
 
   const formatItems = formatMenu(active, show(sel.r, sel.c), {
