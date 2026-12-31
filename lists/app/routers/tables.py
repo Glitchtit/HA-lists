@@ -40,6 +40,7 @@ def _detail(row: sqlite3.Row) -> dict:
     data = coerce_bool_cols(dict(row), "pinned", "archived")
     data["cells"] = json.loads(data["cells"])
     data["col_widths"] = json.loads(data["col_widths"])
+    data["formats"] = json.loads(data["formats"])
     return data
 
 
@@ -92,14 +93,21 @@ async def save_table_data(table_id: int, body: TableData):
     """Replace the cells. ``rev`` is the revision the edit was based on; a 409
     means somebody else saved in between and nothing was written."""
     undo.current.set(None)  # the grid undoes its cells itself
+    formats = None
+    if body.formats is not None:
+        inside = {f"{r},{c}" for r in range(len(body.cells)) for c in range(len(body.col_widths))}
+        formats = json.dumps({
+            pos: f.model_dump(exclude_unset=True) for pos, f in body.formats.items() if pos in inside
+        })
     conn = get_connection()
     cursor = conn.execute(
-        """UPDATE tables SET cells = ?, col_widths = ?, rev = rev + 1,
+        """UPDATE tables SET cells = ?, col_widths = ?, formats = COALESCE(?, formats), rev = rev + 1,
                              updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND rev = ?""",
         (
             json.dumps(body.cells, ensure_ascii=False),
             json.dumps(body.col_widths),
+            formats,
             table_id,
             body.rev,
         ),

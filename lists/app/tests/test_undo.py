@@ -631,6 +631,8 @@ def test_database_from_1_7_1(tmp_path, monkeypatch):
     before["persons"][0]["active"] = 0  # the sync at start-up
     for node in before["board_nodes"]:
         node["locked"] = 0  # new in 1.9.0
+    for table in before["tables"]:
+        table["formats"] = "{}"  # new in 1.11.0
     database.close_connection()
     from fastapi.testclient import TestClient
     from main import app
@@ -638,7 +640,9 @@ def test_database_from_1_7_1(tmp_path, monkeypatch):
         with TestClient(app) as client:
             conn = database.get_connection()
             assert tables(conn) == before
-            schema = {(t, n, sql.replace(", locked INTEGER NOT NULL DEFAULT 0", "") if n == "board_nodes" else sql)
+            added = {"board_nodes": ", locked INTEGER NOT NULL DEFAULT 0",
+                     "tables": ", formats TEXT NOT NULL DEFAULT '{}'"}
+            schema = {(t, n, sql.replace(added[n], "") if n in added else sql)
                       for t, n, sql in conn.execute("SELECT type, name, sql FROM sqlite_master")}
             # What an older version finds is only two tables it does not know,
             # and nothing in them that runs when it writes.

@@ -25,7 +25,7 @@
 - **Household assignment** — assign items to any Home Assistant person; people are synced from HA at startup and every 6 hours.
 - **Markdown notes** — wikilinks with backlinks, embeds, aliases, tags, frontmatter properties, daily notes with a calendar, note templates, a graph view, callouts, KaTeX and Mermaid. An AI chat (Claude) finds, writes and changes notes for you, and every change can be undone.
 - **Boards** — a canvas of cards, lists, notes, tables, images, files, groups and links to other boards, joined with edges. Cards snap into alignment and come from a small template library.
-- **Tables** — small spreadsheets with formulas, also across tables (`='Guest List'!E4*40`), copy and paste to and from Excel, and undo; also editable as a card on a board.
+- **Tables** — small spreadsheets with formulas, also across tables (`='Guest List'!E4*40`), cell formatting, copy and paste to and from Excel, and undo; also editable as a card on a board.
 - **Search and tabs** — Ctrl+K searches boards, notes, tables and cards; open lists, notes, boards and tables stay in a tab strip you can pin and save as workspaces.
 
 ## 🚀 Installation

@@ -50,6 +50,26 @@ def test_bad_grids_are_rejected(client, cells):
     assert _save(client, _new(client), cells).status_code == 422
 
 
+def test_cell_formats(client):
+    t = _new(client)
+    assert t["formats"] == {}
+
+    def save(formats, rev, cells=(("1", "2"), ("3", "4"))):
+        body = {"rev": rev, "cells": cells, "col_widths": [110] * len(cells[0])}
+        return client.put(f"/api/tables/{t['id']}/data", json=body | formats)
+
+    look = {"0,1": {"bold": True, "num": "euro", "decimals": 0}, "1,0": {"fill": "red"}}
+    assert save({"formats": look | {"2,0": {"bold": True}}}, 1).status_code == 200
+    assert client.get(f"/api/tables/{t['id']}").json()["formats"] == look  # nothing outside the grid
+    assert client.post(f"/api/tables/{t['id']}/duplicate").json()["formats"] == look
+    assert save({}, 2).status_code == 200  # an older page leaves them alone
+    assert client.get(f"/api/tables/{t['id']}").json()["formats"] == look
+    for bad in ({"0,0": {"fill": "url(x)"}}, {"a": {}}, {"0,0": {"decimals": 11}}, {"0,0": {"bold": False}}):
+        assert save({"formats": bad}, 3).status_code == 422
+    assert save({"formats": {}}, 3).status_code == 200
+    assert client.get(f"/api/tables/{t['id']}").json()["formats"] == {}
+
+
 def test_rename_archive_and_folder(client):
     folder = client.post("/api/folders/", json={"name": "Home"}).json()
     t = _new(client, folder_id=folder["id"])

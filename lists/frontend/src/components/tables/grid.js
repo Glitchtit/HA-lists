@@ -27,7 +27,40 @@ export function setBlock(data, r0, c0, block) {
   });
   if (!changed) return data;
   const col_widths = Array.from({ length: cols }, (_, c) => data.col_widths[c] ?? NEW_COL_WIDTH);
-  return { cells, col_widths };
+  return { ...data, cells, col_widths };
+}
+
+// ── Formats: { "row,column": { bold, italic, align, num, decimals, color, fill } } ──
+
+export const formatAt = (data, r, c) => data.formats?.[`${r},${c}`] ?? null;
+
+// Give a block of cells these formats; null or an empty one clears the cell's format.
+export function setFormats(data, r0, c0, block) {
+  const formats = { ...data.formats };
+  let changed = false;
+  block.forEach((row, i) => row.forEach((next, j) => {
+    const at = `${r0 + i},${c0 + j}`;
+    const clean = Object.fromEntries(Object.entries(next ?? {}).filter(([, v]) => v !== null));
+    if (JSON.stringify(clean) === JSON.stringify(formats[at] ?? {})) return;
+    changed = true;
+    if (Object.keys(clean).length) formats[at] = clean;
+    else delete formats[at];
+  }));
+  return changed ? { ...data, formats } : data;
+}
+
+// Formats follow their cells. New rows and columns look like the one before them, as in Excel.
+function moveFormats(formats, axis, at, count) {
+  const out = {};
+  for (const [pos, f] of Object.entries(formats ?? {})) {
+    const p = pos.split(',').map(Number);
+    const put = (n) => { out[(axis === 'r' ? [n, p[1]] : [p[0], n]).join()] = f; };
+    const n = p[axis === 'r' ? 0 : 1];
+    if (n < at) put(n);
+    else if (count > 0 || n >= at - count) put(n + count);
+    if (n === at - 1) for (let i = 0; i < count; i += 1) put(at + i);
+  }
+  return out;
 }
 
 const rewrite = (cells, axis, at, count) =>
@@ -36,13 +69,13 @@ const rewrite = (cells, axis, at, count) =>
 export function insertRows(data, at, count) {
   const cells = rewrite(data.cells, 'r', at, count);
   cells.splice(at, 0, ...Array.from({ length: count }, () => blankRow(data.col_widths.length)));
-  return { ...data, cells };
+  return { ...data, cells, formats: moveFormats(data.formats, 'r', at, count) };
 }
 
 export function deleteRows(data, at, count) {
   const cells = data.cells.filter((_, r) => r < at || r >= at + count);
   if (!cells.length) cells.push(blankRow(data.col_widths.length));
-  return { ...data, cells: rewrite(cells, 'r', at, -count) };
+  return { ...data, cells: rewrite(cells, 'r', at, -count), formats: moveFormats(data.formats, 'r', at, -count) };
 }
 
 export function insertCols(data, at, count) {
@@ -50,15 +83,20 @@ export function insertCols(data, at, count) {
   return {
     cells: rewrite(data.cells, 'c', at, count).map((row) => add(row, '')),
     col_widths: add(data.col_widths, NEW_COL_WIDTH),
+    formats: moveFormats(data.formats, 'c', at, count),
   };
 }
 
 export function deleteCols(data, at, count) {
   const keep = (row) => row.filter((_, c) => c < at || c >= at + count);
   if (count >= data.col_widths.length) {
-    return { cells: data.cells.map(() => ['']), col_widths: [NEW_COL_WIDTH] };
+    return { cells: data.cells.map(() => ['']), col_widths: [NEW_COL_WIDTH], formats: {} };
   }
-  return { cells: rewrite(data.cells.map(keep), 'c', at, -count), col_widths: keep(data.col_widths) };
+  return {
+    cells: rewrite(data.cells.map(keep), 'c', at, -count),
+    col_widths: keep(data.col_widths),
+    formats: moveFormats(data.formats, 'c', at, -count),
+  };
 }
 
 export function setColWidth(data, c, width) {

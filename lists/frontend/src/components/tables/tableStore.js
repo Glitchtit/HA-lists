@@ -23,7 +23,7 @@ export function createTableStore(id, api) {
   const shapeOf = (data) => `${data.cells.length}x${data.col_widths.length}`;
 
   function accept(fresh, patch = {}) {
-    const data = { cells: fresh.cells, col_widths: fresh.col_widths };
+    const data = { cells: fresh.cells, col_widths: fresh.col_widths, formats: fresh.formats };
     rev = fresh.rev;
     shape = shapeOf(data);
     undoStack = [];

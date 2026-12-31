@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOADING, colName, evaluate, format, parseNumber, shiftRefs, spliceRefs } from './formula.js';
+import { LOADING, colName, evaluate, format, formatNumber, parseNumber, shiftRefs, spliceRefs } from './formula.js';
 
 // The value of `formula`, placed below the given rows.
 const calc = (formula, rows = [['']]) => {
@@ -19,6 +19,16 @@ test('numbers as people type them', () => {
   for (const text of ['', '-', '€', '%', '1-2', '12 34', '1.2.3', '2026-12-30', '5 kg']) {
     assert.equal(parseNumber(text), null, text);
   }
+});
+
+test('number formats', () => {
+  const plain = (v, f) => formatNumber(v, f).replace(/[^\d.,%€-]/g, '').replace(',', '.');
+  assert.equal(formatNumber(2.5), format(2.5));
+  assert.equal(plain(0.256, { num: 'percent' }), '25.6%');
+  assert.equal(plain(0.256, { num: 'percent', decimals: 0 }), '26%');
+  assert.equal(plain(2, { decimals: 1 }), '2.0');
+  assert.match(plain(12.5, { num: 'euro' }), /^€?12\.50€?$/);
+  assert.equal(plain(12.345, { num: 'number' }), '12.35');
 });
 
 test('arithmetic follows Excel precedence', () => {

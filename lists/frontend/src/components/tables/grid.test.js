@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  deleteCols, deleteRows, insertCols, insertRows, parseTsv, pasteBlock, setBlock, toTsv,
+  deleteCols, deleteRows, insertCols, insertRows, parseTsv, pasteBlock, setBlock, setFormats, toTsv,
 } from './grid.js';
 
 const grid = (...cells) => ({ cells, col_widths: cells[0].map(() => 100) });
@@ -22,7 +22,21 @@ test('rows and columns can be inserted and deleted', () => {
   assert.deepEqual(insertCols(d, 0, 1).cells[0], ['', '1', '=B1']);
   assert.equal(insertCols(d, 0, 1).col_widths.length, 3);
   assert.deepEqual(deleteCols(d, 0, 1).cells, [['=#REF!'], ['=#REF!']]);
-  assert.deepEqual(deleteCols(d, 0, 2), { cells: [[''], ['']], col_widths: [110] });
+  assert.deepEqual(deleteCols(d, 0, 2), { cells: [[''], ['']], col_widths: [110], formats: {} });
+});
+
+test('formats follow their cells', () => {
+  const bold = { bold: true };
+  const d = setFormats(grid(['1', '2'], ['3', '4'], ['5', '6']), 0, 0, [[bold, null], [null, { fill: 'red', num: null }]]);
+  assert.deepEqual(d.formats, { '0,0': bold, '1,1': { fill: 'red' } });
+  assert.equal(setFormats(d, 0, 0, [[{ bold: true }]]), d);
+  assert.deepEqual(setFormats(d, 0, 0, [[{ bold: null }]]).formats, { '1,1': { fill: 'red' } });
+  assert.deepEqual(setBlock(d, 0, 0, [['x']]).formats, d.formats);
+  assert.deepEqual(insertRows(d, 0, 1).formats, { '1,0': bold, '2,1': { fill: 'red' } });
+  assert.deepEqual(insertRows(d, 1, 2).formats, { '0,0': bold, '1,0': bold, '2,0': bold, '3,1': { fill: 'red' } });
+  assert.deepEqual(deleteRows(d, 0, 1).formats, { '0,1': { fill: 'red' } });
+  assert.deepEqual(insertCols(d, 1, 1).formats, { '0,0': bold, '0,1': bold, '1,2': { fill: 'red' } });
+  assert.deepEqual(deleteCols(d, 1, 1).formats, { '0,0': bold });
 });
 
 test('paste fills the selection and shifts copied formulas', () => {

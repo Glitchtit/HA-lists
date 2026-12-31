@@ -461,6 +461,19 @@ TABLE_MAX_COLS = 50
 Cell = Annotated[str, Field(max_length=5000)]
 TableRow = Annotated[list[Cell], Field(min_length=1, max_length=TABLE_MAX_COLS)]
 ColWidth = Annotated[int, Field(ge=40, le=1000)]
+CellPos = Annotated[str, Field(pattern=r"^(0|[1-9]\d{0,2}),(0|[1-9]\d?)$")]  # "row,column"
+CellColor = Literal["red", "orange", "yellow", "green", "blue", "purple", "gray"]
+
+
+class CellFormat(BaseModel):
+    bold: Literal[True] = None
+    italic: Literal[True] = None
+    align: Literal["left", "center", "right"] = None
+    num: Literal["number", "euro", "percent"] = None
+    decimals: Annotated[int, Field(ge=0, le=10)] = None
+    color: CellColor = None
+    fill: CellColor = None
+
 
 
 class TableCreate(BaseModel):
@@ -482,6 +495,7 @@ class TableData(BaseModel):
     rev: int
     cells: Annotated[list[TableRow], Field(min_length=1, max_length=TABLE_MAX_ROWS)]
     col_widths: list[ColWidth]
+    formats: dict[CellPos, CellFormat] = None  # pages from before 1.11.0 do not send it
 
     @model_validator(mode="after")
     def _rectangular(self):
@@ -508,6 +522,7 @@ class Table(BaseModel):
 class TableDetail(Table):
     cells: list[list[str]]
     col_widths: list[int]
+    formats: dict[str, dict]
 
 
 # ── Board templates ───────────────────────────────────────────────────────────

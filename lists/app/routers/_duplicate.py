@@ -249,8 +249,8 @@ def duplicate_table(
     folder_id = src["folder_id"] if target_folder_id == -1 else target_folder_id
     cursor = conn.execute(
         """INSERT INTO tables
-           (folder_id, name, icon, color, pinned, archived, sort_order, cells, col_widths)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           (folder_id, name, icon, color, pinned, archived, sort_order, cells, col_widths, formats)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             folder_id,
             src["name"] + name_suffix,
@@ -261,6 +261,7 @@ def duplicate_table(
             _next_sort_order(conn, "tables", "folder_id IS ?", (folder_id,)),
             src["cells"],
             src["col_widths"],
+            src["formats"],
         ),
     )
     if commit:

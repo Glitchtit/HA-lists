@@ -35,6 +35,27 @@ export function format(v) {
   return v;
 }
 
+// Decimals a number is shown with when its cell does not say how many.
+const DECIMALS = { number: [2, 2], euro: [2, 2], percent: [0, 2] };
+const formatters = new Map(); // they are slow to create
+
+// A number the way its cell's format wants it: 1234.5 → "1 234,50 €".
+export function formatNumber(v, { num, decimals } = {}) {
+  if (!num && decimals === undefined) return format(v);
+  const key = `${num} ${decimals}`;
+  if (!formatters.has(key)) {
+    const [min, max] = decimals === undefined ? DECIMALS[num] : [decimals, decimals];
+    formatters.set(key, new Intl.NumberFormat(undefined, {
+      ...(num === 'euro' && { style: 'currency', currency: 'EUR' }),
+      ...(num === 'percent' && { style: 'percent' }),
+      useGrouping: num === 'number' || num === 'euro',
+      minimumFractionDigits: min,
+      maximumFractionDigits: max,
+    }));
+  }
+  return formatters.get(key).format(v + 0);
+}
+
 // ── Values ────────────────────────────────────────────────────────────────
 
 function literal(raw) {

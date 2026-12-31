@@ -2,11 +2,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import ContextMenu from '../ContextMenu';
 import { isTouch } from '../../touch';
 import useTable, { useValues } from './useTable';
-import { colName, format, FormulaError, LOADING } from './formula';
+import { colName, format, formatNumber, FormulaError, LOADING } from './formula';
 import {
-  MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, insertCols, insertRows,
-  parseTsv, pasteBlock, setBlock, setColWidth, toTsv,
+  MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, formatAt, insertCols, insertRows,
+  parseTsv, pasteBlock, setBlock, setColWidth, setFormats, toTsv,
 } from './grid';
+import { cellStyle, formatMenu } from './cellFormat';
 import './tables.css';
 
 const ROW_H = isTouch() ? 36 : 28; // keep in step with tables.css
@@ -89,6 +90,8 @@ export default function TableGrid({ tableId }) {
   const cellId = (r, c) => `${uid}-${r}-${c}`;
   const show = (r, c) => {
     const raw = data.cells[r][c];
+    const f = formatAt(data, r, c);
+    if (f && typeof values[r][c] === 'number' && (f.num || f.decimals !== undefined)) return formatNumber(values[r][c], f);
     return raw.startsWith('=') ? format(values[r][c]) : raw;
   };
 
@@ -117,7 +120,7 @@ export default function TableGrid({ tableId }) {
   };
 
   // Refuse instead of silently cutting off what does not fit.
-  const write = (block) => {
+  const write = (block, formats) => {
     if (box.r1 + block.length > MAX_ROWS || box.c1 + block[0].length > MAX_COLS) {
       setLimit(`That does not fit: a table can have ${MAX_ROWS} rows and ${MAX_COLS} columns.`);
       return;
@@ -126,11 +129,21 @@ export default function TableGrid({ tableId }) {
       setLimit(`That does not fit: a cell can hold ${MAX_CELL} characters.`);
       return;
     }
-    apply((d) => setBlock(d, box.r1, box.c1, block));
+    apply((d) => {
+      const next = setBlock(d, box.r1, box.c1, block);
+      return formats ? setFormats(next, box.r1, box.c1, formats) : next;
+    });
     setSelection({ r: box.r1, c: box.c1, r2: box.r1 + block.length - 1, c2: box.c1 + block[0].length - 1 });
   };
 
-  const clear = () => apply((d) => setBlock(d, box.r1, box.c1, Array.from({ length: nRows }, () => Array(nCols).fill(''))));
+  const filled = (v) => Array.from({ length: nRows }, () => Array(nCols).fill(v));
+  const clear = () => apply((d) => setBlock(d, box.r1, box.c1, filled('')));
+
+  const active = formatAt(data, sel.r, sel.c) ?? {};
+  // Change some properties of every selected cell; null takes one away.
+  const restyle = (patch) => apply((d) => setFormats(d, box.r1, box.c1, filled(0).map((row, i) =>
+    row.map((_, j) => ({ ...formatAt(d, box.r1 + i, box.c1 + j), ...patch })))));
+  const toggle = (name) => restyle({ [name]: active[name] ? null : true });
 
   const addRows = (at, n) => {
     if (rows + n > MAX_ROWS) setLimit(`A table can have ${MAX_ROWS} rows.`);
@@ -176,6 +189,8 @@ export default function TableGrid({ tableId }) {
     else if (key === 'Delete' || key === 'Backspace') clear();
     else if (ctrl && key === 'z') { if (e.shiftKey) store.redo(); else store.undo(); }
     else if (ctrl && key === 'y') store.redo();
+    else if (ctrl && key === 'b') toggle('bold');
+    else if (ctrl && key === 'i') toggle('italic');
     else if (ctrl && key === 'a') setSelection({ r: 0, c: 0, r2: rows - 1, c2: cols - 1 });
     // AltGr counts as Ctrl+Alt on Windows and types characters such as @ and €.
     else if (e.key.length === 1 && (!(ctrl || e.altKey) || e.getModifierState('AltGraph'))) startEdit(e.key);
@@ -192,9 +207,11 @@ export default function TableGrid({ tableId }) {
       Array.from({ length: nCols }, (_x, j) => fn(box.r1 + i, box.c1 + j)));
     const text = toTsv(pick(show));
     const cut = e.type === 'cut';
-    clip = { text, rows: pick((r, c) => data.cells[r][c]), r: box.r1, c: box.c1, cut };
+    clip = {
+      text, rows: pick((r, c) => data.cells[r][c]), formats: pick((r, c) => formatAt(data, r, c)), r: box.r1, c: box.c1, cut,
+    };
     e.clipboardData.setData('text/plain', text);
-    if (cut) clear();
+    if (cut) apply((d) => setFormats(setBlock(d, box.r1, box.c1, filled('')), box.r1, box.c1, filled(null)));
   };
 
   const onPaste = (e) => {
@@ -203,7 +220,8 @@ export default function TableGrid({ tableId }) {
     e.stopPropagation();
     const text = e.clipboardData.getData('text/plain').replace(/\r\n/g, '\n');
     if (!text) return;
-    write(pasteBlock(clip?.text === text ? clip : { rows: parseTsv(text) }, box));
+    if (clip?.text === text) write(pasteBlock(clip, box), pasteBlock({ rows: clip.formats }, box));
+    else write(pasteBlock({ rows: parseTsv(text) }, box));
   };
 
   // ── Mouse ───────────────────────────────────────────────
@@ -295,10 +313,19 @@ export default function TableGrid({ tableId }) {
     { label: `Insert ${plural(nCols, 'column')} left`, icon: '←', onClick: () => addCols(box.c1, nCols) },
     { label: `Insert ${plural(nCols, 'column')} right`, icon: '→', onClick: () => addCols(box.c2 + 1, nCols) },
     { separator: true },
+    { label: 'Format cells…', icon: '🎨', onClick: () => setMenu({ ...menu, format: true }) },
     { label: 'Clear cells', icon: '✕', hint: 'Del', onClick: clear },
     { label: `Delete ${plural(nRows, 'row')}`, icon: '🗑️', danger: true, onClick: () => apply((d) => deleteRows(d, box.r1, nRows)) },
     { label: `Delete ${plural(nCols, 'column')}`, icon: '🗑️', danger: true, onClick: () => apply((d) => deleteCols(d, box.c1, nCols)) },
   ];
+
+  const formatItems = formatMenu(active, show(sel.r, sel.c), {
+    toggle, restyle, clear: () => apply((d) => setFormats(d, box.r1, box.c1, filled(null))),
+  });
+  const openMenu = (e, format) => {
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: left, y: bottom + 4, format });
+  };
 
   const first = Math.max(0, Math.floor(view.top / ROW_H) - 5);
   const last = Math.min(rows, Math.ceil((view.top + view.height) / ROW_H) + 5);
@@ -326,13 +353,14 @@ export default function TableGrid({ tableId }) {
           value={edit ? edit.value : data.cells[sel.r][sel.c]}
           onFocus={() => { if (!editRef.current) startEdit(store.getState().data.cells[sel.r][sel.c], true); }}
         />
+        <button type="button" className="tg-btn" title="Format the selected cells" aria-label="Format cells" onClick={(e) => openMenu(e, true)}>🎨</button>
         <button type="button" className="tg-btn" title="Add a row at the bottom" onClick={() => addRows(rows, 1)}>+ Row</button>
         <button type="button" className="tg-btn" title="Add a column on the right" onClick={() => addCols(cols, 1)}>+ Column</button>
         <button
           type="button"
           className="tg-btn tg-more"
           aria-label="Rows, columns and cells"
-          onClick={(e) => { const { left, bottom } = e.currentTarget.getBoundingClientRect(); setMenu({ x: left, y: bottom + 4 }); }}
+          onClick={(e) => openMenu(e, false)}
         >
           ⋯
         </button>
@@ -400,7 +428,6 @@ export default function TableGrid({ tableId }) {
                   {row.map((_, c) => {
                     const v = values[r][c];
                     const selected = inRow && c >= box.c1 && c <= box.c2;
-                    const active = r === sel.r && c === sel.c;
                     const text = show(r, c);
                     return (
                       <td
@@ -411,9 +438,10 @@ export default function TableGrid({ tableId }) {
                         data-c={c}
                         aria-selected={selected}
                         title={text}
+                        style={cellStyle(formatAt(data, r, c))}
                         className={[
                           selected && 'in',
-                          active && 'active',
+                          r === sel.r && c === sel.c && 'active',
                           typeof v === 'number' && 'num',
                           v instanceof FormulaError && v !== LOADING && 'err',
                         ].filter(Boolean).join(' ')}
@@ -431,7 +459,7 @@ export default function TableGrid({ tableId }) {
           </tbody>
         </table>
       </div>
-      <ContextMenu open={!!menu} x={menu?.x || 0} y={menu?.y || 0} items={menuItems} onClose={() => setMenu(null)} />
+      <ContextMenu open={!!menu} x={menu?.x || 0} y={menu?.y || 0} items={menu?.format ? formatItems : menuItems} onClose={() => setMenu(null)} />
     </div>
   );
 }

@@ -34,6 +34,7 @@ const SHORTCUTS = [
     { keys: ['Tab'], desc: 'Save the cell and move right' },
     { keys: ['Shift', '↓'], desc: 'Extend the selection' },
     { keys: ['Del'], desc: 'Clear the selected cells' },
+    { keys: ['Ctrl', 'B'], desc: 'Bold (Ctrl+I for italic)' },
     { keys: ['Ctrl', 'Z'], desc: 'Undo in the table (Ctrl+Y redoes)' },
   ]},
 ];

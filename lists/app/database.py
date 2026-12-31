@@ -252,6 +252,11 @@ def _migrate_board_nodes(conn: sqlite3.Connection) -> None:
         logger.info("Migrating board_nodes: add locked column")
         conn.execute("ALTER TABLE board_nodes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         conn.commit()
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(tables)").fetchall()}
+    if "formats" not in cols:  # added in v1.11.0
+        logger.info("Migrating tables: add formats column")
+        conn.execute("ALTER TABLE tables ADD COLUMN formats TEXT NOT NULL DEFAULT '{}'")
+        conn.commit()
 
 
 def _migrate_search_index(conn: sqlite3.Connection) -> None:
@@ -585,6 +590,7 @@ CREATE TABLE IF NOT EXISTS board_edges (
 CREATE INDEX IF NOT EXISTS idx_board_edges_board ON board_edges(board_id);
 
 -- cells: JSON rows of raw strings, formulas included. rev counts cell saves.
+-- formats: JSON, "row,column" -> how that cell looks; only cells that have a format.
 CREATE TABLE IF NOT EXISTS tables (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     folder_id   INTEGER REFERENCES folders(id) ON DELETE SET NULL,
@@ -598,7 +604,8 @@ CREATE TABLE IF NOT EXISTS tables (
     col_widths  TEXT    NOT NULL,
     rev         INTEGER NOT NULL DEFAULT 1,
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    formats     TEXT    NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_tables_folder ON tables(folder_id);
 
