@@ -63,37 +63,38 @@ function moveFormats(formats, axis, at, count) {
   return out;
 }
 
-const rewrite = (cells, axis, at, count) =>
-  cells.map((row) => row.map((raw) => spliceRefs(raw, axis, at, count)));
+// moves: see spliceRefs.
+export const rewrite = (cells, axis, at, count, moves) =>
+  cells.map((row) => row.map((raw) => spliceRefs(raw, axis, at, count, moves)));
 
-export function insertRows(data, at, count) {
-  const cells = rewrite(data.cells, 'r', at, count);
+export function insertRows(data, at, count, moves) {
+  const cells = rewrite(data.cells, 'r', at, count, moves);
   cells.splice(at, 0, ...Array.from({ length: count }, () => blankRow(data.col_widths.length)));
   return { ...data, cells, formats: moveFormats(data.formats, 'r', at, count) };
 }
 
-export function deleteRows(data, at, count) {
+export function deleteRows(data, at, count, moves) {
   const cells = data.cells.filter((_, r) => r < at || r >= at + count);
   if (!cells.length) cells.push(blankRow(data.col_widths.length));
-  return { ...data, cells: rewrite(cells, 'r', at, -count), formats: moveFormats(data.formats, 'r', at, -count) };
+  return { ...data, cells: rewrite(cells, 'r', at, -count, moves), formats: moveFormats(data.formats, 'r', at, -count) };
 }
 
-export function insertCols(data, at, count) {
+export function insertCols(data, at, count, moves) {
   const add = (row, x) => [...row.slice(0, at), ...Array(count).fill(x), ...row.slice(at)];
   return {
-    cells: rewrite(data.cells, 'c', at, count).map((row) => add(row, '')),
+    cells: rewrite(data.cells, 'c', at, count, moves).map((row) => add(row, '')),
     col_widths: add(data.col_widths, NEW_COL_WIDTH),
     formats: moveFormats(data.formats, 'c', at, count),
   };
 }
 
-export function deleteCols(data, at, count) {
+export function deleteCols(data, at, count, moves) {
   const keep = (row) => row.filter((_, c) => c < at || c >= at + count);
   if (count >= data.col_widths.length) {
     return { cells: data.cells.map(() => ['']), col_widths: [NEW_COL_WIDTH], formats: {} };
   }
   return {
-    cells: rewrite(data.cells.map(keep), 'c', at, -count),
+    cells: rewrite(data.cells.map(keep), 'c', at, -count, moves),
     col_widths: keep(data.col_widths),
     formats: moveFormats(data.formats, 'c', at, -count),
   };

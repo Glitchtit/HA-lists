@@ -1,5 +1,6 @@
 // All tables together: finds a table by its name, so formulas can point to other tables.
-import { evaluate, LOADING } from './formula.js';
+import { evaluate, LOADING, tableName } from './formula.js';
+import { rewrite } from './grid.js';
 import { createTableStore } from './tableStore.js';
 
 const keyOf = (name) => name.trim().toLowerCase();
@@ -13,6 +14,7 @@ export function createWorkbook(api) {
   const idOf = new WeakMap(); // cells → table id
   let asked = 0;
   let shown = 0;
+  let following = Promise.resolve(); // one splice after the other
 
   const notify = () => listeners.forEach((fn) => fn());
 
@@ -56,8 +58,32 @@ export function createWorkbook(api) {
     notify();
   }
 
+  // Which references, written in table `from`, point to table `id` (see spliceRefs).
+  const pointsTo = (id, from) => (table) =>
+    (table ? ids !== null && resolve(tableName(table), from) === id : from === id);
+
+  // Rows or columns of table `id` were inserted or deleted (as in spliceRefs): the other
+  // tables' references to it move along, or become #REF! when their cells are gone.
+  function followSplice(id, axis, at, count) {
+    following = following.then(async () => {
+      await loadNames();
+      await Promise.all([...folderOf.keys()].filter((other) => other !== id).map(async (other) => {
+        const table = store(other);
+        await table.refresh();
+        const moves = pointsTo(id, other);
+        table.follow((data) => {
+          const cells = rewrite(data.cells, axis, at, count, moves);
+          return cells.some((row, r) => row.some((raw, c) => raw !== data.cells[r][c])) ? { ...data, cells } : data;
+        });
+      }));
+    }).catch(() => { /* the tables that could not be loaded keep their references */ });
+    return following;
+  }
+
   return {
     store,
+    pointsTo,
+    followSplice,
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

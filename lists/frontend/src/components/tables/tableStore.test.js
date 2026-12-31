@@ -107,3 +107,19 @@ test('an answer that comes late never replaces a newer one', async () => {
   await slow;
   assert.equal(store.getState().data.cells[0][0], 'new');
 });
+
+test('a change that follows another table has no undo step, and undo keeps it', async () => {
+  const { server, store } = await setup();
+  const calls = [];
+  store.apply(put(0, 0, 'x'), (sign) => calls.push(sign));
+  store.follow((d) => setBlock(d, 1, 1, [['moved']]));
+  store.follow((d) => d); // nothing changed: nothing saved
+  await settle();
+  assert.equal(server.table.rev, 3);
+  store.undo();
+  await settle();
+  assert.deepEqual(server.table.cells, [['a', 'b'], ['c', 'moved']]);
+  store.redo();
+  store.undo();
+  assert.deepEqual(calls, [1, -1, 1, -1]);
+});

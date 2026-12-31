@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOADING, colName, evaluate, format, formatNumber, parseNumber, shiftRefs, spliceRefs } from './formula.js';
+import { LOADING, colName, evaluate, format, formatNumber, parseNumber, shiftRefs, spliceRefs, tableName } from './formula.js';
 
 // The value of `formula`, placed below the given rows.
 const calc = (formula, rows = [['']]) => {
@@ -140,4 +140,14 @@ test('references to other tables move when copied, not when rows here are insert
   assert.equal(spliceRefs(`${f}E4`, 'r', 0, 2), `${f}E6`);
   assert.equal(spliceRefs(`${f}E4`, 'r', 3, -1), `${f}#REF!`);
   assert.equal(spliceRefs(`${f}E4`, 'c', 0, -1), `${f}D4`);
+});
+
+test('a reference to the table by its own name moves too, others only when told', () => {
+  const self = (table) => !table || tableName(table).toLowerCase() === 'me';
+  assert.deepEqual(['5', '=Me!A1', '=A1'].map((raw) => spliceRefs(raw, 'r', 0, 1, self)), ['5', '=Me!A2', '=A2']);
+  assert.equal(spliceRefs("='me'!A1+Other!A1+A1", 'r', 0, 1, self), "='me'!A2+Other!A1+A2");
+  const income = (table) => table === 'Income';
+  assert.equal(spliceRefs('=Income!A4+Other!a4+a4', 'r', 0, -1, income), '=Income!A3+Other!a4+a4');
+  assert.equal(spliceRefs('=SUM(Income!A1:A4)*Income!B1', 'r', 0, -1, income), '=SUM(Income!A1:A3)*#REF!');
+  assert.equal(tableName("'O''Neil'"), "O'Neil");
 });

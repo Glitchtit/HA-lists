@@ -76,11 +76,13 @@ export function createTableStore(id, api) {
     flush();
   }
 
-  function step(from, to) {
-    const data = from.pop();
-    if (!data) return;
-    to.push(state.data);
-    change(Object.assign(() => data, { wholeTable: true }));
+  // An undo step: the table as it was, and what else to do when it is undone (-1) or redone (1).
+  function step(from, to, sign) {
+    const entry = from.pop();
+    if (!entry) return;
+    to.push({ data: state.data, after: entry.after });
+    change(Object.assign(() => entry.data, { wholeTable: true }));
+    entry.after?.(sign);
   }
 
   return {
@@ -106,15 +108,27 @@ export function createTableStore(id, api) {
       }
     },
     // op: data → new data. Returning the same object means nothing changed.
-    apply(op) {
+    // after(1) runs now and on redo, after(-1) on undo.
+    apply(op, after) {
       const prev = state.data;
       if (op(prev) === prev) return;
-      undoStack = [...undoStack, prev].slice(-UNDO_LIMIT);
+      undoStack = [...undoStack, { data: prev, after }].slice(-UNDO_LIMIT);
       redoStack = [];
       change(op);
+      after?.(1);
     },
-    undo: () => step(undoStack, redoStack),
-    redo: () => step(redoStack, undoStack),
+    // A change this table gets because another one changed: no undo step of its own, and
+    // the undo steps get it too, so undoing an earlier edit does not take it back.
+    follow(op) {
+      const prev = state.data;
+      if (!prev || op(prev) === prev) return;
+      const each = (stack) => stack.map((entry) => ({ ...entry, data: op(entry.data) }));
+      undoStack = each(undoStack);
+      redoStack = each(redoStack);
+      change(op);
+    },
+    undo: () => step(undoStack, redoStack, -1),
+    redo: () => step(redoStack, undoStack, 1),
     retry: flush,
   };
 }
