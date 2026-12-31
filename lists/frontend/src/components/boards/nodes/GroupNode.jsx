@@ -1,5 +1,6 @@
 import { memo, useState } from 'react';
-import { Handle, NodeResizer, Position } from 'reactflow';
+import { Handle, Position } from 'reactflow';
+import Resizer from './Resizer';
 
 const PRESET_TINTS = [
   { name: 'cobalt', stroke: 'var(--brand-cobalt)',   fill: 'rgba(0, 71, 171, 0.12)' },
@@ -26,7 +27,6 @@ function GroupNode({ data, selected }) {
     setDraft(null);
     if (title !== (data?.title || '')) save({ title });
   };
-  const commitSize = (w, h) => save({ width: w, height: h });
 
   return (
     <div
@@ -36,13 +36,13 @@ function GroupNode({ data, selected }) {
         borderColor: palette.stroke,
       }}
     >
-      <NodeResizer
-        color={palette.stroke}
-        isVisible={selected && !data?.locked}
-        minWidth={200}
-        minHeight={140}
-        onResizeEnd={(_e, size) => commitSize(size.width, size.height)}
-      />
+      {selected && !data?.locked && (
+        <Resizer
+          color={palette.stroke}
+          minWidth={200}
+          minHeight={140}
+        />
+      )}
       <Handle type="target" position={Position.Top} />
       <div className="bn-group-header" style={{ background: palette.stroke }}>
         <span className="bn-group-icon">📦</span>

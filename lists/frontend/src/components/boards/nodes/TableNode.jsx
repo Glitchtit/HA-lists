@@ -1,9 +1,9 @@
 import { memo } from 'react';
-import { Handle, Position, NodeResizer, useReactFlow } from 'reactflow';
+import { Handle, Position } from 'reactflow';
+import Resizer from './Resizer';
 import TableGrid from '../../tables/TableGrid';
 
-function TableNode({ data, selected, id }) {
-  const rf = useReactFlow();
+function TableNode({ data, selected }) {
   const summary = data?.ref_summary;
 
   return (
@@ -11,17 +11,13 @@ function TableNode({ data, selected, id }) {
       className={`bn bn-table ${selected ? 'selected' : ''} ${summary ? '' : 'bn-tombstone'}`}
       style={summary ? { borderLeftColor: data?.color || 'var(--brand-cobalt)' } : undefined}
     >
-      <NodeResizer
-        color="var(--brand-cobalt)"
-        isVisible={selected && !data?.locked}
-        minWidth={260}
-        minHeight={150}
-        onResizeEnd={() => {
-          // The store has the edge-snapped size; the callback's own is pre-snap.
-          const n = rf.getNode(id);
-          if (n?.width && n?.height) data.onUpdate({ width: Math.round(n.width), height: Math.round(n.height) });
-        }}
-      />
+      {selected && !data?.locked && (
+        <Resizer
+          color="var(--brand-cobalt)"
+          minWidth={260}
+          minHeight={150}
+        />
+      )}
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">
         <span className="bn-header-icon">{summary?.icon || '🧮'}</span>

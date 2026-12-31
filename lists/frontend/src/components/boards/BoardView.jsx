@@ -160,6 +160,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
 
   // Drag tracking — where the drag started, and the start positions of the
   // cards that follow a dragged group without being dragged themselves.
+  const resizeRef = useRef(null); // the size a resize has reached, after snapping
   const dragRef = useRef(null);
 
   // What others on this board do right now, and telling them what is moved here.
@@ -447,6 +448,14 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
           setHelperLineH(snap.horizontal);
         }
       }
+      const { width, height } = dimChange.dimensions;
+      resizeRef.current = { width: Math.round(width), height: Math.round(height) };
+    }
+    const resized = changes.find((c) => c.type === 'dimensions' && c.resizing === false);
+    if (resized && resizeRef.current) {
+      const isCard = nodes.find((n) => n.id === resized.id)?.data?.kind === 'card';
+      handleNodeUpdate(resized.id, { ...resizeRef.current, ...(isCard && { auto_height: false }) });
+      resizeRef.current = null;
     }
     setNodes((ns) => applyNodeChanges(changes, ns));
     for (const ch of changes) {
@@ -460,7 +469,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         schedulePositionFlush();
       }
     }
-  }, [schedulePositionFlush, nodes]);
+  }, [schedulePositionFlush, handleNodeUpdate, nodes]);
 
   const onEdgesChange = useCallback((changes) => {
     setEdges((es) => applyEdgeChanges(changes, es));

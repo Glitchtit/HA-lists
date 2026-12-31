@@ -1,3 +1,8 @@
+## 1.11.2
+
+- Boards: the borders and corners of cards, groups and tables are much easier to grab for resizing, also when the board is zoomed out
+- Boards: letting go of the mouse right after resizing a card or table no longer saves a slightly smaller or larger size than the one on screen
+
 ## 1.11.1
 
 - Backups: Home Assistant now stops Lists briefly while it backs it up and starts it again afterwards, so the database in a backup is always complete.

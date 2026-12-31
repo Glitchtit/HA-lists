@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Handle, Position, NodeResizer, useReactFlow } from 'reactflow';
+import { Handle, Position } from 'reactflow';
+import Resizer from './Resizer';
 import NotePreview from '../../notes/NotePreview';
 import { isTouch } from '../../../touch';
 
@@ -43,8 +44,7 @@ function isLightColor(color) {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.5;
 }
 
-function CardNode({ data, selected, id }) {
-  const rf = useReactFlow();
+function CardNode({ data, selected }) {
   // Text being typed; null shows the saved text, which others can change.
   const [titleDraft, setTitleDraft] = useState(null);
   const [draft, setDraft] = useState(null); // { base, text }
@@ -108,20 +108,13 @@ function CardNode({ data, selected, id }) {
         minHeight: (!fixed && light) ? (data?.width || 200) : undefined,
       }}
     >
-      <NodeResizer
-        color="var(--brand-cobalt)"
-        isVisible={selected && !data?.locked}
-        minWidth={160}
-        minHeight={90}
-        onResizeEnd={() => {
-          // Persist the live (possibly edge-snapped) size from the store —
-          // NodeResizer's own callback size is pre-snap.
-          const n = rf.getNode(id);
-          const w = Math.round(n?.width ?? data?.width ?? 0);
-          const h = Math.round(n?.height ?? data?.height ?? 0);
-          if (w && h) save({ width: w, height: h, auto_height: false });
-        }}
-      />
+      {selected && !data?.locked && (
+        <Resizer
+          color="var(--brand-cobalt)"
+          minWidth={160}
+          minHeight={90}
+        />
+      )}
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">
         <input
