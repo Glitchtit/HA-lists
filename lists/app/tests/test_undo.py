@@ -659,6 +659,37 @@ def test_database_from_1_7_1(tmp_path, monkeypatch):
             assert tables(database.get_connection()) == before
 
 
+def test_database_from_1_6_4(tmp_path, monkeypatch):
+    # Before 1.7.0 there is no tables table, and the migrations that run
+    # before the schema must not expect one.
+    path = tmp_path / "lists.db"
+    path.write_bytes(gzip.decompress(pathlib.Path(__file__).with_name("lists-1.6.4.db.gz").read_bytes()))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(database, "DB_PATH", str(path))
+
+    async def nobody():
+        return []
+
+    monkeypatch.setattr("ha_client.get_persons", nobody)
+    database.close_connection()
+    from fastapi.testclient import TestClient
+    from main import app
+    for _ in range(2):  # starting again changes nothing
+        with TestClient(app) as client:
+            conn = database.get_connection()
+            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            check(conn)
+            assert [i["title"] for i in client.get("/api/items/", params={"list_id": 1}).json()] == ["Milk"]
+            assert client.get("/api/lists/1").json()["name"] == "Groceries"
+            assert client.get("/api/notes/1").json()["body"] == "hello [[Groceries]]"
+            board = client.get("/api/boards/1").json()
+            assert board["board"]["name"] == "Plan"
+            nodes = {n["kind"]: n for n in board["nodes"]}
+            assert nodes["card"]["title"] == "Card"
+            assert nodes["card"]["parent_group_id"] == nodes["group"]["id"]
+            assert client.post("/api/tables/", json={"name": "T"}).json()["formats"] == {}
+
+
 def test_rebuilt_table_is_recorded_again(tmp_db):
     tmp_db.executescript("DROP TABLE board_edges")  # takes its triggers along
     database.initialize()
