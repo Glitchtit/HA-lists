@@ -52,14 +52,42 @@ function quoteScalar(v) {
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-function serializeFrontmatter(props) {
+// The lines of each top-level key as written (its `key:` line and any
+// `  - item` lines under it), read the way parseFrontmatter reads them.
+function rawLines(yaml) {
+  const raw = new Map();
+  let currentKey = null;
+  for (const line of yaml.split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (currentKey && /^\s+-\s+/.test(line)) {
+      raw.get(currentKey).push(line);
+      continue;
+    }
+    const kv = line.match(PARSED_LINE);
+    if (!kv) continue;
+    currentKey = kv[1];
+    raw.set(currentKey, [line]);
+  }
+  return raw;
+}
+
+const sameValue = (a, b) => (Array.isArray(a) && Array.isArray(b)
+  ? a.length === b.length && a.every((x, i) => x === b[i])
+  : a === b);
+
+// A property whose value is unchanged keeps the line the user wrote, so
+// `zip: 00100`, `version: 1.10` or a bare `status:` survive an edit of
+// another property. Only changed and new properties are written anew.
+function serializeFrontmatter(props, old = {}, raw = new Map()) {
   if (!props || typeof props !== 'object') return '';
   const keys = Object.keys(props);
   if (keys.length === 0) return '';
   const lines = ['---'];
   for (const k of keys) {
     const v = props[k];
-    if (Array.isArray(v)) {
+    if (raw.has(k) && sameValue(old[k], v)) {
+      lines.push(...raw.get(k));
+    } else if (Array.isArray(v)) {
       lines.push(`${k}: [${v.map(quoteScalar).join(', ')}]`);
     } else {
       lines.push(`${k}: ${quoteScalar(v)}`);
@@ -70,9 +98,11 @@ function serializeFrontmatter(props) {
 }
 
 export function setFrontmatter(body, props) {
-  const block = serializeFrontmatter(props);
+  const match = typeof body === 'string' ? body.match(FENCE) : null;
+  const block = match
+    ? serializeFrontmatter(props, parseFrontmatter(body).props, rawLines(match[1]))
+    : serializeFrontmatter(props);
   if (typeof body !== 'string') return block ? block + '\n\n' : '';
-  const match = body.match(FENCE);
   if (match) {
     const rest = body.slice(match[0].length);
     if (!block) return rest.replace(/^\r?\n/, '');
