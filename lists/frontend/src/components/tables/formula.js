@@ -6,6 +6,8 @@ export class FormulaError {
   constructor(code) { this.code = code; }
 }
 const fail = (code) => { throw new FormulaError(code); };
+// The value of a formula while a table it points to is still being fetched.
+export const LOADING = new FormulaError('…');
 
 export function colName(c) {
   let s = '';
@@ -138,7 +140,7 @@ const LAZY = {
     try {
       return scalar(value(ctx));
     } catch (e) {
-      if (e instanceof FormulaError) return fallback(ctx);
+      if (e instanceof FormulaError && e !== LOADING) return fallback(ctx);
       throw e;
     }
   },
@@ -146,14 +148,16 @@ const LAZY = {
 
 // ── Parser: formula text → function(ctx) → value ──────────────────────────
 
-const REF = String.raw`(\$?)([A-Za-z]{1,2})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,2})(\$?)(\d+))?(?![\w(.])`;
+// Budget!C4 or 'Guest List'!C4:E9; a quote inside a name is doubled.
+const QUOTED = String.raw`'(?:[^']|'')+'`;
+const REF = String.raw`(?:(${QUOTED}|[\p{L}_][\p{L}\p{N}_.]*)!)?(\$?)([A-Za-z]{1,2})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,2})(\$?)(\d+))?(?![\w(.])`;
 const STRING = String.raw`"((?:[^"]|"")*)"`;
 const LEVELS = [/<>|<=|>=|=|<|>/y, /&/y, /[+-]/y, /[*/]/y, /\^/y];
 
 function compile(src) {
   let pos = 0;
   let inCall = 0;
-  const semicolons = src.replace(new RegExp(STRING, 'g'), '').includes(';');
+  const semicolons = src.replace(new RegExp(`${STRING}|${QUOTED}`, 'g'), '').includes(';');
 
   const eat = (re) => {
     while (/\s/.test(src[pos] || '')) pos += 1;
@@ -216,14 +220,16 @@ function compile(src) {
     if (eat(/#REF!/y)) return () => fail('#REF!');
     const f = eat(/([A-Za-z][A-Za-z0-9.]*)\s*\(/y);
     if (f) return call(f[1].toUpperCase());
-    const r = eat(new RegExp(REF, 'y'));
+    const r = eat(new RegExp(REF, 'yu'));
     if (r) {
-      const [c1, r1] = [colIndex(r[2]), Number(r[4]) - 1];
+      const name = r[1]?.startsWith("'") ? r[1].slice(1, -1).replaceAll("''", "'") : r[1];
+      const sheet = name === undefined ? (ctx) => ctx : (ctx) => ctx.sheet(name);
+      const [c1, r1] = [colIndex(r[3]), Number(r[5]) - 1];
       if (r1 < 0) fail('#REF!');
-      if (!r[6]) return (ctx) => ctx.cell(r1, c1);
-      const [c2, r2] = [colIndex(r[6]), Number(r[8]) - 1];
+      if (!r[7]) return (ctx) => sheet(ctx).cell(r1, c1);
+      const [c2, r2] = [colIndex(r[7]), Number(r[9]) - 1];
       if (r2 < 0) fail('#REF!');
-      return (ctx) => ctx.range(Math.min(r1, r2), Math.min(c1, c2), Math.max(r1, r2), Math.max(c1, c2));
+      return (ctx) => sheet(ctx).range(Math.min(r1, r2), Math.min(c1, c2), Math.max(r1, r2), Math.max(c1, c2));
     }
     const word = eat(/[A-Za-z_]\w*/y);
     if (word && /^(true|false)$/i.test(word[0])) { const v = /^t/i.test(word[0]); return () => v; }
@@ -240,13 +246,15 @@ function compile(src) {
 
 const BUSY = Symbol('busy');
 
-// Every cell's value: null, number, string, boolean or FormulaError.
-export function evaluate(cells) {
+// One table: works out a cell when it is asked for, and remembers the value.
+function createSheet(cells, sheet) {
   const rows = cells.length;
   const cols = cells[0].length;
   const values = cells.map(() => Array(cols));
 
   const ctx = {
+    values,
+    sheet,
     cell(r, c) {
       if (r >= rows || c >= cols) return null;
       if (values[r][c] === BUSY) fail('#CYCLE!');
@@ -276,27 +284,45 @@ export function evaluate(cells) {
     },
   };
 
-  for (let r = 0; r < rows; r += 1) {
-    for (let c = 0; c < cols; c += 1) {
-      try { ctx.cell(r, c); } catch (e) { if (!(e instanceof FormulaError)) throw e; }
+  return ctx;
+}
+
+// Every cell's value: null, number, string, boolean or FormulaError.
+// find(name) gives the cells of another table, LOADING, or null if there is none.
+export function evaluate(cells, find = () => null) {
+  const sheets = new Map(); // by cells, so a loop through other tables comes back to the same sheet
+  const open = (grid) => {
+    if (!sheets.has(grid)) sheets.set(grid, createSheet(grid, sheet));
+    return sheets.get(grid);
+  };
+  const sheet = (name) => {
+    const grid = find(name) ?? fail('#REF!');
+    if (grid === LOADING) throw LOADING;
+    return open(grid);
+  };
+
+  const own = open(cells);
+  for (let r = 0; r < cells.length; r += 1) {
+    for (let c = 0; c < cells[0].length; c += 1) {
+      try { own.cell(r, c); } catch (e) { if (!(e instanceof FormulaError)) throw e; }
     }
   }
-  return values;
+  return own.values;
 }
 
 // ── Rewriting references ──────────────────────────────────────────────────
 
-const REWRITE = new RegExp(`${STRING}|(?<![\\w$.])${REF}`, 'g');
+const REWRITE = new RegExp(`${STRING}|(?<![\\w$.!])${REF}`, 'gu');
 
 function mapRefs(raw, fn) {
   if (!raw.startsWith('=')) return raw;
-  return raw.replace(REWRITE, (all, _str, absC1, c1, absR1, r1, absC2, c2, absR2, r2) => {
+  return raw.replace(REWRITE, (all, _str, table, absC1, c1, absR1, r1, absC2, c2, absR2, r2) => {
     if (c1 === undefined) return all; // a quoted string
     const from = { c: colIndex(c1), r: Number(r1) - 1, absC: absC1, absR: absR1 };
     const to = c2 === undefined ? null : { c: colIndex(c2), r: Number(r2) - 1, absC: absC2, absR: absR2 };
-    const out = fn(from, to);
+    const out = fn(from, to, table);
     if (!out) return '#REF!';
-    return out.filter(Boolean).map((x) => `${x.absC}${colName(x.c)}${x.absR}${x.r + 1}`).join(':');
+    return (table ? `${table}!` : '') + out.filter(Boolean).map((x) => `${x.absC}${colName(x.c)}${x.absR}${x.r + 1}`).join(':');
   });
 }
 
@@ -310,9 +336,12 @@ export function shiftRefs(raw, dr, dc) {
 }
 
 // Rows (axis "r") or columns ("c") were inserted (count > 0) or deleted (< 0) at `at`.
+// shortcut: references with a table name stay as they are, also when the name is this table's
+// own, and other tables' references to this one are not updated; do that on the server if needed.
 export function spliceRefs(raw, axis, at, count) {
   const end = at - count; // first index after a deleted block
-  return mapRefs(raw, (from, to) => {
+  return mapRefs(raw, (from, to, table) => {
+    if (table) return [from, to];
     let lo = Math.min(from[axis], (to || from)[axis]);
     let hi = Math.max(from[axis], (to || from)[axis]);
     if (count > 0) {

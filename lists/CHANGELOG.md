@@ -1,3 +1,9 @@
+## 1.11.0
+
+- Tables: formulas can use cells and ranges from other tables, such as `='Guest List'!E4*40+100` or `=SUM(Budget!C4:C27)`. Put quotes around names with spaces or special characters. The result follows the other table live, also when someone else changes it
+- Tables: other tables are found by name (upper and lower case are the same). After a table is renamed or deleted, formulas that use its old name show #REF!. If two tables have the same name, the oldest one is used
+- Tables: inserting or deleting rows or columns in a table does not adjust formulas in other tables that point to it, so check those afterwards
+
 ## 1.10.0
 
 - Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes what you did, on every screen: deleted, moved, edited, ticked, added or duplicated folders, lists, tasks, subtasks, tags, notes, boards, cards, links and tables. Text fields, the note editor and table cells keep their own undo

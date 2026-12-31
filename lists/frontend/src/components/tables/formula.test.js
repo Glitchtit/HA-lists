@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { colName, evaluate, format, parseNumber, shiftRefs, spliceRefs } from './formula.js';
+import { LOADING, colName, evaluate, format, parseNumber, shiftRefs, spliceRefs } from './formula.js';
 
 // The value of `formula`, placed below the given rows.
 const calc = (formula, rows = [['']]) => {
@@ -96,4 +96,38 @@ test('inserting and deleting rows and columns keeps references right', () => {
   assert.equal(spliceRefs('=SUM(A2:A3)+A4', 'r', 1, -2), '=SUM(#REF!)+A2');
   assert.equal(spliceRefs('=$C$1', 'c', 0, 1), '=$D$1');
   assert.equal(spliceRefs('=B1', 'c', 1, -1), '=#REF!');
+});
+
+test('formulas read cells of other tables', () => {
+  const tables = {
+    budget: [['=\'Guest List\'!A3*40+100', '=Häät!A1']],
+    'guest list': [['2'], ['3'], ['=A1+A2'], ['=Budget!C1'], ['']],
+    häät: [["='GUEST LIST'!A3"]],
+    "o'neil; \"x\"": [['7']],
+    slow: LOADING,
+  };
+  const find = (name) => tables[name.toLowerCase()] ?? null;
+  const at = (...formulas) => evaluate([formulas], find)[0].map((v) => v?.code ?? v);
+  assert.deepEqual(at("='Guest List'!A3*40+100", "=SUM('Guest List'!$A$1:A3)", '=Budget!A1', '=budget!b1'), [300, 10, 300, 5]);
+  assert.deepEqual(at("=SUM('O''Neil; \"x\"'!A1,2)", '=Budget!Z99'), [9, 0]);
+  assert.deepEqual(at('=Gone!A1', "='No such'!A1:B2", '=IFERROR(Gone!A1,1)', '=Budget!A0'), ['#REF!', '#REF!', 1, '#REF!']);
+  assert.deepEqual(at('=Slow!A1+1', '=IFERROR(Slow!A1,1)', '=IF(TRUE,1,Slow!A1)'), ['…', '…', 1]);
+  assert.deepEqual(at('=Budget', '=Budget!', '=Budget!x', "='Guest List"), ['#NAME?', '#NAME?', '#NAME?', '#ERROR!']);
+});
+
+test('loops through other tables end in an error', () => {
+  const tables = { a: [['=B!A1', '=A!C1', '1']], b: [['=C!A1']], c: [['=A!A1']] };
+  const find = (name) => tables[name.toLowerCase()];
+  assert.deepEqual(evaluate(tables.a, find)[0].map((v) => v?.code ?? v), ['#CYCLE!', 1, 1]);
+  assert.equal(evaluate(tables.b, find)[0][0].code, '#CYCLE!');
+});
+
+test('references to other tables move when copied, not when rows here are inserted or deleted', () => {
+  assert.equal(shiftRefs("='Guest List'!E4+Budget!$C4:D$9+A1", 1, 1), "='Guest List'!F5+Budget!$C5:E$9+B2");
+  assert.equal(shiftRefs('=Budget!A1+1', -1, 0), '=#REF!+1');
+  assert.equal(shiftRefs("='Room A1'!B2+Häät!A1", 1, 0), "='Room A1'!B3+Häät!A2");
+  const f = "='Guest List'!E4+SUM(Budget!C4:C27)+Häät!A9+";
+  assert.equal(spliceRefs(`${f}E4`, 'r', 0, 2), `${f}E6`);
+  assert.equal(spliceRefs(`${f}E4`, 'r', 3, -1), `${f}#REF!`);
+  assert.equal(spliceRefs(`${f}E4`, 'c', 0, -1), `${f}D4`);
 });

@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import ContextMenu from '../ContextMenu';
 import { isTouch } from '../../touch';
-import useTable from './useTable';
-import { colName, evaluate, format, FormulaError } from './formula';
+import useTable, { useValues } from './useTable';
+import { colName, format, FormulaError, LOADING } from './formula';
 import {
   MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, insertCols, insertRows,
   parseTsv, pasteBlock, setBlock, setColWidth, toTsv,
@@ -36,7 +36,7 @@ export default function TableGrid({ tableId }) {
   const tapToEdit = useRef(false); // the finger is on the cell that was already selected
   const uid = useId();
 
-  const values = useMemo(() => (data ? evaluate(data.cells) : null), [data?.cells]);
+  const values = useValues(data?.cells);
 
   const changeEdit = (next) => { editRef.current = next; store.typing = !!next; setEdit(next); };
 
@@ -415,7 +415,7 @@ export default function TableGrid({ tableId }) {
                           selected && 'in',
                           active && 'active',
                           typeof v === 'number' && 'num',
-                          v instanceof FormulaError && 'err',
+                          v instanceof FormulaError && v !== LOADING && 'err',
                         ].filter(Boolean).join(' ')}
                       >
                         {edit && edit.r === r && edit.c === c && !edit.bar

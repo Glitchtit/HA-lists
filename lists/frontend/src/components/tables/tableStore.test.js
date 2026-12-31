@@ -92,3 +92,18 @@ test('a failed save keeps the edit and is retried', async () => {
   assert.equal(server.table.cells[0][0], 'kept');
   assert.equal(store.getState().unsaved, false);
 });
+
+test('an answer that comes late never replaces a newer one', async () => {
+  const { server, store } = await setup();
+  const old = await server.getTable();
+  const { getTable } = server;
+  let answer;
+  server.getTable = () => new Promise((resolve) => { answer = () => resolve(old); });
+  const slow = store.refresh();
+  server.getTable = getTable;
+  server.edit(put(0, 0, 'new'));
+  await store.refresh();
+  answer();
+  await slow;
+  assert.equal(store.getState().data.cells[0][0], 'new');
+});

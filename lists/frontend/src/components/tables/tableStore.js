@@ -10,6 +10,8 @@ export function createTableStore(id, api) {
   let shape = '';       // size of the grid the server has
   let pending = [];     // edits the server does not have yet
   let saving = false;
+  let asked = 0;        // refreshes started
+  let shown = 0;        // the newest one answered; later answers to older ones are old news
   let undoStack = [];
   let redoStack = [];
   const listeners = new Set();
@@ -53,6 +55,7 @@ export function createTableStore(id, api) {
         try {
           rev = (await api.saveTableData(id, { rev, ...data })).rev;
           shape = shapeOf(data);
+          shown = asked;
           pending = pending.slice(count);
         } catch (e) {
           if (e?.response?.status !== 409) throw e;
@@ -90,8 +93,12 @@ export function createTableStore(id, api) {
     // Fetch the newest version, unless edits are still on their way out.
     async refresh() {
       if (pending.length) { flush(); return; }
+      asked += 1;
+      const turn = asked;
       try {
         const fresh = await api.getTable(id);
+        if (turn <= shown) return;
+        shown = turn;
         if (!pending.length && !saving && (fresh.rev !== rev || state.missing)) accept(fresh);
         else if (!pending.length) set({ error: null });
       } catch (e) {

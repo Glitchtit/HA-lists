@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import * as api from '../../api';
 import { useLiveChanges } from '../../live';
-import { createTableStore } from './tableStore.js';
+import { createWorkbook } from './workbook.js';
 
-const stores = new Map();
-
-function getStore(id) {
-  if (!stores.has(id)) stores.set(id, createTableStore(id, api));
-  return stores.get(id);
-}
+const workbook = createWorkbook(api);
 
 export default function useTable(id) {
-  const store = useMemo(() => getStore(id), [id]);
+  const store = useMemo(() => workbook.store(id), [id]);
   const state = useSyncExternalStore(store.subscribe, store.getState);
 
   useEffect(() => { store.refresh(); }, [store]);
@@ -19,4 +14,17 @@ export default function useTable(id) {
   useLiveChanges(() => (store.typing ? null : store.refresh()));
 
   return [store, state];
+}
+
+// The value of every cell, kept up to date with the other tables its formulas point to.
+export function useValues(cells) {
+  const calc = useMemo(() => workbook.calculator(cells), [cells]);
+  const values = useSyncExternalStore(workbook.subscribe, calc);
+  const names = calc.names();
+  const load = () => (names.length ? workbook.load(names) : null);
+
+  useEffect(() => { load(); }, [JSON.stringify(names)]);
+  useLiveChanges(load);
+
+  return values;
 }
