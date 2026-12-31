@@ -37,7 +37,7 @@ export default function TableGrid({ tableId }) {
   const tapToEdit = useRef(false); // the finger is on the cell that was already selected
   const uid = useId();
 
-  const values = useValues(data?.cells);
+  const values = useValues(data?.cells, tableId);
 
   const changeEdit = (next) => { editRef.current = next; store.typing = !!next; setEdit(next); };
 

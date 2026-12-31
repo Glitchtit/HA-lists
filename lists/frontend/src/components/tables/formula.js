@@ -309,15 +309,16 @@ function createSheet(cells, sheet) {
 }
 
 // Every cell's value: null, number, string, boolean or FormulaError.
-// find(name) gives the cells of another table, LOADING, or null if there is none.
+// find(name, from) gives the cells of another table, LOADING, or null if there is none;
+// `from` is the cells of the table whose formula names it.
 export function evaluate(cells, find = () => null) {
   const sheets = new Map(); // by cells, so a loop through other tables comes back to the same sheet
   const open = (grid) => {
-    if (!sheets.has(grid)) sheets.set(grid, createSheet(grid, sheet));
+    if (!sheets.has(grid)) sheets.set(grid, createSheet(grid, (name) => sheet(name, grid)));
     return sheets.get(grid);
   };
-  const sheet = (name) => {
-    const grid = find(name) ?? fail('#REF!');
+  const sheet = (name, from) => {
+    const grid = find(name, from) ?? fail('#REF!');
     if (grid === LOADING) throw LOADING;
     return open(grid);
   };

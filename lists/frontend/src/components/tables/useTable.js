@@ -16,9 +16,10 @@ export default function useTable(id) {
   return [store, state];
 }
 
-// The value of every cell, kept up to date with the other tables its formulas point to.
-export function useValues(cells) {
-  const calc = useMemo(() => workbook.calculator(cells), [cells]);
+// The value of every cell of table `id`, kept up to date with the other tables its formulas
+// point to.
+export function useValues(cells, id) {
+  const calc = useMemo(() => workbook.calculator(cells, id), [cells, id]);
   const values = useSyncExternalStore(workbook.subscribe, calc);
   const names = calc.names();
   const load = () => (names.length ? workbook.load(names) : null);

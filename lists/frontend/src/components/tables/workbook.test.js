@@ -48,3 +48,45 @@ test('renamed and deleted tables give #REF!, archived ones still work', async ()
   tables.splice(1, 1);
   assert.equal((await settle()).code, '#REF!');
 });
+
+function book(tables) {
+  const wb = createWorkbook({
+    listTables: async () => structuredClone(tables),
+    getTable: async (id) => structuredClone(tables.find((t) => t.id === id)),
+  });
+  // The value of A1 in table `id`, once every table it needs is loaded.
+  return async (id) => {
+    const calc = wb.calculator(tables.find((t) => t.id === id).cells, id);
+    calc();
+    for (let before; before !== JSON.stringify(calc.names());) {
+      before = JSON.stringify(calc.names());
+      await wb.load(calc.names());
+      calc();
+    }
+    return calc()[0][0];
+  };
+}
+
+test('a copied folder reads its own tables, not the ones it was copied from', async () => {
+  const value = book([
+    { id: 1, folder_id: 1, name: 'Income', archived: false, rev: 1, cells: [['100']], col_widths: [100] },
+    { id: 2, folder_id: 1, name: 'Summary', archived: false, rev: 1, cells: [['=Income!A1']], col_widths: [100] },
+    { id: 3, folder_id: 2, name: 'Income', archived: false, rev: 1, cells: [['250']], col_widths: [100] },
+    { id: 4, folder_id: 2, name: 'Summary', archived: false, rev: 1, cells: [['=Income!A1']], col_widths: [100] },
+    { id: 5, folder_id: null, name: 'Total', archived: false, rev: 1, cells: [['=Income!A1']], col_widths: [100] },
+  ]);
+  assert.equal(await value(2), 100);
+  assert.equal(await value(4), 250);
+  assert.equal(await value(5), 100); // no Income beside it: the oldest one, as before
+});
+
+test('a table reached through another folder reads that folder\'s tables', async () => {
+  const value = book([
+    { id: 1, folder_id: 1, name: 'Rates', archived: false, rev: 1, cells: [['1']], col_widths: [100] },
+    { id: 2, folder_id: 2, name: 'Rates', archived: false, rev: 1, cells: [['2']], col_widths: [100] },
+    { id: 3, folder_id: 2, name: 'Prices', archived: false, rev: 1, cells: [['=Rates!A1*10']], col_widths: [100] },
+    { id: 4, folder_id: 1, name: 'Order', archived: false, rev: 1, cells: [['=Prices!A1+Rates!A1']], col_widths: [100] },
+  ]);
+  assert.equal(await value(3), 20);
+  assert.equal(await value(4), 21);
+});
