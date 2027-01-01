@@ -8,6 +8,8 @@ test('a reference fits after an operator, not in text or next to another one', (
   assert.equal(canPoint('=SUM()', 5), true);
   assert.equal(canPoint('=A1', 1), false);
   assert.equal(canPoint('=A1', 1, 3), true);
+  assert.equal(canPoint('=SUM(A1, A2)', 8), false);
+  assert.equal(canPoint('=IF(A1>=5;1;0)', 7), false);
 });
 
 test('pointing adds a range and can replace it', () => {

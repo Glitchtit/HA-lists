@@ -30,8 +30,10 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
           return (
             <div
               key={`${t.kind}-${t.id}`}
-              // The middle button closes; held down it would start the browser's own scrolling.
+              // The middle button closes, without the browser's own scrolling (on press) or, on
+              // Linux, pasting the selected text into the focused field (on release).
               onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+              onMouseUp={(e) => { if (e.button === 1) e.preventDefault(); }}
               onAuxClick={(e) => {
                 if (e.button !== 1) return;
                 e.preventDefault();

@@ -55,7 +55,9 @@ export default function TableGrid({ tableId, embedded = false }) {
     const e = editRef.current;
     if (!e) return;
     changeEdit(null);
-    if (save) store.apply((d) => (d.cells[e.r]?.[e.c] === undefined ? d : setBlock(d, e.r, e.c, [[closeBrackets(e.value)]])));
+    const closed = closeBrackets(e.value);
+    const value = closed.length > MAX_CELL ? e.value : closed;
+    if (save) store.apply((d) => (d.cells[e.r]?.[e.c] === undefined ? d : setBlock(d, e.r, e.c, [[value]])));
     store.refresh();
   };
 
@@ -153,7 +155,9 @@ export default function TableGrid({ tableId, embedded = false }) {
     setSelection({ r: r1, c: c1, r2: r1 + block.length - 1, c2: c1 + block[0].length - 1 });
   };
   const fillTo = (from, to) => {
-    const { cells, formats } = fillBlock(data, from, to);
+    const now = store.getState().data; // somebody may have changed it while the handle was dragged
+    if (to.r2 >= now.cells.length || to.c2 >= now.col_widths.length) return;
+    const { cells, formats } = fillBlock(now, from, to);
     write(cells, formats, to);
   };
 
@@ -204,7 +208,9 @@ export default function TableGrid({ tableId, embedded = false }) {
       end += 1;
       start = end;
     } else if (!old && !canPoint(value, start, end)) return false;
-    changeEdit({ ...cur, ...point(value, start, end, old && extend ? old.a : a, b) });
+    const next = point(value, start, end, old && extend ? old.a : a, b);
+    if (next.value.length > MAX_CELL) return false;
+    changeEdit({ ...cur, ...next });
     return true;
   };
 
@@ -231,6 +237,8 @@ export default function TableGrid({ tableId, embedded = false }) {
     }
     if (arrow && formula) {
       const pick = picked();
+      // Further back in the formula the arrows move the caret.
+      if (!pick && !/^[\s)]*$/.test(cur.value.slice(e.target.selectionEnd))) return;
       const from = pick ? (e.shiftKey ? pick.b : pick.a) : cur;
       const by = e.ctrlKey || e.metaKey ? MAX_ROWS : 1;
       const to = { r: clamp(from.r + arrow[0] * by, rows - 1), c: clamp(from.c + arrow[1] * by, cols - 1) };
@@ -333,9 +341,10 @@ export default function TableGrid({ tableId, embedded = false }) {
       const el = scrollRef.current;
       const b = el.getBoundingClientRect();
       const zoom = b.width / el.offsetWidth; // boards can be zoomed
+      const table = el.querySelector('table').getBoundingClientRect(); // can be smaller than the view
       const inside = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-      const px = inside(x, b.left + HEAD_W * zoom + 2, b.left + el.clientWidth * zoom - 2);
-      const py = inside(y, b.top + ROW_H * zoom + 2, b.top + el.clientHeight * zoom - 2);
+      const px = inside(x, b.left + HEAD_W * zoom + 2, Math.min(b.left + el.clientWidth * zoom, table.right) - 2);
+      const py = inside(y, b.top + ROW_H * zoom + 2, Math.min(b.top + el.clientHeight * zoom, table.bottom) - 2);
       if (axis !== 'r') el.scrollLeft += (x - px) / zoom / 3;
       if (axis !== 'c') el.scrollTop += (y - py) / zoom / 3;
       const at = document.elementFromPoint(px, py)?.closest('td[data-r]');
@@ -523,7 +532,12 @@ export default function TableGrid({ tableId, embedded = false }) {
     spellCheck: false,
     onChange: (e) => changeEdit({ r: sel.r, c: sel.c, bar: true, ...editRef.current, value: e.target.value, caret: undefined, pick: undefined }),
     onKeyDown: onEditKey,
-    onBlur: () => finish(true),
+    onBlur: (e) => {
+      const cur = editRef.current;
+      // Going on in the bar with what was started in the cell.
+      if (cur && !cur.bar && e.relatedTarget === barRef.current) changeEdit({ ...cur, bar: true, typed: false, caret: undefined, pick: undefined });
+      else finish(true);
+    },
   };
 
   const actions = (
@@ -587,8 +601,8 @@ export default function TableGrid({ tableId, embedded = false }) {
         onPaste={onPaste}
         onPointerDown={onPointerDown}
         onMouseDown={(e) => onMouseDown(e)}
-        onClick={(e) => { if (tapToEdit.current && !isInput(e)) startEdit(data.cells[sel.r][sel.c]); }}
-        onDoubleClick={(e) => { const at = cellAt(e); if (!isInput(e) && at && at.r !== null && at.c !== null) startEdit(data.cells[sel.r][sel.c]); }}
+        onClick={(e) => { if (tapToEdit.current && !isInput(e) && !editRef.current) startEdit(data.cells[sel.r][sel.c]); }}
+        onDoubleClick={(e) => { const at = cellAt(e); if (!isInput(e) && !editRef.current && at && at.r !== null && at.c !== null) startEdit(data.cells[sel.r][sel.c]); }}
         onContextMenu={(e) => {
           if (isInput(e) || !cellAt(e)) return;
           e.preventDefault();

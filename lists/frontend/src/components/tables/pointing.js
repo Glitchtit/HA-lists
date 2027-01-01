@@ -9,8 +9,10 @@ const unclosed = (text) => Math.max(0, [...bare(text)].reduce((n, ch) => (ch ===
 /** Can a reference go between these two positions of the text? */
 export function canPoint(value, start, end = start) {
   const before = bare(value.slice(0, start));
+  const after = value.slice(end);
+  if (/[<>]$/.test(before) && /^[=>]/.test(after)) return false; // inside >=, <= or <>
   return value.startsWith('=') && !/["']/.test(before)
-    && /[=(,;:+\-*/^&<>]\s*$/.test(before) && !/^[\p{L}\p{N}$_'"(]/u.test(value.slice(end));
+    && /[=(,;:+\-*/^&<>]\s*$/.test(before) && !/^\s*[\p{L}\p{N}$_'"(]/u.test(after);
 }
 
 /** Two opposite corners as text: J2, or J2:J38. */
