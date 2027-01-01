@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { EntityIcon } from '../ui/Icon';
 
 const HOVER_DELAY_MS = 350;
 const POPUP_WIDTH = 360;
@@ -106,22 +107,22 @@ export default function Wikilink({ title, anchor = '', onClick, onResolve, onOpe
             maxHeight: POPUP_MAX_HEIGHT,
             zIndex: 60,
           }}
-          className="overflow-auto rounded-xl border border-line-1 bg-surface-2 px-3 py-2 text-sm text-ink-1 shadow-lg"
+          className="pop overflow-auto px-3 py-2 text-[13px] text-ink-1"
         >
           {note === null ? (
-            <div className="text-xs text-ink-3 italic">
+            <div className="text-ink-3">
               {title} — not found
             </div>
           ) : (
             <>
-              <div className="mb-1 flex items-center gap-2 text-xs text-ink-3">
-                <span>{note.icon || '📄'}</span>
+              <div className="mb-1 flex items-center gap-2">
+                <EntityIcon kind="note" icon={note.icon} />
                 <span className="truncate font-medium">{note.title || 'Untitled'}</span>
               </div>
-              <pre className="whitespace-pre-wrap break-words text-xs text-ink-2 font-sans">
+              <div className="whitespace-pre-wrap break-words text-ink-3">
                 {(note.body || '').slice(0, 700)}
                 {(note.body || '').length > 700 ? '…' : ''}
-              </pre>
+              </div>
             </>
           )}
         </div>

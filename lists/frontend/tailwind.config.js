@@ -38,6 +38,14 @@ export default {
           3: 'var(--fg-3)',
           4: 'var(--fg-4)',
         },
+        sel: 'var(--sel)',
+        'on-orange': 'var(--on-orange)',
+        kind: {
+          list:  'var(--kind-list)',
+          note:  'var(--kind-note)',
+          board: 'var(--kind-board)',
+          table: 'var(--kind-table)',
+        },
         semantic: {
           success: 'var(--success)',
           warning: 'var(--warning)',
@@ -47,17 +55,13 @@ export default {
       },
       fontFamily: {
         sans:    ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
-        display: ['Space Grotesk', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         body:    ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
         mono:    ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       borderRadius: {
         xl:   '12px',
         '2xl':'16px',
-      },
-      boxShadow: {
-        'glow-orange': '0 0 24px rgba(255, 79, 0, 0.45)',
-        'glow-cobalt': '0 0 24px rgba(46, 107, 214, 0.45)',
       },
     },
   },

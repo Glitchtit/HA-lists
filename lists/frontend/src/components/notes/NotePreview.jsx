@@ -11,11 +11,14 @@ import 'highlight.js/styles/github-dark-dimmed.css';
 import remarkWikilink from './remarkWikilink';
 import remarkEmbed from './remarkEmbed';
 import remarkCallout from './remarkCallout';
+import remarkTag from './remarkTag';
 import MermaidBlock from './MermaidBlock';
 import PropertiesPanel from './PropertiesPanel';
 import Wikilink from './Wikilink';
 import DataviewBlock from './DataviewBlock';
 import { parseFrontmatter, frontmatterIsEditable } from './frontmatter';
+import { TagChip } from '../ItemList';
+import Icon, { EntityIcon } from '../ui/Icon';
 import { AppendBlock, EditableBlock, EditableCell, EditContext, rehypeEditable } from './editable';
 
 function findCheckboxInput(el) {
@@ -31,6 +34,12 @@ function findCheckboxInput(el) {
     }
   }
   return null;
+}
+
+// The text of a task, without the tasks nested in it.
+function taskText(node) {
+  if (node.type === 'text') return node.value;
+  return /^[uo]l$/.test(node.tagName) ? '' : (node.children || []).map(taskText).join('');
 }
 
 function rehypeTaskOffsets(options = {}) {
@@ -49,6 +58,7 @@ function rehypeTaskOffsets(options = {}) {
           if (input) {
             if (!input.properties) input.properties = {};
             input.properties.dataOffset = child.position.start.offset + shift;
+            input.properties.ariaLabel = taskText(child).trim();
           }
         }
         walk(child);
@@ -120,14 +130,14 @@ function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, visitedEmbeds }
 
   if (state.loading) {
     return (
-      <div className="note-embed note-embed-loading my-2 rounded-lg border border-line-1 bg-surface-2 px-3 py-2 text-xs text-ink-3">
+      <div className="note-embed note-embed-loading my-2 rounded-lg bg-surface-1 px-3 py-2 text-xs text-ink-3">
         Loading embed: {title}{anchor ? `#${anchor}` : ''}…
       </div>
     );
   }
   if (!state.note) {
     return (
-      <div className="note-embed note-embed-missing my-2 rounded-lg border border-dashed border-semantic-warning bg-surface-2 px-3 py-2 text-xs text-ink-3">
+      <div className="note-embed note-embed-missing my-2 rounded-lg border border-dashed border-line-1 bg-surface-1 px-3 py-2 text-xs text-ink-3">
         Embedded note not found: <span className="font-mono">{title}{anchor ? `#${anchor}` : ''}</span>
       </div>
     );
@@ -141,7 +151,7 @@ function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, visitedEmbeds }
   }
   if (sectionMissing) {
     return (
-      <div className="note-embed note-embed-missing my-2 rounded-lg border border-dashed border-semantic-warning bg-surface-2 px-3 py-2 text-xs text-ink-3">
+      <div className="note-embed note-embed-missing my-2 rounded-lg border border-dashed border-line-1 bg-surface-1 px-3 py-2 text-xs text-ink-3">
         Heading not found in <span className="font-mono">{title}</span>: <span className="font-mono">#{anchor}</span>
       </div>
     );
@@ -150,22 +160,24 @@ function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, visitedEmbeds }
   if (state.note.id != null) {
     if (nextVisited.has(state.note.id)) {
       return (
-        <div className="note-embed note-embed-cycle my-2 rounded-lg border border-semantic-warning bg-surface-2 px-3 py-2 text-xs text-semantic-warning">
-          ↺ Embed cycle detected for <span className="font-mono">{title}</span>
+        <div className="note-embed note-embed-cycle my-2 rounded-lg bg-surface-1 px-3 py-2 text-xs text-semantic-warning">
+          Embed cycle detected for <span className="font-mono">{title}</span>
         </div>
       );
     }
     nextVisited.add(state.note.id);
   }
   return (
-    <div className="note-embed my-2 rounded-lg border-l-2 border-brand-cobalt-400 bg-surface-2 px-3 py-2">
+    <div className="note-embed my-3 rounded-lg bg-surface-1 px-4 py-3">
       {state.note.title && (
-        <div className="note-embed-title mb-1 text-xs font-semibold text-ink-3">
-          ↪ {state.note.title}{anchor ? ` # ${anchor}` : ''}
+        <div className="note-embed-title mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-3">
+          <EntityIcon kind="note" icon={state.note.icon} size={14} />
+          {state.note.title}{anchor ? ` # ${anchor}` : ''}
         </div>
       )}
       <NotePreview
         body={sectionBody}
+        title={state.note.title}
         onWikilinkClick={onWikilinkClick}
         onEmbedResolve={onEmbedResolve}
         visitedEmbeds={nextVisited}
@@ -177,6 +189,7 @@ function Embed({ title, anchor, onEmbedResolve, onWikilinkClick, visitedEmbeds }
 
 export default function NotePreview({
   body: liveBody,
+  title,
   onWikilinkClick,
   onWikilinkOpenInBackground,
   onNoteSelect,
@@ -186,7 +199,7 @@ export default function NotePreview({
   visitedEmbeds,
   isEmbed = false,
   simplified = false,
-  lightBg = false,
+  lightBg = false, // on a light board card
 }) {
   const [editing, setEditing] = useState(null);
   // Fields find their text by position, so the note stands still while one is
@@ -205,8 +218,9 @@ export default function NotePreview({
   const shift = (body || '').length - cleanBody.length;
 
   const remarkPlugins = useMemo(
-    () => [remarkGfm, remarkBreaks, remarkMath, remarkEmbed, remarkWikilink, remarkCallout],
-    [],
+    () => [remarkGfm, remarkBreaks, remarkMath, remarkEmbed, remarkWikilink, remarkCallout,
+      ...(lightBg ? [] : [remarkTag])], // the chips are made for dark ground
+    [lightBg],
   );
   const editable = !!onBodyChange;
   const rehypePlugins = useMemo(
@@ -224,6 +238,8 @@ export default function NotePreview({
   const handlers = useRef(null);
   handlers.current = {
     onWikilinkClick, onWikilinkOpenInBackground, onNoteSelect, onEmbedResolve, onToggleChecklist, visitedEmbeds,
+    // The note's title stands right above: a first heading that says the same is not shown twice.
+    repeatsTitle: (node, text) => !!title && text.trim() === title.trim() && !cleanBody.slice(0, node?.position?.start.offset ?? 1).trim(),
   };
 
   const components = useMemo(() => ({
@@ -254,13 +270,13 @@ export default function NotePreview({
       const text = String(children).replace(/\n$/, '');
       if (!inline && lang && lang[1] === 'mermaid') {
         if (simplified) {
-          return <span className="text-xs text-ink-3 italic">📊 Diagram</span>;
+          return <span className="inline-flex items-center gap-1 text-xs text-ink-3"><Icon name="graph" size={14} />Diagram</span>;
         }
         return <MermaidBlock code={text} />;
       }
       if (!inline && lang && lang[1] === 'dataview') {
         if (simplified) {
-          return <span className="text-xs text-ink-3 italic">🔍 Dataview</span>;
+          return <span className="inline-flex items-center gap-1 text-xs text-ink-3"><Icon name="search" size={14} />Dataview</span>;
         }
         return (
           <DataviewBlock
@@ -315,9 +331,10 @@ export default function NotePreview({
         </div>
       );
     },
+    'note-tag': ({ children }) => <TagChip name={flattenText(children).slice(1)} className="align-middle" />,
     td: makeCell('td'),
     th: makeCell('th'),
-    h1: makeHeading('h1'),
+    h1: makeHeading('h1', handlers),
     h2: makeHeading('h2'),
     h3: makeHeading('h3'),
     h4: makeHeading('h4'),
@@ -326,7 +343,7 @@ export default function NotePreview({
   }), [simplified]);
 
   return (
-    <div className={`note-preview ${lightBg ? 'prose-neutral' : 'prose prose-invert'} max-w-none text-ink-1 ${isEmbed ? 'note-preview-embed' : ''}`}>
+    <div className="note-preview text-ink-1">
       {!isEmbed && (
         <PropertiesPanel
           props={props}
@@ -358,12 +375,12 @@ function makeCell(Tag) {
   };
 }
 
-function makeHeading(Tag) {
+function makeHeading(Tag, handlers) {
   return function Heading({ node, children, ...props }) {
     const text = flattenText(children);
     const id = slugify(text);
     return (
-      <Tag id={id} data-heading-slug={id} {...props}>
+      <Tag id={id} data-heading-slug={id} {...props} className={handlers?.current.repeatsTitle(node, text) ? 'sr-only' : undefined}>
         {children}
       </Tag>
     );

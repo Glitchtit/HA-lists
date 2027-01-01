@@ -43,6 +43,7 @@ function walk(parent) {
       firstChild.value = rest;
     } else {
       first.children.shift();
+      if (first.children[0]?.type === 'break') first.children.shift(); // remarkBreaks made one of the line end
       if (first.children.length === 0) node.children.shift();
     }
 

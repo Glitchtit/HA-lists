@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getBoardTemplates } from '../../api';
+import Icon from '../ui/Icon';
+import { cardFill } from './colors';
 
 export default function TemplatePicker({ open, anchor, onPick, onClose }) {
   const [templates, setTemplates] = useState([]);
@@ -65,7 +67,7 @@ export default function TemplatePicker({ open, anchor, onPick, onClose }) {
   return (
     <div
       ref={rootRef}
-      className="board-template-picker"
+      className="board-template-picker pop"
       style={{ left, top }}
     >
       <input
@@ -74,7 +76,8 @@ export default function TemplatePicker({ open, anchor, onPick, onClose }) {
         onChange={(e) => { setQ(e.target.value); setActive(0); }}
         onKeyDown={onKeyDown}
         placeholder="Search templates…"
-        className="board-template-search"
+        aria-label="Search templates"
+        className="field"
       />
       <div className="board-template-list">
         {loading && <div className="board-template-empty">Loading…</div>}
@@ -88,7 +91,9 @@ export default function TemplatePicker({ open, anchor, onPick, onClose }) {
             onMouseEnter={() => setActive(i)}
             onClick={() => { onPick(t); onClose(); }}
           >
-            <span className="board-template-icon">{t.icon || '🗒️'}</span>
+            {t.is_system || !t.icon || t.icon === '🗒️'
+              ? <span style={{ color: cardFill(t.color) }}><Icon name="card" /></span>
+              : <span className="w-4 shrink-0 text-center">{t.icon}</span>}
             <div className="min-w-0 flex-1 text-left">
               <div className="board-template-name">{t.name}</div>
               <div className="board-template-cat">{t.category}</div>
@@ -96,7 +101,7 @@ export default function TemplatePicker({ open, anchor, onPick, onClose }) {
           </button>
         ))}
       </div>
-      <div className="board-template-hint">↑↓ navigate · ↵ insert · esc close</div>
+      <div className="board-template-hint">Arrow keys to choose, Enter to insert</div>
     </div>
   );
 }

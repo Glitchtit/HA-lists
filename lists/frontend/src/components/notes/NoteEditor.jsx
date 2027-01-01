@@ -4,6 +4,11 @@ import NotePreview from './NotePreview';
 import WikilinkSuggest, { invalidateNoteCache } from './WikilinkSuggest';
 import TagSuggest, { invalidateTagCache } from './TagSuggest';
 import SlashSuggest from './SlashSuggest';
+import Icon from '../ui/Icon';
+import ViewHeader, { StatusItems } from '../ui/ViewHeader';
+import { exportNote } from './exportNote.js';
+import { errorText } from './errorText.js';
+import useEscape from '../../useEscape';
 import * as api from '../../api';
 
 function countStats(body) {
@@ -38,9 +43,6 @@ function toggleChecklistAt(body, offset) {
   return body.slice(0, absIdx + 1) + replacement + body.slice(absIdx + 2);
 }
 
-// Tells the toolbar whether there is text to extract (see window.__listsExtractSelection).
-const announceSelection = (hasText) => window.dispatchEvent(new CustomEvent('lists:note-selection', { detail: hasText }));
-
 const noDoc = { subscribe: () => () => {}, getDraft: () => '' };
 
 export default function NoteEditor({
@@ -54,11 +56,15 @@ export default function NoteEditor({
   mode: modeProp,
   onModeChange,
   onExtracted,
+  onOpenPane,
 }) {
   const sourceRef = useRef(null);
   const [linkTrigger, setLinkTrigger] = useState(null);
   const [tagTrigger, setTagTrigger] = useState(null);
   const [slashTrigger, setSlashTrigger] = useState(null);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [extract, setExtract] = useState(null); // { title, error, busy } while asking for the name of the new note
+  useEscape(() => setExtract(null));
 
   // Refresh autocomplete caches when a note saves (title might have changed)
   useEffect(() => { invalidateNoteCache(); invalidateTagCache(); }, [note?.id, note?.title]);
@@ -92,87 +98,109 @@ export default function NoteEditor({
 
   const stats = useMemo(() => countStats(draftBody), [draftBody]);
 
-  async function extractSelection() {
-    if (mode === 'view') {
-      // Selection is in CodeMirror — make sure it's mounted.
-      return null;
-    }
+  const openExtract = () => {
+    const firstLine = sourceRef.current.getSelection().text.trim().split('\n', 1)[0].replace(/^#+\s+/, '').trim();
+    setExtract({ title: firstLine.slice(0, 80) || 'Extracted note' });
+  };
+
+  async function extractSelection(e) {
+    e.preventDefault();
     const ref = sourceRef.current;
-    if (!ref) return null;
-    const sel = ref.getSelection();
-    if (!sel.text || !sel.text.trim()) {
-      if (typeof window !== 'undefined') {
-        window.alert('Select some text in the editor first.');
-      }
-      return null;
-    }
-    const firstLine = sel.text.split('\n', 1)[0].replace(/^#+\s+/, '').trim();
-    const suggested = firstLine.slice(0, 80) || 'Extracted note';
-    const title = window.prompt('New note title:', suggested);
-    if (!title) return null;
+    const sel = ref?.getSelection();
+    const title = extract.title.trim();
+    if (!title || !sel?.text.trim() || extract.busy) return;
+    setExtract({ title, busy: true });
     try {
       // The editor's own undo puts the text back; undoing only the new note would lose it.
       const created = await api.history.within(null, () => api.createNote({
-        title: title.trim(),
+        title,
         body: sel.text,
         folder_id: note.folder_id ?? null,
       }));
       ref.replaceSelection(`[[${created.title}]]`);
+      setExtract(null);
       onExtracted && onExtracted(created);
-      return created;
-    } catch (e) {
-      if (typeof window !== 'undefined') {
-        window.alert(e?.response?.data?.detail || e.message || 'Failed to extract');
-      }
-      return null;
+    } catch (err) {
+      setExtract({ title, error: errorText(err) });
     }
   }
 
-  // Expose extractor on window for the toolbar (simple bus — avoids
-  // threading a ref through App.jsx for one button).
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    window.__listsExtractSelection = extractSelection;
-    return () => { if (window.__listsExtractSelection === extractSelection) delete window.__listsExtractSelection; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note?.id, mode, draftBody]);
-
   if (!note) {
     return (
-      <div className="flex h-full items-center justify-center text-ink-3 text-sm">
+      <div className="flex h-full items-center justify-center text-ink-3">
         No note selected
       </div>
     );
   }
 
+  const titleField = (
+    <div className="note-title" data-text={draftTitle ?? note.title ?? ''}>
+      <textarea
+        rows={1}
+        aria-label="Note title"
+        value={draftTitle ?? note.title ?? ''}
+        placeholder="Untitled note"
+        onChange={(e) => setDraftTitle(e.target.value.replace(/\s*\n\s*/g, ' '))}
+        onBlur={commitTitle}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+      />
+    </div>
+  );
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-3 border-b border-line-1 bg-surface-1 px-4 py-1 md:py-2">
-        <input
-          className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-ink-1 outline-none placeholder:text-ink-4"
-          value={draftTitle ?? note.title ?? ''}
-          placeholder="Untitled note"
-          onChange={(e) => setDraftTitle(e.target.value)}
-          onBlur={commitTitle}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-        />
-        <div className="flex overflow-hidden rounded-lg border border-line-1 bg-surface-2 text-xs">
+    <div className="flex h-full min-h-0 flex-col bg-surface-2">
+      <ViewHeader phone>
+        <div role="group" aria-label="Mode" className="seg mr-auto md:mr-2">
           {['source', 'split', 'view'].map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`px-3 py-1 transition-colors ${mode === m ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3'}`}
-              onClick={() => setMode(m)}
-            >
+            <button key={m} type="button" aria-pressed={mode === m} className="capitalize" onClick={() => setMode(m)}>
               {m}
             </button>
           ))}
         </div>
-      </div>
+        <div className="relative">
+          <button
+            type="button"
+            className="ib"
+            disabled={!hasSelection}
+            onClick={openExtract}
+            aria-expanded={!!extract}
+            aria-label="Extract selection"
+            title={hasSelection
+              ? 'Extract selected text to a new note, leaving a [[wikilink]] in its place'
+              : 'Select some text in source or split mode first, then extract it to a new note'}
+          >
+            <Icon name="extract" />
+          </button>
+          {extract && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setExtract(null)} />
+              <form onSubmit={extractSelection} className="pop absolute right-0 top-full z-30 mt-1 w-64 p-2 flex flex-col gap-2">
+                <input
+                  autoFocus
+                  aria-label="New note title"
+                  className="field"
+                  value={extract.title}
+                  onChange={(e) => setExtract({ title: e.target.value })}
+                  onFocus={(e) => e.target.select()}
+                />
+                {extract.error && <div role="alert" className="px-1 text-xs text-semantic-danger">{extract.error}</div>}
+                <button type="submit" className="btn btn-primary" disabled={!extract.title.trim() || extract.busy}>Extract to new note</button>
+              </form>
+            </>
+          )}
+        </div>
+        <button type="button" className="ib" onClick={() => exportNote(note)} aria-label="Export .md" title="Download note as .md">
+          <Icon name="export" />
+        </button>
+        <button type="button" className="ib md:hidden" onClick={onOpenPane} aria-label="Outline and links" title="Show outline & backlinks">
+          <Icon name="outline" />
+        </button>
+      </ViewHeader>
 
+      {mode === 'source' && <div className="note-page w-full shrink-0 !pb-0 -mb-3">{titleField}</div>}
       <div className="flex flex-col md:flex-row min-h-0 flex-1">
         {mode !== 'view' && (
-          <div className={`min-w-0 ${mode === 'split' ? 'h-1/2 border-b md:h-auto md:border-b-0 md:w-1/2 md:border-r border-line-1' : 'h-full w-full md:h-auto'}`}>
+          <div className={`min-w-0 ${mode === 'split' ? 'h-1/2 md:h-auto md:w-1/2 bg-surface-1' : 'h-full w-full md:h-auto'}`}>
             <NoteSource
               ref={sourceRef}
               value={draftBody}
@@ -183,7 +211,7 @@ export default function NoteEditor({
                 setSlashTrigger(null);
                 if (doc.isDirty()) doc.sync();
               }}
-              onSelection={announceSelection}
+              onSelection={setHasSelection}
               onLinkAutocomplete={setLinkTrigger}
               onTagAutocomplete={setTagTrigger}
               onSlashAutocomplete={setSlashTrigger}
@@ -191,17 +219,21 @@ export default function NoteEditor({
           </div>
         )}
         {mode !== 'source' && (
-          <div className={`min-w-0 overflow-auto px-4 md:px-6 py-4 ${mode === 'split' ? 'h-1/2 md:h-auto md:w-1/2' : 'h-full w-full md:h-auto'}`}>
-            <NotePreview
-              body={draftBody}
-              onWikilinkClick={onWikilinkClick}
-              onWikilinkOpenInBackground={onWikilinkOpenInBackground}
-              onNoteSelect={onNoteSelect}
-              onEmbedResolve={onEmbedFetch}
-              onToggleChecklist={handleToggleChecklist}
-              onBodyChange={changeBody}
-              visitedEmbeds={new Set(note.id != null ? [note.id] : [])}
-            />
+          <div className={`min-w-0 overflow-auto ${mode === 'split' ? 'h-1/2 md:h-auto md:w-1/2' : 'h-full w-full md:h-auto'}`}>
+            <div className="note-page">
+              {titleField}
+              <NotePreview
+                body={draftBody}
+                title={note.title}
+                onWikilinkClick={onWikilinkClick}
+                onWikilinkOpenInBackground={onWikilinkOpenInBackground}
+                onNoteSelect={onNoteSelect}
+                onEmbedResolve={onEmbedFetch}
+                onToggleChecklist={handleToggleChecklist}
+                onBodyChange={changeBody}
+                visitedEmbeds={new Set(note.id != null ? [note.id] : [])}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -241,11 +273,10 @@ export default function NoteEditor({
         onClose={() => setSlashTrigger(null)}
       />
 
-      <div className="flex items-center justify-end gap-3 border-t border-line-1 bg-surface-1 px-4 py-1 text-xs text-ink-4 font-mono">
+      <StatusItems>
         <span title="Word count">{stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}</span>
-        <span className="text-ink-4/60">·</span>
         <span title="Character count">{stats.chars.toLocaleString()} {stats.chars === 1 ? 'character' : 'characters'}</span>
-      </div>
+      </StatusItems>
     </div>
   );
 }

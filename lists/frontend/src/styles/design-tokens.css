@@ -1,13 +1,14 @@
 /* ============================================================
-   GlitchyRee Design System — Colors & Type
-   Dark-mode first, themed around International Orange + Cobalt Blue
-   Integrated into HA-apps frontends 2026-04-19.
+   Lists — colours & type
+   Dark neutral panes that differ by tone. Colour only where it means
+   something: cobalt = selected or active, orange = AI and due today.
+   bg-0 ribbon, tab strip, board ground · bg-1 sidebars · bg-2 content,
+   menus · bg-3 fields, hover · bg-4 hover on bg-3
    ============================================================ */
 
 /* ── Self-hosted variable fonts (see public/fonts/) ─────────
    Each woff2 covers the full weight axis; declare the range so the
    browser picks the correct synthesis for 400/500/600/700. */
-@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/fonts/space-grotesk.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/fonts/inter.woff2') format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/fonts/jetbrains-mono.woff2') format('woff2'); }
 
@@ -15,47 +16,55 @@
   /* ── Brand ──────────────────────────────────────────── */
   --brand-orange:        #FF4F00;
   --brand-orange-600:    #E04400;
-  --brand-orange-400:    #FF7A3D;
+  --brand-orange-400:    #FF7A42;
   --brand-orange-300:    #FFA27A;
   --brand-orange-100:    #FFE3D2;
 
   --brand-cobalt:        #0047AB;
   --brand-cobalt-600:    #003A8C;
   --brand-cobalt-400:    #2E6BD6;
-  --brand-cobalt-300:    #5E8EE8;
+  --brand-cobalt-300:    #6EA0FF;
   --brand-cobalt-100:    #D3E0F7;
 
   /* ── Neutrals (dark-first) ─────────────────────────── */
-  --bg-0:  #0A0D14;
-  --bg-1:  #111827;
-  --bg-2:  #1F2937;
-  --bg-3:  #374151;
-  --bg-4:  #4B5563;
+  --bg-0:  #0E0F12;
+  --bg-1:  #16181D;
+  --bg-2:  #1E2127;
+  --bg-3:  #2B2F38;
+  --bg-4:  #3A3F4A;
 
-  --line-1: #374151;
-  --line-2: #1F2937;
+  --line-1: #333741;
+  --line-2: #2B2F38;
+
+  /* ── Selection, kinds, on-colour ink ─────────────────── */
+  --sel:        #1D2E50;
+  --on-orange:  #1A1206;
+  --kind-list:  #4CC38A;
+  --kind-note:  #F2C14E;
+  --kind-board: #B392FF;
+  --kind-table: #4DB8F0;
 
   /* ── Foreground ────────────────────────────────────── */
-  --fg-1: #F3F4F6;
-  --fg-2: #D1D5DB;
-  --fg-3: #9CA3AF;
-  --fg-4: #6B7280;
+  --fg-1: #E9EBEF;
+  --fg-2: #CFD3DB;
+  --fg-3: #A9AEB9;
+  --fg-4: #9197A4;
 
   /* ── Semantic ──────────────────────────────────────── */
   --success:      #10B981;
   --success-bg:   #064E3B33;
   --warning:      #F59E0B;
   --warning-bg:   #78350F33;
-  --danger:       #EF4444;
+  --danger:       #FF7B7B;
   --danger-bg:    #7F1D1D33;
-  --info:         #2E6BD6;
+  --info:         #6EA0FF;
   --info-bg:      #0047AB22;
 
   --xp-gold:      #FBBF24;
   --xp-gold-soft: #FDE68A;
 
   /* ── Typography ────────────────────────────────────── */
-  --font-display: 'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-body);
   --font-body:    'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono:    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-emoji:   'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
@@ -83,15 +92,12 @@
   --s-5: 20px;  --s-6: 24px;  --s-8: 32px;  --s-10: 40px;
   --s-12: 48px; --s-16: 64px;
 
-  /* ── Shadows & glows ─────────────────────────────── */
+  /* ── Shadows ─────────────────────────────── */
   --shadow-sm:  0 1px 2px rgba(0,0,0,0.25);
   --shadow-md:  0 4px 10px rgba(0,0,0,0.35);
   --shadow-lg:  0 10px 30px rgba(0,0,0,0.5);
   --shadow-xl:  0 20px 50px rgba(0,0,0,0.6);
 
-  --glow-orange: 0 0 24px rgba(255, 79, 0, 0.45);
-  --glow-cobalt: 0 0 24px rgba(46, 107, 214, 0.45);
-  --glow-gold:   0 0 20px rgba(251, 191, 36, 0.6);
 
   /* ── Motion ────────────────────────────────────── */
   --dur-fast:  120ms;

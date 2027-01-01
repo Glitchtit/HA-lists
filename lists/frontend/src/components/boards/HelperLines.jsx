@@ -6,7 +6,7 @@ import { useStore } from 'reactflow';
 // getHelperLines); we project them through the live viewport transform and
 // stroke 1px lines across the canvas.
 
-const GUIDE_COLOR = '#FF4F00'; // International Orange — design-system accent
+const GUIDE_COLOR = '#6EA0FF'; // --brand-cobalt-300, as the selection
 
 const canvasStyle = {
   position: 'absolute',

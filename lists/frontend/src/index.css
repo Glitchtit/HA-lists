@@ -7,38 +7,85 @@ html, body, #root {
   height: 100%;
 }
 
+:root { color-scheme: dark; }
+
 body {
-  background: var(--bg-1);
+  background: var(--bg-2);
   color: var(--fg-1);
   font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 20px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ── Spiciness slider — orange→gold gradient track ───────────────────────── */
-input[type="range"].spice {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--brand-orange), #FBBF24);
-  outline: none;
+* { scrollbar-width: thin; scrollbar-color: var(--bg-4) transparent; }
+::selection { background: var(--brand-cobalt); color: #fff; }
+::placeholder { color: var(--fg-4); opacity: 1; }
+
+/* ── Controls. One look for the whole app; sizes for fingers are at the end of this file. ── */
+@layer base {
+  :focus-visible { outline: 2px solid var(--brand-cobalt-300); outline-offset: -1px; }
+  button:disabled { cursor: default; opacity: 0.45; }
+
+  input[type='checkbox'] {
+    appearance: none;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 1.5px solid var(--fg-4);
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  input[type='checkbox']:hover { border-color: var(--fg-1); }
+  input[type='checkbox']:checked {
+    border-color: var(--brand-cobalt);
+    background: var(--brand-cobalt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 100% no-repeat;
+  }
+
+  select {
+    appearance: none;
+    padding-right: 28px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23A9AEB9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 6px center;
+    background-size: 16px;
+    background-repeat: no-repeat;
+  }
+  select option { background: var(--bg-3); color: var(--fg-1); }
 }
-input[type="range"].spice::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 18px; height: 18px; border-radius: 50%;
-  background: var(--brand-orange);
-  border: 2px solid var(--fg-1);
-  box-shadow: var(--glow-orange);
-  cursor: pointer;
-}
-input[type="range"].spice::-moz-range-thumb {
-  width: 18px; height: 18px; border-radius: 50%;
-  background: var(--brand-orange);
-  border: 2px solid var(--fg-1);
-  box-shadow: var(--glow-orange);
-  cursor: pointer;
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 shrink-0 min-h-7 px-2.5 rounded-md text-[13px] font-medium text-ink-1 whitespace-nowrap transition-colors duration-100;
+  }
+  .btn:hover:not(:disabled) { @apply bg-surface-3; }
+  .btn-soft { @apply bg-surface-3; }
+  .btn-soft:hover:not(:disabled) { @apply bg-surface-4; }
+  .btn-primary { @apply bg-brand-cobalt text-white; }
+  .btn-primary:hover:not(:disabled) { @apply bg-brand-cobalt-400; }
+  .btn-ai { @apply bg-brand-orange text-on-orange; } /* the one main AI action of a view; lesser ones: .btn with an orange icon */
+  .btn-ai:hover:not(:disabled) { @apply bg-brand-orange-400; }
+  .btn-danger { background: #C0313A; color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: #A82932; }
+
+  /* Icon-only button */
+  .ib { @apply inline-flex items-center justify-center shrink-0 w-7 h-7 rounded-md text-ink-3 transition-colors duration-100; }
+  .ib:hover:not(:disabled) { @apply bg-surface-3 text-ink-1; }
+  .ib:is([aria-pressed='true'], [aria-selected='true'], [aria-expanded='true']) { @apply bg-sel text-brand-cobalt-300; }
+
+  /* A few choices side by side: buttons with aria-pressed or aria-checked */
+  .seg { @apply inline-flex gap-0.5 p-0.5 rounded-md bg-surface-3; }
+  .seg > button { @apply inline-flex items-center justify-center min-h-6 px-3 rounded text-[13px] text-ink-2; }
+  .seg > button:hover { @apply text-ink-1 bg-surface-4; }
+  .seg > button:is([aria-pressed='true'], [aria-checked='true']) { @apply bg-brand-cobalt text-white font-medium; }
+
+  .field { @apply min-h-8 px-2.5 py-1.5 rounded-md bg-surface-3 text-[13px] text-ink-1 border border-transparent outline-none; }
+  .field:focus { @apply border-brand-cobalt-300; }
+
+  /* Menus, pickers and dialogs: the only things that float, so the only ones with a shadow */
+  .pop { @apply rounded-lg bg-surface-2 border border-line-1; box-shadow: var(--shadow-lg); }
+  .dialog { @apply rounded-xl bg-surface-2 border border-line-1; box-shadow: var(--shadow-xl); }
 }
 
 @keyframes slide-up {
@@ -47,25 +94,33 @@ input[type="range"].spice::-moz-range-thumb {
 }
 .animate-slide-up { animation: slide-up 0.3s var(--ease-out); }
 
-/* ── Notes: wikilinks, embeds, callouts ───────────────────────────────── */
-.wikilink {
-  color: var(--brand-cobalt-300);
-  border-bottom: 1px dashed var(--brand-cobalt-400);
-  cursor: pointer;
-  padding: 0 2px;
-  border-radius: 3px;
-  transition: background-color 0.15s, color 0.15s;
-}
-.wikilink:hover {
-  background: var(--brand-cobalt-100);
-  color: var(--brand-cobalt);
-  border-bottom-color: var(--brand-cobalt);
+@media (prefers-reduced-motion: reduce) {
+  /* The handles' animation is no motion: it keeps them from taking the first tap (boards.css). */
+  :not(.react-flow__handle), ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
-.note-embed {
-  position: relative;
-}
+/* ── Notes ────────────────────────────────────────────────────────────── */
+.wikilink { color: var(--brand-cobalt-300); cursor: pointer; border-radius: 3px; }
+.wikilink:hover { text-decoration: underline; text-underline-offset: 3px; }
 
+/* The readable measure of a note; its title, properties and text */
+.note-page { max-width: 680px; margin: 0 auto; padding: 20px 24px 64px; font-size: 15px; line-height: 1.6; }
+.note-page, .note-embed { position: relative; } /* else a hidden heading in them makes the whole app scroll */
+.note-title { display: grid; margin-bottom: 12px; color: var(--fg-1); font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -0.01em; }
+/* The same text, unseen, makes the field as high as the title needs. */
+.note-title::after { content: attr(data-text) ' '; visibility: hidden; }
+.note-title > textarea, .note-title::after { grid-area: 1 / 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-page .note-title > textarea { overflow: hidden; resize: none; background: none; border-radius: 4px; font: inherit !important; } /* not the 16px of touch screens */
+
+/* Sizes in em: the same text also stands on board cards and in the chat.
+   Tints of currentColor: some of those cards are light. */
+.note-preview { line-height: 1.6; overflow-wrap: break-word; }
+.note-preview > :first-child { margin-top: 0; }
+.note-preview > :last-child { margin-bottom: 0; }
 .note-preview :not(pre) > code {
   background: var(--bg-3);
   color: var(--fg-1);
@@ -75,150 +130,127 @@ input[type="range"].spice::-moz-range-thumb {
 }
 .note-preview pre {
   background: var(--bg-0);
-  border: 1px solid var(--line-1);
   border-radius: 8px;
-  padding: 12px;
+  padding: 12px 16px;
+  margin: 1em 0;
+  font-size: 0.87em;
   overflow-x: auto;
 }
-.note-preview blockquote {
-  border-left: 3px solid var(--line-1);
-  padding-left: 12px;
-  color: var(--fg-2);
-  margin: 0.75em 0;
-}
+.note-preview pre:has(> div) { padding: 0; background: none; font: inherit; white-space: normal; } /* a diagram or a dataview, not code */
+.note-preview pre code.hljs { padding: 0; background: none; color: inherit; }
+.note-preview blockquote { border-left: 2px solid var(--bg-4); padding-left: 14px; color: var(--fg-3); margin: 1em 0; }
 .note-preview h1, .note-preview h2, .note-preview h3,
 .note-preview h4, .note-preview h5, .note-preview h6 {
-  font-family: var(--font-display);
   color: var(--fg-1);
-  margin-top: 1.25em;
-  margin-bottom: 0.5em;
-  line-height: 1.25;
+  font-weight: 600;
+  margin: 1.5em 0 0.45em;
+  line-height: 1.4;
   scroll-margin-top: 16px;
 }
-.note-preview h1 { font-size: 1.75em; font-weight: 700; }
-.note-preview h2 { font-size: 1.4em;  font-weight: 700; }
-.note-preview h3 { font-size: 1.2em;  font-weight: 600; }
-.note-preview h4 { font-size: 1.05em; font-weight: 600; }
-.note-preview p { margin: 0.5em 0; line-height: 1.6; }
-.note-preview a {
-  color: var(--brand-cobalt-300);
-  text-decoration: underline;
-}
-.note-preview ul, .note-preview ol { padding-left: 1.5em; margin: 0.5em 0; }
-.note-preview li { margin: 0.15em 0; }
+.note-preview h1 { font-size: 1.6em; letter-spacing: -0.01em; }
+.note-preview h2 { font-size: 1.2em; }
+.note-preview h3 { font-size: 1.07em; }
+.note-preview h4, .note-preview h5, .note-preview h6 { font-size: 1em; }
+.note-preview p { margin: 0.8em 0; }
+.note-preview a { color: var(--brand-cobalt-300); text-decoration: underline; text-underline-offset: 3px; }
+.note-preview ul, .note-preview ol { padding-left: 1.6em; margin: 0.8em 0; }
+.note-preview ul { list-style: disc; }
+.note-preview ol { list-style: decimal; }
+.note-preview li { margin: 0.25em 0; }
+.note-preview li::marker { color: var(--fg-4); }
+.note-preview li > :is(ul, ol, p) { margin: 0.25em 0; }
+.note-preview .contains-task-list { padding-left: 0; }
+.note-preview .contains-task-list > li:not(.task-list-item) { margin-left: 1.6em; }
+.note-preview .task-list-item { position: relative; list-style: none; padding-left: 28px; margin: 0.5em 0; }
+.note-preview .task-list-item input { position: absolute; left: 0; top: calc(0.8em - 8px); }
+.note-page .task-list-item { color: var(--fg-1); }
+.note-page .task-list-item:has(> input:checked, > p > input:checked) { color: var(--fg-3); }
 .note-preview table {
-  border-collapse: collapse;
-  margin: 0.75em 0;
+  border-collapse: separate;
+  border-spacing: 0 1px;
+  border-radius: 6px;
+  display: block; /* scrolls by itself when it is wider than the note */
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.25em 0;
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
 }
-.note-preview th, .note-preview td {
-  border: 1px solid var(--line-1);
-  padding: 6px 10px;
+.note-preview th, .note-preview td { min-width: 4em; padding: 6px 12px; text-align: left; border-radius: 0; }
+.note-preview td { background: color-mix(in srgb, currentColor 3%, transparent); }
+.note-preview th {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: color-mix(in srgb, currentColor 75%, transparent);
+  font-weight: 500;
 }
-.note-preview th { background: var(--bg-2); }
-.note-preview hr {
-  border: none;
-  border-top: 1px solid var(--line-1);
-  margin: 1em 0;
-}
-.note-preview input[type="checkbox"] {
-  margin-right: 6px;
-  cursor: pointer;
-  accent-color: var(--brand-cobalt-400);
-}
+.note-preview hr { border: none; border-top: 1px solid var(--line-1); margin: 1.5em 0; }
 
 /* Notes: click-to-edit in View */
 .note-editable { cursor: text; border-radius: 4px; }
-.note-editable:hover { background: var(--bg-2); }
-.note-editable:focus-visible { outline: 2px solid var(--brand-cobalt-400); outline-offset: 1px; }
-.note-append { min-height: 6em; margin-top: 0.75em; color: var(--fg-3); font-size: 0.875em; }
+.note-editable:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.note-editable:focus-visible { outline: 2px solid var(--brand-cobalt-300); outline-offset: 2px; }
+.note-append { min-height: 6em; margin-top: 1em; color: var(--fg-4); font-size: 0.87em; }
 .note-edit-field {
   display: block;
   width: 100%;
   resize: none;
   overflow: hidden;
-  background: var(--bg-0);
+  background: var(--bg-3);
   color: var(--fg-1);
   font: inherit;
   line-height: inherit;
-  outline: 2px solid var(--brand-cobalt-400);
+  outline: 2px solid var(--brand-cobalt-300);
   outline-offset: 2px;
   border-radius: 2px;
 }
 
-/* Callouts — Obsidian-style */
+/* Callouts (Obsidian's). The mark is drawn in the colour of the title. */
 .callout {
-  border-left: 3px solid var(--fg-4);
-  background: var(--bg-2);
-  border-radius: 6px;
-  padding: 10px 14px;
-  margin: 0.75em 0;
-  display: block;
+  --tint: #202D47;
+  --tone: #A9C7FF;
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='6.75' fill='%23000' fill-opacity='.28'/%3E%3Cpath d='M10 9.25v4M10 6.75v.01'/%3E%3C/svg%3E");
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 12px;
+  background: var(--tint);
+  color: #E9EBEF;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 1em 0;
 }
-.callout-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  font-size: 0.9em;
-  color: var(--fg-1);
-  margin-bottom: 4px;
-  text-transform: capitalize;
+.callout::before {
+  content: '';
+  grid-row: 1 / span 2;
+  width: 20px;
+  height: 20px;
+  margin-top: calc(0.8em - 10px);
+  background: var(--tone);
+  mask: var(--mark) center / contain no-repeat;
 }
-.callout-title::before {
-  content: '●';
-  display: inline-block;
-  font-size: 0.85em;
-}
+.callout-title { color: var(--tone); font-weight: 600; }
+.callout-body { grid-column: 2; }
 .callout-body > :first-child { margin-top: 0; }
 .callout-body > :last-child  { margin-bottom: 0; }
 
-.callout-note      { border-left-color: var(--brand-cobalt-400); }
-.callout-note      > .callout-title { color: var(--brand-cobalt-300); }
-.callout-note      > .callout-title::before { content: '✎'; }
-
-.callout-info      { border-left-color: var(--info); }
-.callout-info      > .callout-title { color: var(--info); }
-.callout-info      > .callout-title::before { content: 'ℹ'; }
-
-.callout-tip       { border-left-color: var(--success); }
-.callout-tip       > .callout-title { color: var(--success); }
-.callout-tip       > .callout-title::before { content: '💡'; }
-
-.callout-warning   { border-left-color: var(--warning); }
-.callout-warning   > .callout-title { color: var(--warning); }
-.callout-warning   > .callout-title::before { content: '⚠'; }
-
-.callout-danger    { border-left-color: var(--danger); }
-.callout-danger    > .callout-title { color: var(--danger); }
-.callout-danger    > .callout-title::before { content: '⛔'; }
-
-.callout-abstract  { border-left-color: var(--brand-cobalt-300); }
-.callout-abstract  > .callout-title { color: var(--brand-cobalt-300); }
-.callout-abstract  > .callout-title::before { content: '��'; }
-
-.callout-quote     { border-left-color: var(--fg-3); }
-.callout-quote     > .callout-title { color: var(--fg-3); }
-.callout-quote     > .callout-title::before { content: '“'; }
-
-.callout-example   { border-left-color: var(--brand-orange-400); }
-.callout-example   > .callout-title { color: var(--brand-orange-400); }
-.callout-example   > .callout-title::before { content: '◆'; }
-
-.callout-question  { border-left-color: var(--xp-gold); }
-.callout-question  > .callout-title { color: var(--xp-gold); }
-.callout-question  > .callout-title::before { content: '?'; }
-
-.callout-success   { border-left-color: var(--success); }
-.callout-success   > .callout-title { color: var(--success); }
-.callout-success   > .callout-title::before { content: '✓'; }
-
-.callout-failure   { border-left-color: var(--danger); }
-.callout-failure   > .callout-title { color: var(--danger); }
-.callout-failure   > .callout-title::before { content: '✗'; }
-
-.callout-bug       { border-left-color: var(--danger); }
-.callout-bug       > .callout-title { color: var(--danger); }
-.callout-bug       > .callout-title::before { content: '🐛'; }
+.callout:is(.callout-tip, .callout-success) { --tint: #1A322D; --tone: #8EE0B6; }
+.callout-warning.callout { --tint: #3C2B1E; --tone: #FFC48C; }
+.callout-question.callout { --tint: #37311F; --tone: #F0D48A; }
+.callout:is(.callout-danger, .callout-failure, .callout-bug) { --tint: #3F262E; --tone: #FFB0BF; }
+.callout-example.callout { --tint: #2D2944; --tone: #CDB9FF; }
+.callout:is(.callout-quote, .callout-abstract) { --tint: #2B2F38; --tone: #CFD3DB; }
+.callout:is(.callout-warning, .callout-danger, .callout-bug) {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='6.75' fill='%23000' fill-opacity='.28'/%3E%3Cpath d='M10 6.75v4M10 13.25v.01'/%3E%3C/svg%3E");
+}
+.callout-question.callout {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='6.75' fill='%23000' fill-opacity='.28'/%3E%3Cpath d='M8.25 8.25a1.75 1.75 0 1 1 2.6 1.5q-.85.5-.85 1.25M10 13.5v.01'/%3E%3C/svg%3E");
+}
+.callout-success.callout {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='6.75' fill='%23000' fill-opacity='.28'/%3E%3Cpath d='M7.25 10.25l2 2 3.5-4'/%3E%3C/svg%3E");
+}
+.callout-failure.callout {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='6.75' fill='%23000' fill-opacity='.28'/%3E%3Cpath d='M8 8l4 4M12 8l-4 4'/%3E%3C/svg%3E");
+}
 
 /* CodeMirror host fills parent */
 .note-source, .note-source .cm-editor { height: 100%; }
@@ -230,9 +262,13 @@ input[type="range"].spice::-moz-range-thumb {
   input:not(.text-lg), select, textarea:not(.note-edit-field), .cm-editor .cm-content { font-size: 16px !important; }
   textarea:not(.note-edit-field) { line-height: 1.5 !important; }
   button { min-height: 36px; }
+  .btn, .seg > button, .field { min-height: 44px; font-size: 15px; }
+  .ib { width: 44px; height: 44px; }
   button[aria-label] { min-width: 36px; } /* the icon-only ones */
   input:not([type="checkbox"], [type="range"]), select { min-height: 36px; }
-  .note-preview input[type="checkbox"] { width: 20px; height: 20px; vertical-align: -4px; }
+  .note-preview .task-list-item { padding-left: 32px; }
+  .note-preview input[type="checkbox"] { width: 20px; height: 20px; top: calc(0.8em - 10px); }
+  .note-preview input[type="checkbox"]::after { content: ''; position: absolute; inset: -8px; } /* a bigger target */
   /* These open a menu on a long press: no text selection or link preview instead. */
   .long-press, .react-flow__node, .react-flow__edge {
     -webkit-user-select: none;

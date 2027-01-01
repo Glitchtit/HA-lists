@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position } from 'reactflow';
 import { attachmentUrl } from '../../../api';
+import Icon from '../../ui/Icon';
 
 function ImageNode({ data, selected }) {
   const [lightbox, setLightbox] = useState(false);
@@ -45,7 +46,7 @@ function ImageNode({ data, selected }) {
               draggable={false}
             />
           ) : (
-            <div className="bn-image-missing">⚠ image missing</div>
+            <div className="bn-image-missing">Image missing</div>
           )}
         </div>
         <div className="bn-image-meta">
@@ -66,10 +67,10 @@ function ImageNode({ data, selected }) {
             <button
               type="button"
               className="bn-image-alt"
-              title="Click to edit alt text"
+              title="Click to edit the description"
               onClick={() => { setAltDraft(data?.media_alt || ''); setEditingAlt(true); }}
             >
-              {data?.media_alt || <span className="bn-image-alt-empty">+ alt text</span>}
+              {data?.media_alt || <span className="bn-image-alt-empty">Add a description</span>}
             </button>
           )}
         </div>
@@ -87,8 +88,9 @@ function ImageNode({ data, selected }) {
             type="button"
             className="bn-lightbox-close"
             title="Close (Esc)"
+            aria-label="Close"
             onClick={(e) => { e.stopPropagation(); setLightbox(false); }}
-          >✕</button>
+          ><Icon name="close" size={20} /></button>
           <figure className="bn-lightbox-figure" onClick={(e) => e.stopPropagation()}>
             <img src={src} alt={caption} draggable={false} />
             {caption && <figcaption>{caption}</figcaption>}

@@ -1,6 +1,9 @@
 // Same condition as the `touch:` variant in tailwind.config.js.
 export const isTouch = () => window.matchMedia('(hover: none), (pointer: coarse)').matches
 
+// For scrollIntoView: no sliding for people who asked their system for less motion.
+export const scrollBehavior = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+
 // Ref for a fixed menu placed at the finger or mouse: moves it back onto the screen.
 export function keepOnScreen(el) {
   if (!el) return

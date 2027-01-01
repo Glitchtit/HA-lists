@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
-import { useLiveChanges } from '../live'
+import { announceChange, useLiveChanges } from '../live'
 import { merge } from '../merge'
 import AiJobToast from './AiJobToast'
 import ContextMenu from './ContextMenu'
-import ConfirmDialog from './ConfirmDialog'
+import ConfirmDialog, { ask } from './ConfirmDialog'
 import InlineEditLabel from './InlineEditLabel'
+import { Avatar, TAG_COLORS, TagChip, useTagColors } from './ItemList'
 import { errorText } from './notes/errorText'
+import Icon from './ui/Icon'
+import { isTouch } from '../touch'
+import { PRIORITIES, STEPS, dueColor, dueInfo, estimateText, isDone } from '../itemText'
 
 const TONES = ['formal', 'casual', 'concise', 'kind', 'firm']
-const TAG_COLORS = ['#64748b', '#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899']
 
 // Fields the user edits here before they are saved.
 const DRAFTS = ['title', 'notes', 'spiciness', 'due_at']
@@ -48,29 +51,68 @@ export default function ItemDetail(props) {
   )
 }
 
+// Shows `text`; the browser's own field lies over it and can only be seen while somebody types in it.
 // A date typed on the keyboard is saved on leaving the field: half-typed, it reads as empty.
-function DueInput({ value, onSave }) {
+function DueInput({ value, text, onSave, className }) {
   const [draft, setDraft] = useState(null) // null while nobody is editing
   const typing = useRef(false)
   return (
-    <input
-      type="datetime-local"
-      value={draft ?? value}
-      onPointerDown={() => { typing.current = false }}
-      onKeyDown={() => { typing.current = true; setDraft(cur => cur ?? value) }}
-      onChange={e => {
-        const picked = !typing.current && !e.target.validity.badInput
-        setDraft(picked ? null : e.target.value)
-        if (picked) onSave(e.target.value || null)
-      }}
-      onBlur={e => {
-        typing.current = false
-        if (e.target.validity.badInput) return
-        setDraft(null)
-        if (e.target.value !== value) onSave(e.target.value || null)
-      }}
-      className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
-    />
+    <span className={`${CONTROL} relative flex items-center has-[:focus-visible]:outline outline-2 -outline-offset-1 outline-brand-cobalt-300 ${className}`}>
+      <span aria-hidden="true" className="flex-1 min-w-0 truncate">{text}</span>
+      <Icon name="chevron-down" className="-mr-0.5 text-ink-3" />
+      <input
+        type="datetime-local"
+        value={draft ?? value}
+        onClick={e => {
+          if (isTouch()) return // opens by itself
+          try { e.currentTarget.showPicker() } catch { /* not allowed in a frame of another site */ }
+        }}
+        onPointerDown={() => { typing.current = false }}
+        onKeyDown={() => { typing.current = true; setDraft(cur => cur ?? value) }}
+        onChange={e => {
+          const picked = !typing.current && !e.target.validity.badInput
+          setDraft(picked ? null : e.target.value)
+          if (picked) onSave(e.target.value || null)
+        }}
+        onBlur={e => {
+          typing.current = false
+          if (e.target.validity.badInput) return
+          setDraft(null)
+          if (e.target.value !== value) onSave(e.target.value || null)
+        }}
+        className={`absolute inset-0 w-full h-full px-2 rounded-md bg-surface-3 outline-none ${draft === null ? 'opacity-0 cursor-pointer' : ''}`}
+      />
+    </span>
+  )
+}
+
+// A control of a property row: looks like text until the mouse is on it.
+const CONTROL = 'flex-1 min-w-0 h-7 touch:h-11 px-2 -mr-2 rounded-md bg-transparent md:hover:bg-surface-3'
+const QUIET = 'btn !font-normal text-ink-3 !px-2 -mr-2'
+
+function Prop({ icon, label, as: As = 'label', children }) {
+  return (
+    <As className="flex items-center min-h-8 touch:min-h-12 touch:text-[15px]">
+      <span className="shrink-0 w-[104px] touch:w-[116px] flex items-center gap-2 text-ink-3"><Icon name={icon} /> {label}</span>
+      {children}
+    </As>
+  )
+}
+
+function Section({ title, count, actions, children }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <section className="pt-3">
+      <div className="flex items-center justify-between min-h-8">
+        <button onClick={() => setOpen(v => !v)} aria-expanded={open} className="flex items-center gap-2 h-7 touch:h-11 pr-2 rounded-md font-semibold touch:text-[15px] hover:bg-surface-3">
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} className="text-ink-4" />
+          {title}
+          {count && <span className="font-normal text-ink-3 tabular-nums">{count}</span>}
+        </button>
+        {open && <div className="flex items-center gap-1">{actions}</div>}
+      </div>
+      {open && children}
+    </section>
   )
 }
 
@@ -80,11 +122,12 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
   const [newSub, setNewSub] = useState('')
   const [newTag, setNewTag] = useState('')
   const [aiBusy, setAiBusy] = useState(null)
-  const [aiError, setAiError] = useState(null)
+  const [aiError, setAiError] = useState(null) // { kind, text }: shown where it was asked for
   const [tone, setTone] = useState('formal')
   const [menu, setMenu] = useState(null)           // { kind: 'subtask'|'tag', id|name, x, y }
   const [confirm, setConfirm] = useState(null)
   const [editingSubId, setEditingSubId] = useState(null)
+  const tagColors = useTagColors()
   const itemRef = useRef(null)
   itemRef.current = item
   const savedRef = useRef(null) // the item as the server last had it
@@ -141,9 +184,9 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
 
   if (!itemId || !item) {
     return (
-      <aside className={`${itemId ? 'flex w-full' : 'hidden lg:flex'} lg:w-96 border-l border-line-1 items-center justify-center text-ink-4`}>
+      <div className="h-full flex items-center justify-center p-4 text-ink-4">
         {itemId ? 'Loading…' : 'Select an item to see details.'}
-      </aside>
+      </div>
     )
   }
 
@@ -239,7 +282,7 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
       const { task_id } = await api.aiBreakdown(item.id, item.spiciness)
       onBreakdown({ taskId: task_id, itemId: item.id, title: item.title, running: true })
     } catch (e) {
-      setAiError(errorText(e))
+      setAiError({ kind: 'breakdown', text: errorText(e) })
     } finally {
       setAiBusy(null)
     }
@@ -252,26 +295,26 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
       edit({ estimate_min: r.estimate_min, estimate_max: r.estimate_max })
       onChange?.()
     } catch (e) {
-      setAiError(errorText(e))
+      setAiError({ kind: 'estimate', text: errorText(e) })
     } finally {
       setAiBusy(null)
     }
   }
 
   async function runFormalize() {
-    if (!item.notes?.trim()) { setAiError('Nothing to formalize — notes are empty'); return }
+    if (!item.notes?.trim()) { setAiError({ kind: 'formalize', text: 'Nothing to formalize: the notes are empty' }); return }
     setAiError(null); setAiBusy('formalize')
     try {
       const r = await api.aiFormalize(item.notes, tone)
       const now = await api.getItem(item.id)
       if (itemRef.current.notes !== item.notes || now.notes !== item.notes) {
-        setAiError('The notes changed while they were being formalized. Try again.')
+        setAiError({ kind: 'formalize', text: 'The notes changed while they were being formalized. Try again.' })
         return
       }
       edit({ notes: r.text })
       await patch({ notes: r.text })
     } catch (e) {
-      setAiError(errorText(e))
+      setAiError({ kind: 'formalize', text: errorText(e) })
     } finally {
       setAiBusy(null)
     }
@@ -307,7 +350,7 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
   }
 
   async function renameTag(name) {
-    const fresh = window.prompt(`Rename tag "${name}" to:`, name)
+    const fresh = await ask({ title: `Rename tag “${name}”`, value: name, confirmLabel: 'Rename' })
     if (!fresh || fresh.trim() === '' || fresh === name) return
     const tags = await api.getTags()
     const tag = tags.find(t => t.name === name)
@@ -330,209 +373,244 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
     const tag = tags.find(t => t.name === name)
     if (!tag) return
     await api.updateTag(tag.id, { color })
+    announceChange()
   }
 
   const menuSubtask = menu?.kind === 'subtask' ? subtasks.find(s => s.id === menu.id) : null
   const subtaskMenuItems = menuSubtask ? [
-    { label: 'Rename', icon: '✏️', onClick: () => setEditingSubId(menuSubtask.id) },
+    { label: 'Rename', icon: 'edit', onClick: () => setEditingSubId(menuSubtask.id) },
     {
-      label: menuSubtask.status === 'completed' ? 'Reopen' : 'Complete', icon: '✔️',
+      label: menuSubtask.status === 'completed' ? 'Reopen' : 'Complete', icon: menuSubtask.status === 'completed' ? 'undo' : 'check',
       onClick: () => toggleSub(menuSubtask),
     },
     { separator: true },
-    { label: 'Delete', icon: '🗑️', danger: true, onClick: () => deleteSubtaskConfirm(menuSubtask) },
+    { label: 'Delete', icon: 'trash', danger: true, onClick: () => deleteSubtaskConfirm(menuSubtask) },
   ] : []
 
   const tagMenuItems = menu?.kind === 'tag' ? [
-    { label: 'Rename', icon: '✏️', onClick: () => renameTag(menu.name) },
+    { label: 'Rename', icon: 'edit', onClick: () => renameTag(menu.name) },
     {
-      label: 'Change color', icon: '🎨',
-      children: TAG_COLORS.map(c => ({
-        label: '●', onClick: () => recolorTag(menu.name, c),
+      label: 'Change color', icon: 'tag',
+      children: Object.entries(TAG_COLORS).map(([label, c]) => ({
+        label,
+        icon: <span className="inline-block w-3 h-3 rounded-full align-middle" style={{ background: c }} />,
+        onClick: () => recolorTag(menu.name, c),
       })),
     },
-    { label: 'Detach from item', icon: '⊖', onClick: () => removeTag(menu.name) },
+    { label: 'Detach from item', icon: 'close', onClick: () => removeTag(menu.name) },
     { separator: true },
-    { label: 'Delete tag globally', icon: '🗑️', danger: true, onClick: () => deleteTagGlobally(menu.name) },
+    { label: 'Delete tag globally', icon: 'trash', danger: true, onClick: () => deleteTagGlobally(menu.name) },
   ] : []
 
+  const due = dueInfo(item.due_at)
+  const dueValue = !item.due_at ? '' : item.due_at.length === 10 ? `${item.due_at}T00:00` : item.due_at.slice(0, 16)
+  const assignee = item.assigned_to && (persons.find(p => p.entity_id === item.assigned_to)?.name || item.assigned_to.replace('person.', ''))
+  const estimate = estimateText(item)
+  const aiErrorOf = kind => aiError?.kind === kind && <div role="alert" className="py-1 text-semantic-danger">{aiError.text}</div>
+
   return (
-    <aside className="w-full lg:w-96 bg-surface-1 border-l border-line-1 overflow-y-auto">
-      <div className="p-4 max-md:py-1 border-b border-line-1 flex items-start touch:items-center gap-2">
-        <input
-          value={item.title}
-          onChange={e => edit({ title: e.target.value })}
-          onBlur={() => commit('title')}
-          className="flex-1 min-w-0 bg-transparent text-lg font-semibold outline-none"
-        />
-        {onClose && (
-          <button onClick={onClose} aria-label="Close" className="touch:w-11 touch:h-11 touch:-mr-2 text-ink-4 hover:text-white lg:hidden">✕</button>
-        )}
+    <div className="h-full min-h-0 overflow-y-auto px-4 pt-2.5 pb-6">
+      <div className="flex items-start mb-2.5 -ml-1 touch:-ml-3">
+        <label className="flex items-center justify-center shrink-0 w-6 h-6 touch:w-11 touch:h-11 cursor-pointer">
+          <input
+            type="checkbox"
+            aria-label={`Done: ${item.title}`}
+            className="touch:!w-5 touch:!h-5"
+            checked={isDone(item)}
+            onChange={() => save(async () => accept(await (isDone(itemRef.current) ? api.reopenItem : api.completeItem)(item.id)))}
+          />
+        </label>
+        {/* The hidden copy of the text makes the field as high as its lines. */}
+        <div className="flex-1 min-w-0 grid py-px touch:py-2.5 text-[15px] leading-[22px] touch:text-base touch:leading-6 font-semibold [&>*]:[grid-area:1/1] [&>*]:px-1 [&>*]:break-words">
+          <span aria-hidden="true" className="invisible min-w-0 whitespace-pre-wrap">{item.title}{'\u200b'}</span>
+          <textarea
+            rows={1}
+            value={item.title}
+            aria-label="Title"
+            onChange={e => edit({ title: e.target.value.replace(/\s*\n\s*/g, ' ') })}
+            onKeyDown={e => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              e.currentTarget.blur() // saves
+            }}
+            onBlur={() => commit('title')}
+            className="w-full min-w-0 bg-transparent rounded resize-none overflow-hidden"
+          />
+        </div>
       </div>
 
-      <div className="p-4 space-y-4">
-        <label className="block">
-          <span className="text-xs uppercase text-ink-3">Notes</span>
-          <textarea
-            value={item.notes || ''}
-            onChange={e => edit({ notes: e.target.value })}
-            onBlur={() => commit('notes')}
-            rows={4}
-            className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
-          />
-        </label>
-
-        <label className="block">
-          <span className="text-xs uppercase text-ink-3">
-            Spiciness {'🌶️'.repeat(item.spiciness)}
-          </span>
-          <input
-            type="range"
-            min={1}
-            max={5}
-            value={item.spiciness}
-            onChange={e => edit({ spiciness: Number(e.target.value) })}
-            onKeyUp={() => commit('spiciness')}
-            onMouseUp={() => commit('spiciness')}
-            onTouchEnd={() => commit('spiciness')}
-            className="w-full spice"
-          />
-        </label>
-
-        <label className="block">
-          <span className="text-xs uppercase text-ink-3">Assigned to</span>
+      <Prop icon="person" label="Assignee">
+        <span className="relative flex-1 min-w-0 flex items-center">
+          {assignee && <span className="absolute left-2 flex pointer-events-none"><Avatar name={assignee} /></span>}
           <select
             value={item.assigned_to || ''}
             onChange={e => patch({ assigned_to: e.target.value || null })}
-            className="mt-1 w-full px-2 py-1 bg-surface-2 border border-line-1 rounded text-sm"
+            className={`${CONTROL} ${assignee ? 'pl-8' : 'text-ink-4'}`}
           >
-            <option value="">— Anyone —</option>
+            <option value="">Anyone</option>
+            {assignee && !persons.some(p => p.entity_id === item.assigned_to) && <option value={item.assigned_to}>{assignee}</option>}
             {persons.map(p => (
               <option key={p.entity_id} value={p.entity_id}>{p.name}</option>
             ))}
           </select>
-        </label>
+        </span>
+      </Prop>
 
-        <label className="block">
-          <span className="text-xs uppercase text-ink-3">Due</span>
-          <DueInput
-            value={!item.due_at ? '' : item.due_at.length === 10 ? `${item.due_at}T00:00` : item.due_at.slice(0, 16)}
-            onSave={due_at => { edit({ due_at }); commit('due_at') }}
-          />
-        </label>
+      <Prop icon="calendar-today" label="Due">
+        <DueInput
+          value={dueValue}
+          text={!due ? 'None' : dueValue.endsWith('T00:00') ? due.label : `${due.label}, ${dueValue.slice(11)}`}
+          onSave={due_at => { edit({ due_at }); commit('due_at') }}
+          className={!due ? 'text-ink-4' : isDone(item) ? '' : dueColor(due.days)}
+        />
+      </Prop>
 
-        <div>
-          <span className="text-xs uppercase text-ink-3">Tags</span>
-          <div className="flex flex-wrap gap-1 mt-1 mb-2">
-            {(item.tags || []).map(t => (
-              <span
-                key={t}
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ kind: 'tag', name: t, x: e.clientX, y: e.clientY }) }}
-                className="long-press inline-flex items-center gap-1 px-2 py-0.5 touch:py-0 touch:pr-0 touch:text-sm bg-surface-2 border border-line-1 rounded text-xs cursor-context-menu"
-              >
-                #{t}
-                <button onClick={() => removeTag(t)} aria-label={`Remove tag ${t}`} className="text-ink-4 hover:text-white">×</button>
-              </span>
-            ))}
-          </div>
-          <form onSubmit={addTag} className="flex gap-1">
+      <Prop icon="flag" label="Priority">
+        <select
+          value={item.priority}
+          onChange={e => patch({ priority: Number(e.target.value) })}
+          className={`${CONTROL} ${item.priority === 3 ? 'text-brand-orange-300' : item.priority ? '' : 'text-ink-4'}`}
+        >
+          {PRIORITIES.map((label, n) => <option key={n} value={n}>{label}</option>)}
+          {!PRIORITIES[item.priority] && <option value={item.priority}>{item.priority}</option>}
+        </select>
+      </Prop>
+
+      <Prop icon="clock" label="Estimate" as="div">
+        <span className={`flex-1 min-w-0 pl-2 tabular-nums ${estimate ? '' : 'text-ink-4'}`}>{estimate || 'None'}</span>
+        <button onClick={runEstimate} disabled={aiBusy === 'estimate'} className={QUIET} title="AI time estimate">
+          <Icon name="ai" className="text-brand-orange-400" /> {estimate ? 'Re-estimate' : 'Estimate'}
+        </button>
+      </Prop>
+      {aiErrorOf('estimate')}
+
+      <Prop icon="heat" label="Spiciness" as="div">
+        <div className="seg flex-1 ml-2" role="group" aria-label="Spiciness">
+          {STEPS.map((step, i) => (
+            <button
+              key={step}
+              aria-pressed={item.spiciness === i + 1}
+              aria-label={`Spiciness ${i + 1}: ${step}`}
+              title={`Spiciness ${i + 1}: ${step}`}
+              onClick={() => { edit({ spiciness: i + 1 }); commit('spiciness') }}
+              className="flex-1 !px-0"
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      </Prop>
+
+      <Prop icon="tag" label="Tags" as="div">
+        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5 pl-2 py-[5px]">
+          {(item.tags || []).map(t => (
+            <TagChip
+              key={t}
+              name={t}
+              color={tagColors[t]}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ kind: 'tag', name: t, x: e.clientX, y: e.clientY }) }}
+              className="long-press max-w-full !h-[22px] !pr-0 touch:!h-9 touch:text-sm cursor-context-menu"
+            >
+              <button onClick={() => removeTag(t)} aria-label={`Remove tag ${t}`} className="inline-flex items-center justify-center shrink-0 w-[22px] h-[22px] touch:w-9 rounded hover:text-white"><Icon name="close" size={12} /></button>
+            </TagChip>
+          ))}
+          <form onSubmit={addTag} className="flex-1 min-w-16">
             <input
               value={newTag}
               onChange={e => setNewTag(e.target.value)}
-              placeholder="new tag"
-              className="flex-1 px-2 py-1 text-sm bg-surface-2 border border-line-1 rounded"
+              aria-label="Add tag"
+              placeholder="Add tag"
+              className="w-full h-7 touch:h-11 px-1 -ml-1 rounded bg-transparent"
             />
-            <button className="px-2 text-sm bg-surface-3 rounded hover:bg-surface-4">Add</button>
           </form>
         </div>
+      </Prop>
 
-        <div>
-          <span className="text-xs uppercase text-ink-3">Subtasks</span>
-          <div className="mt-1 mb-2 flex flex-wrap items-center gap-1 text-xs">
-            <button
-              onClick={runBreakdown}
-              disabled={aiBusy === 'breakdown' || breakingDown}
-              className="px-2 py-1 bg-brand-orange rounded hover:bg-brand-orange-400 disabled:opacity-50"
-              title="AI breakdown into subtasks at current spiciness"
+      <Section title="Subtasks" count={subtasks.length > 0 && `${subtasks.filter(s => s.status === 'completed').length}/${subtasks.length}`}>
+        <button
+          onClick={runBreakdown}
+          disabled={aiBusy === 'breakdown' || breakingDown}
+          className="btn btn-ai w-full min-h-8 mt-1 mb-2 !font-semibold"
+          title="AI breakdown into subtasks at current spiciness"
+        >
+          <Icon name="breakdown" /> Break down into {STEPS[item.spiciness - 1]}
+        </button>
+        {aiErrorOf('breakdown')}
+        <ul>
+          {subtasks.map(st => (
+            <li
+              key={st.id}
+              className="long-press flex items-center gap-1 -ml-1 touch:-ml-3 min-h-7 touch:min-h-11 touch:text-[15px]"
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ kind: 'subtask', id: st.id, x: e.clientX, y: e.clientY }) }}
             >
-              🪄 Break down ({'🌶️'.repeat(item.spiciness)})
-            </button>
-            <button
-              onClick={runEstimate}
-              disabled={aiBusy === 'estimate'}
-              className="px-2 py-1 bg-surface-3 rounded hover:bg-surface-4 disabled:opacity-50"
-              title="AI time estimate"
-            >
-              ⏱️ Estimate
-              {typeof item.estimate_min === 'number' && (
-                <span className="ml-1 text-ink-2">
-                  ({item.estimate_min}–{item.estimate_max}m)
-                </span>
-              )}
-            </button>
-            <select
-              value={tone}
-              onChange={e => setTone(e.target.value)}
-              className="px-1 py-1 bg-surface-2 border border-line-1 rounded"
-              title="Tone for formalize"
-            >
-              {TONES.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <button
-              onClick={runFormalize}
-              disabled={aiBusy === 'formalize'}
-              className="px-2 py-1 bg-surface-3 rounded hover:bg-surface-4 disabled:opacity-50"
-              title="Rewrite notes in chosen tone"
-            >
-              ✏️ Formalize notes
-            </button>
-          </div>
-          {aiError && <div className="mb-2 text-xs text-semantic-danger">{aiError}</div>}
-          <ul className="mt-1 space-y-1">
-            {subtasks.map(st => (
-              <li
-                key={st.id}
-                className="long-press flex items-center gap-2 touch:gap-3 touch:min-h-11 text-sm"
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ kind: 'subtask', id: st.id, x: e.clientX, y: e.clientY }) }}
-              >
+              <label className="flex items-center justify-center shrink-0 w-6 h-6 touch:w-11 touch:h-11 cursor-pointer">
                 <input
                   type="checkbox"
                   aria-label={`Done: ${st.title}`}
-                  className="touch:shrink-0 touch:w-5 touch:h-5"
+                  className="touch:!w-5 touch:!h-5"
                   checked={st.status === 'completed'}
                   onChange={() => toggleSub(st)}
                 />
-                {editingSubId === st.id ? (
-                  <InlineEditLabel
-                    value={st.title}
-                    editing
-                    onCommit={async (title) => {
-                      await api.updateSubtask(st.id, { title })
-                      setEditingSubId(null)
-                      setSubtasks(await api.getSubtasks(item.id))
-                    }}
-                    onCancel={() => setEditingSubId(null)}
-                  />
-                ) : (
-                  <span className={st.status === 'completed' ? 'line-through text-ink-4' : ''}>
-                    {st.title}
-                  </span>
-                )}
-                {st.ai_generated && <span title="AI-generated" className="text-xs text-brand-orange-300">✨</span>}
-              </li>
-            ))}
-          </ul>
-          <form onSubmit={addSubtask} className="flex gap-1 mt-2">
-            <input
-              value={newSub}
-              onChange={e => setNewSub(e.target.value)}
-              placeholder="Add subtask…"
-              className="flex-1 px-2 py-1 text-sm bg-surface-2 border border-line-1 rounded"
-            />
-            <button className="px-2 text-sm bg-surface-3 rounded hover:bg-surface-4">Add</button>
-          </form>
-        </div>
-      </div>
+              </label>
+              {editingSubId === st.id ? (
+                <InlineEditLabel
+                  value={st.title}
+                  editing
+                  onCommit={async (title) => {
+                    await api.updateSubtask(st.id, { title })
+                    setEditingSubId(null)
+                    setSubtasks(await api.getSubtasks(item.id))
+                  }}
+                  onCancel={() => setEditingSubId(null)}
+                />
+              ) : (
+                <span className={`min-w-0 break-words ${st.status === 'completed' ? 'line-through text-ink-4' : ''}`}>
+                  {st.title}
+                </span>
+              )}
+              {st.ai_generated && <span role="img" aria-label="AI-generated" title="AI-generated" className="shrink-0 ml-1 text-ink-4"><Icon name="ai" size={12} /></span>}
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={addSubtask} className="mt-2">
+          <input
+            value={newSub}
+            onChange={e => setNewSub(e.target.value)}
+            aria-label="Add a subtask"
+            placeholder="Add a subtask"
+            className="field w-full touch:h-11"
+          />
+        </form>
+      </Section>
+
+      <Section
+        title="Notes"
+        actions={<>
+          <select
+            value={tone}
+            onChange={e => setTone(e.target.value)}
+            className="h-7 touch:h-11 pl-2 rounded-md bg-transparent text-ink-3 hover:bg-surface-3"
+            title="Tone for formalize"
+            aria-label="Tone for formalize"
+          >
+            {TONES.map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+          </select>
+          <button onClick={runFormalize} disabled={aiBusy === 'formalize'} className={QUIET} title="Rewrite notes in chosen tone">
+            <Icon name="ai" className="text-brand-orange-400" /> Formalize
+          </button>
+        </>}
+      >
+        {aiErrorOf('formalize')}
+        <textarea
+          value={item.notes || ''}
+          aria-label="Notes"
+          placeholder="Add notes"
+          onChange={e => edit({ notes: e.target.value })}
+          onBlur={() => commit('notes')}
+          rows={4}
+          className="field block w-full mt-1 resize-y"
+        />
+      </Section>
 
       <ContextMenu
         open={!!menu}
@@ -551,6 +629,6 @@ function Panel({ itemId, persons, onChange, onError, onClose, reloadRef, breakin
         onConfirm={confirm?.onConfirm}
         onCancel={() => setConfirm(null)}
       />
-    </aside>
+    </div>
   )
 }

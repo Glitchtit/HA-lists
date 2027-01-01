@@ -52,7 +52,7 @@ export default function InlineEditLabel({
       }}
       onClick={(e) => e.stopPropagation()}
       placeholder={placeholder}
-      className={inputClassName || 'px-1 py-0 bg-surface-3 border border-brand-cobalt rounded outline-none text-sm'}
+      className={inputClassName || 'flex-1 min-w-0 -ml-1 px-1 bg-surface-3 rounded outline-none ring-1 ring-brand-cobalt-300'}
     />
   )
 }

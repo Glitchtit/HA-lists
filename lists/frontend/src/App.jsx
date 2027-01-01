@@ -5,19 +5,23 @@ import * as api from './api'
 import { announceChange, useLiveChanges, useLiveConnection } from './live'
 import useUndo from './useUndo'
 import useEscape from './useEscape'
-import Sidebar from './components/Sidebar'
+import Sidebar, { KINDS } from './components/Sidebar'
 import ItemList from './components/ItemList'
 import ItemDetail from './components/ItemDetail'
 import CompileDialog from './components/CompileDialog'
+import { AskDialog, ask } from './components/ConfirmDialog'
 import NoteEditor from './components/notes/NoteEditor'
 import { createNoteDoc } from './components/notes/noteDoc'
+import { scrollBehavior } from './touch'
 import { errorText } from './components/notes/errorText'
 import AiChatPanel from './components/notes/AiChatPanel'
-import NoteToolbar from './components/notes/NoteToolbar'
 import NotesRightPane from './components/notes/NotesRightPane'
 import NoteGraph from './components/notes/NoteGraph'
 import NoteTemplatePicker from './components/notes/NoteTemplatePicker'
 import TabBar from './components/TabBar'
+import RightPane from './components/RightPane'
+import Icon, { EntityIcon } from './components/ui/Icon'
+import ViewHeader, { ViewContext } from './components/ui/ViewHeader'
 import HotkeysModal from './components/HotkeysModal'
 import WorkspacesModal from './components/WorkspacesModal'
 import CustomCSSModal, { applyStoredCSS } from './components/CustomCSSModal'
@@ -28,19 +32,36 @@ import TableGrid from './components/tables/TableGrid.jsx'
 import CommandPalette from './components/search/CommandPalette.jsx'
 import WhatsNewModal from './components/WhatsNewModal'
 
+// A view preference that is remembered: [on, setOn].
+function useStoredFlag(key) {
+  const [on, setOn] = useState(() => {
+    try { return localStorage.getItem(key) === '1' } catch { return false }
+  })
+  return [on, (next) => {
+    try { localStorage.setItem(key, next ? '1' : '0') } catch {}
+    setOn(next)
+  }]
+}
+
+// Below this width the right pane covers the view (lg: in RightPane).
+const isNarrow = () => window.innerWidth < 1024
+
 export default function App() {
   const [folders, setFolders] = useState([])
   const [lists, setLists] = useState([])
   const [notes, setNotes] = useState([])
   const [boards, setBoards] = useState([])
   const [tables, setTables] = useState([])
-  const [items, setItems] = useState([])
+  const [loadedItems, setLoadedItems] = useState(null) // { listId, items }
+  const [openCounts, setOpenCounts] = useState({}) // list id → open items
   const [persons, setPersons] = useState([])
   const [activeEntity, setActiveEntity] = useState(null) // {kind:'list'|'note'|'board'|'table', id}
   const [activeItemId, setActiveItemId] = useState(null)
   const [loadedNote, setActiveNote] = useState(null)
   // Null while a note loads, so the previous one is never shown (or edited) in its place.
   const activeNote = activeEntity?.kind === 'note' && loadedNote?.id === activeEntity.id ? loadedNote : null
+  const items = activeEntity?.kind === 'list' && loadedItems?.listId === activeEntity.id ? loadedItems.items : null // null while they load
+  const [failed, setFailed] = useState(null) // why the list or note that is open could not be loaded
   // Messages by kind: 'action' goes away with the next success or view, 'load'
   // with the next load, 'note-1' and the like when that text has been saved.
   const [errors, setErrors] = useState({})
@@ -67,10 +88,11 @@ export default function App() {
   const [statsOpen, setStatsOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false) // phones: the sidebar over what is open
-  const [notePaneOpen, setNotePaneOpen] = useState(false)
-  const [showArchived, setShowArchived] = useState(() => {
-    try { return localStorage.getItem('lists_show_archived') === '1' } catch { return false }
-  })
+  const [notePaneOpen, setNotePaneOpen] = useState(false) // narrow screens only
+  const [paneHidden, setPaneHidden] = useStoredFlag('lists_right_hidden') // the details; the chat opens over that
+  const [sidebarHidden, setSidebarHidden] = useStoredFlag('lists_sidebar_hidden')
+  const [adding, setAdding] = useState(null) // the add form in the sidebar: { kind, at }, `at` 'top', 'unfiled' or a folder id
+  const [showArchived, setShowArchived] = useStoredFlag('lists_show_archived')
 
   // Apply user CSS once on mount; survives across sessions.
   useEffect(() => { applyStoredCSS() }, [])
@@ -107,13 +129,14 @@ export default function App() {
   async function loadTopLevel() {
     const openTabs = tabsRef.current // only what was open before asking can turn out to be deleted
     try {
-      const [f, l, n, b, t, p] = await Promise.all([
+      const [f, l, n, b, t, p, open] = await Promise.all([
         api.getFolders(true),
         api.getLists({ include_archived: true }),
         api.getNotes({ archived: true }),
         api.listBoards({ archived: true }),
         api.listTables({ archived: true }),
         api.getPersons(),
+        api.getItems({ status: 'open' }),
       ])
       setFolders(f)
       setLists(l)
@@ -121,6 +144,7 @@ export default function App() {
       setBoards(b)
       setTables(t)
       setPersons(p)
+      setOpenCounts(open.reduce((n, i) => ({ ...n, [i.list_id]: (n[i.list_id] || 0) + 1 }), {}))
       setError(null, 'load')
       const rows = { list: l, note: n, board: b, table: t }
       closeDeleted(openTabs.filter((tab) => !rows[tab.kind].some((row) => row.id === tab.id)))
@@ -139,11 +163,15 @@ export default function App() {
   const isOpen = (kind, id) => activeRef.current?.kind === kind && activeRef.current.id === id
 
   async function loadItems(listId) {
-    if (!listId) { setItems([]); return }
+    if (!listId) return
     try {
       const loaded = await api.getItems({ list_id: listId })
-      if (isOpen('list', listId)) setItems(loaded)
+      setOpenCounts((cur) => ({ ...cur, [listId]: loaded.filter((i) => i.status === 'open').length }))
+      if (!isOpen('list', listId)) return
+      setLoadedItems({ listId, items: loaded })
+      setFailed(null)
     } catch (e) {
+      if (isOpen('list', listId)) setFailed(errorText(e))
       setError(errorText(e), 'load')
     }
   }
@@ -168,7 +196,7 @@ export default function App() {
       setError(null)
     } catch (e) {
       if (e.response?.status === 404) closeDeleted([{ kind: 'note', id }])
-      else if (isOpen('note', id)) setError(errorText(e))
+      else if (isOpen('note', id)) { setError(errorText(e)); setFailed(errorText(e)) }
       // Text that was never saved must stay in reach.
       const doc = noteDocsRef.current.get(id)
       if (doc && isOpen('note', id)) setActiveNote(notes.find((n) => n.id === id) || { id, title: '', body: doc.getDraft() })
@@ -264,24 +292,18 @@ export default function App() {
 
   useEffect(() => { loadTopLevel() }, [])
 
-  function toggleShowArchived() {
-    setShowArchived((v) => {
-      try { localStorage.setItem('lists_show_archived', v ? '0' : '1') } catch {}
-      return !v
-    })
-  }
   const visible = (rows) => (showArchived ? rows : rows.filter((r) => !r.archived))
   // Archived lists stay out of "move to" / "extract to" pickers.
   const liveLists = lists.filter((l) => !l.archived)
 
   useEffect(() => {
     setError(null)
-    if (!activeEntity) { setItems([]); setActiveNote(null); return }
+    setFailed(null)
+    if (!activeEntity) { setActiveNote(null); return }
     if (activeEntity.kind === 'list') {
       setActiveNote(null)
       loadItems(activeEntity.id)
     } else if (activeEntity.kind === 'note') {
-      setItems([])
       setActiveItemId(null)
       loadNote(activeEntity.id)
     }
@@ -311,15 +333,29 @@ export default function App() {
     setTimeout(() => setToast(null), 3000)
   }
 
+  // Narrow screens: the right pane covers what is being opened.
+  function uncoverView() {
+    if (!isNarrow()) return
+    setChatOpen((v) => v && false)
+    setNotePaneOpen(false)
+  }
+
   // For what the side menu opens.
   function openFromMenu(entity) {
     setActiveEntity(entity)
     setMenuOpen(false)
+    uncoverView()
+  }
+
+  function showDetails() {
+    setChatOpen((v) => v && false)
+    setPaneHidden(false)
   }
 
   function onSelect({ kind, id, itemId = null }) {
     openFromMenu({ kind, id })
     setActiveItemId(itemId)
+    if (itemId) showDetails()
   }
 
   // ── Note handlers ─────────────────────────────────────────────────────────
@@ -351,12 +387,12 @@ export default function App() {
             .replace(/-+/g, '-')
           setTimeout(() => {
             const target = document.querySelector(`.note-preview [data-heading-slug="${CSS.escape(slug)}"]`)
-            if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            if (target && target.scrollIntoView) target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
           }, 250)
         }
         return
       }
-      if (window.confirm(`Create note "${title}"?`)) {
+      if (await ask({ title: `Create note “${title}”?`, confirmLabel: 'Create' })) {
         const n = await api.createNote({ title, body: '', folder_id: activeNote?.folder_id ?? null })
         await loadTopLevel()
         setActiveEntity({ kind: 'note', id: n.id })
@@ -398,9 +434,6 @@ export default function App() {
     await activeDoc()?.flush() // tells when it can't
     await api.history.settle()
   }
-
-  // On phones the chat and the side pane cover the note they open.
-  const closeOnPhone = (setOpen) => { if (window.innerWidth < 768) setOpen(false) }
 
   async function openDailyNote(date) {
     try {
@@ -464,7 +497,7 @@ export default function App() {
       pick = others[Math.floor(Math.random() * others.length)]
     }
     openFromMenu({ kind: 'note', id: pick.id })
-    flashToast(`🎲 ${pick.title || 'Untitled note'}`)
+    flashToast(`Random note: ${pick.title || 'Untitled note'}`)
   }
 
   // ── Keyboard shortcuts (Ctrl+N new note, Ctrl+Enter toggle view/split, Ctrl+Alt+T daily note) ──
@@ -486,7 +519,7 @@ export default function App() {
           try {
             const n = await api.createNote({ title: 'Untitled note', body: '', folder_id: folderId })
             await loadTopLevel()
-            setActiveEntity({ kind: 'note', id: n.id })
+            openFromMenu({ kind: 'note', id: n.id })
           } catch (err) {
             setError(errorText(err))
           }
@@ -522,205 +555,251 @@ export default function App() {
 
   useEscape((e) => {
     if (!e.defaultPrevented) setMenuOpen(false) // Escape may have ended a rename instead
-    setHotkeysOpen(false)
-    setWorkspacesOpen(false)
-    setCssOpen(false)
-    setStatsOpen(false)
-    setCalendarOpen(false)
   })
 
   const error = [...new Set(Object.values(errors).filter(Boolean))].join('\n')
 
-  const openRow = { list: lists, note: notes, board: boards, table: tables }[activeEntity?.kind]?.find((r) => r.id === activeEntity.id)
+  const rows = { list: lists, note: notes, board: boards, table: tables }
+  const kind = activeEntity?.kind
+  const openRow = rows[kind]?.find((r) => r.id === activeEntity.id)
+  const viewName = kind === 'graph' ? 'Note graph' : openRow ? openRow.name || openRow.title || 'Untitled' : ''
+  const recentRows = recent
+    .map((r) => ({ kind: r.kind, entity: rows[r.kind]?.find((row) => row.id === r.id && !row.archived) }))
+    .filter((r) => r.entity)
 
-  const ICONS = { list: '📋', note: '📝', board: '🧩', table: '🧮' }
-  const openTask = activeEntity?.kind === 'list' && items.find((i) => i.id === activeItemId && i.list_id === activeEntity.id)
+  const openTask = items?.find((i) => i.id === activeItemId)
   const chatContext = openRow ? {
-    kind: activeEntity.kind,
+    kind,
     id: openRow.id,
-    label: `${openRow.icon || ICONS[activeEntity.kind]} ${openRow.name || openRow.title || 'Untitled'}${openTask ? ` › ${openTask.title}` : ''}`,
+    icon: openRow.icon,
+    label: openTask ? `${viewName} › ${openTask.title}` : viewName,
     taskId: openTask?.id,
   } : null
   const toggleChat = () => { setChatOpen((v) => !v); setMenuOpen(false) }
 
+  // The right pane beside the view, and over it on narrow screens.
+  const hasDetails = kind === 'list' || kind === 'note'
+  const paneVisible = !!chatOpen || (hasDetails && !paneHidden)
+  const paneCovers = !!chatOpen || (kind === 'list' ? !!activeItemId : kind === 'note' && notePaneOpen)
+
+  function hidePane() {
+    setChatOpen((v) => v && false)
+    if (hasDetails) setPaneHidden(true)
+  }
+  function showPane() {
+    if (!hasDetails) setChatOpen(true)
+    else if (isNarrow()) setNotePaneOpen(true)
+    else setPaneHidden(false)
+  }
+  function paneBack() {
+    if (chatOpen) setChatOpen(false)
+    else if (kind === 'list') setActiveItemId(null)
+    else setNotePaneOpen(false)
+  }
+
   return (
-    <div className="relative h-full flex flex-col md:flex-row">
+    <ViewContext.Provider value={{ folder: folders.find((f) => f.id === openRow?.folder_id)?.name, name: viewName }}>
+    <div className="relative h-full flex flex-col">
       {/* Phones only: the sidebar opens below this bar. */}
-      <header className="md:hidden shrink-0 h-12 flex items-center gap-1 px-1 border-b border-line-1 bg-surface-2">
+      <header className="md:hidden shrink-0 h-14 flex items-center px-1.5 bg-surface-1">
         {activeEntity && (
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Open menu"
             aria-expanded={menuOpen}
-            className="shrink-0 w-11 h-11 text-xl text-ink-2 rounded-lg"
+            className="ib w-11 h-11 text-ink-1"
           >
-            ☰
+            <Icon name="menu" size={20} />
           </button>
         )}
-        <div className={`flex-1 min-w-0 truncate font-semibold font-display tracking-tight ${activeEntity ? '' : 'pl-3'}`}>
-          {!activeEntity ? 'Lists' : activeEntity.kind === 'graph' ? '🕸️ Note graph' : openRow && `${openRow.icon || ICONS[activeEntity.kind]} ${openRow.name || openRow.title || 'Untitled'}`}
+        <div className={`flex-1 min-w-0 truncate text-[17px] leading-6 font-semibold ${activeEntity ? 'pl-1' : 'pl-3'}`}>
+          {activeEntity ? viewName : 'Lists'}
         </div>
-        <button onClick={toggleChat} aria-label="AI chat" aria-pressed={!!chatOpen} className="shrink-0 w-11 h-11 text-lg rounded-lg">✨</button>
-        <button onClick={() => setPaletteOpen(true)} aria-label="Search" className="shrink-0 w-11 h-11 text-lg rounded-lg">🔍</button>
+        <button onClick={toggleChat} aria-label="AI chat" aria-pressed={!!chatOpen} className="ib w-11 h-11"><Icon name="chat" size={20} /></button>
+        <button onClick={() => setPaletteOpen(true)} aria-label="Search" className="ib w-11 h-11"><Icon name="search" size={20} /></button>
       </header>
       {menuOpen && activeEntity && (
-        <div className="md:hidden absolute inset-0 top-12 z-30 bg-black/60" onClick={() => setMenuOpen(false)} />
+        <div className="md:hidden absolute inset-0 top-14 z-30 bg-black/60" onClick={() => setMenuOpen(false)} />
       )}
       <WhatsNewModal />
-      <Sidebar
-        className={!activeEntity ? 'w-full' : menuOpen ? 'w-[85%] max-w-sm shadow-2xl' : 'hidden'}
-        folders={visible(folders)}
-        lists={visible(lists)}
-        notes={visible(notes)}
-        boards={visible(boards)}
-        tables={visible(tables)}
-        activeEntity={activeEntity}
-        onSelect={onSelect}
-        onRefresh={refresh}
-        onNoteRenamed={reloadActiveNote}
-        onOpenSearch={() => setPaletteOpen(true)}
-        onOpenDailyNote={openDailyNote}
-        chatOpen={!!chatOpen}
-        onToggleChat={toggleChat}
-        onOpenRandomNote={openRandomNote}
-        onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
-        onOpenWorkspaces={() => setWorkspacesOpen(true)}
-        onOpenCustomCSS={() => setCssOpen(true)}
-        onOpenStats={() => setStatsOpen(true)}
-        onOpenCalendar={() => setCalendarOpen(true)}
-        recent={recent}
-        showArchived={showArchived}
-        onToggleArchived={toggleShowArchived}
-      />
-
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <TabBar
-          tabs={tabs}
+      <AskDialog />
+      <div className="flex-1 min-h-0 flex">
+        <Sidebar
+          className={!activeEntity ? 'flex w-full' : menuOpen ? 'flex w-[85%] max-w-sm shadow-2xl' : 'hidden'}
+          collapsed={sidebarHidden}
+          onCollapse={setSidebarHidden}
+          adding={adding}
+          setAdding={setAdding}
+          folders={visible(folders)}
+          lists={visible(lists)}
+          notes={visible(notes)}
+          boards={visible(boards)}
+          tables={visible(tables)}
+          openCounts={openCounts}
           activeEntity={activeEntity}
-          lists={lists}
-          notes={notes}
-          boards={boards}
-          tables={tables}
           onSelect={onSelect}
-          onClose={closeTab}
-          onTogglePin={togglePinTab}
+          onRefresh={refresh}
+          onNoteRenamed={reloadActiveNote}
+          onOpenSearch={() => setPaletteOpen(true)}
+          onOpenDailyNote={openDailyNote}
+          chatOpen={!!chatOpen}
+          onToggleChat={toggleChat}
+          onOpenRandomNote={openRandomNote}
+          onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
+          onOpenWorkspaces={() => setWorkspacesOpen(true)}
+          onOpenCustomCSS={() => setCssOpen(true)}
+          onOpenStats={() => setStatsOpen(true)}
+          onOpenCalendar={() => setCalendarOpen(true)}
+          recent={recentRows}
+          showArchived={showArchived}
+          onToggleArchived={() => setShowArchived(!showArchived)}
         />
-        <div className="flex-1 min-h-0 flex">
 
-      {activeEntity?.kind === 'graph' ? (
-        <div className="flex-1 min-w-0 flex flex-col">
-          <div className="hidden md:block border-b border-line-1 bg-surface-1 px-4 py-2 text-sm text-ink-2">
-            🕸️ Note graph
-          </div>
-          <div className="flex-1 min-h-0">
-            <NoteGraph onSelect={(e) => setActiveEntity(e)} />
-          </div>
-        </div>
-      ) : activeEntity?.kind === 'board' ? (
-        <div className="flex-1 min-w-0 flex flex-col">
-          <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} onToast={flashToast} onTableCreated={loadTopLevel} />
-        </div>
-      ) : activeEntity?.kind === 'table' ? (
-        <TableGrid key={activeEntity.id} tableId={activeEntity.id} />
-      ) : activeEntity?.kind === 'note' ? (
-        <div className="flex-1 min-w-0 flex flex-col">
-          <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={toggleChat} onOpenPane={() => setNotePaneOpen(true)} />
-          <div className="flex-1 min-h-0" data-note-pane>
-            {!activeNote ? <div className="p-4 text-sm text-ink-4">Loading…</div> : <NoteEditor
-              key={activeNote.id}
-              note={activeNote}
-              doc={noteDocsRef.current.get(activeNote.id)}
-              mode={editorMode}
-              onModeChange={setEditorMode}
-              onChange={handleNoteChange}
-              onWikilinkClick={handleWikilinkClick}
-              onWikilinkOpenInBackground={handleWikilinkOpenInBackground}
-              onNoteSelect={(id) => setActiveEntity({ kind: 'note', id })}
-              onEmbedFetch={handleEmbedFetch}
-              onExtracted={() => { loadTopLevel(); flashToast('Extracted to new note') }}
-            />}
-          </div>
-        </div>
-      ) : (
-        <ItemList
-          list={activeList}
-          items={items.filter((i) => i.list_id === activeEntity?.id)}
-          lists={liveLists}
-          persons={persons}
-          activeItemId={activeItemId}
-          onSelectItem={(id) => {
-            if (id === null) closedRef.current.set(`task-${activeItemId}`, true) // it was deleted
-            if (id !== activeItemId) setError(null)
-            setActiveItemId(id)
-          }}
-          onRefresh={() => { loadItems(activeEntity?.id); refresh() }}
-          onCompile={activeList ? () => setCompileOpen(true) : null}
-        />
-      )}
+        <div className="relative flex-1 min-w-0 flex">
+          <main className="flex-1 min-w-0 flex flex-col">
+            <TabBar
+              tabs={tabs}
+              activeEntity={activeEntity}
+              lists={lists}
+              notes={notes}
+              boards={boards}
+              tables={tables}
+              onSelect={onSelect}
+              onClose={closeTab}
+              onTogglePin={togglePinTab}
+            >
+              <button
+                type="button"
+                onClick={showPane}
+                aria-label="Show right sidebar"
+                title="Show right sidebar"
+                className={`ib self-center ${paneVisible ? 'lg:hidden' : ''} ${kind === 'list' ? 'max-lg:hidden' : ''}`}
+              >
+                <Icon name="sidebar-right" />
+              </button>
+            </TabBar>
+            <div className="flex-1 min-h-0 flex">
+              {kind === 'graph' ? (
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <NoteGraph onSelect={(e) => setActiveEntity(e)} />
+                </div>
+              ) : kind === 'board' ? (
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <BoardView boardId={activeEntity.id} onOpenEntity={(e) => setActiveEntity(e)} onToast={flashToast} onTableCreated={loadTopLevel} />
+                </div>
+              ) : kind === 'table' ? (
+                <TableGrid key={activeEntity.id} tableId={activeEntity.id} />
+              ) : kind === 'note' ? (
+                <div className="flex-1 min-w-0 flex flex-col" data-note-pane>
+                  {!activeNote ? <><ViewHeader /><div className="px-4 md:px-6 py-2 text-ink-4">{failed ? `Could not load the note: ${failed}` : 'Loading…'}</div></> : <NoteEditor
+                    key={activeNote.id}
+                    note={activeNote}
+                    doc={noteDocsRef.current.get(activeNote.id)}
+                    mode={editorMode}
+                    onModeChange={setEditorMode}
+                    onChange={handleNoteChange}
+                    onWikilinkClick={handleWikilinkClick}
+                    onWikilinkOpenInBackground={handleWikilinkOpenInBackground}
+                    onNoteSelect={(id) => setActiveEntity({ kind: 'note', id })}
+                    onEmbedFetch={handleEmbedFetch}
+                    onExtracted={() => { loadTopLevel(); flashToast('Extracted to new note') }}
+                    onOpenPane={() => setNotePaneOpen(true)}
+                  />}
+                </div>
+              ) : kind === 'list' ? (
+                <ItemList
+                  list={activeList}
+                  items={items}
+                  failed={failed}
+                  lists={liveLists}
+                  persons={persons}
+                  activeItemId={activeItemId}
+                  onSelectItem={(id) => {
+                    if (id === null) closedRef.current.set(`task-${activeItemId}`, true) // it was deleted
+                    else showDetails()
+                    if (id !== activeItemId) setError(null)
+                    setActiveItemId(id)
+                  }}
+                  onRefresh={() => { loadItems(activeEntity?.id); refresh() }}
+                  onCompile={activeList ? () => setCompileOpen(true) : null}
+                />
+              ) : (
+                <Start
+                  recent={recentRows}
+                  onNew={(k) => { setSidebarHidden(false); setAdding({ kind: k, at: 'top' }) }}
+                  onSelect={onSelect}
+                />
+              )}
+            </div>
+          </main>
 
-      {['board', 'table', 'graph'].includes(activeEntity?.kind) ? null : activeEntity?.kind === 'note' ? (
-        <NotesRightPane
-          note={activeNote}
-          visible={notePaneOpen}
-          onVisible={setNotePaneOpen}
-          onJump={() => {
-            if (window.innerWidth >= 768) return
-            setNotePaneOpen(false)
-            if (editorMode === 'source') setEditorMode('view') // headings are only found there
-          }}
-          onSelect={(id) => { closeOnPhone(setNotePaneOpen); setActiveEntity({ kind: 'note', id }) }}
-          onTagRenamed={reloadActiveNote}
-        />
-      ) : chatOpen && !activeItemId ? null : ( // the chat takes the empty pane's place
-        <ItemDetail
-          itemId={activeItemId}
-          persons={persons}
-          onChange={() => { setError(null); loadItems(activeEntity?.id) }}
-          onError={setError}
-          onClose={() => setActiveItemId(null)}
-        />
-      )}
-      {/* Stays mounted when hidden, so changes the AI makes still show up. */}
-      {chatOpen !== null && (
-        <AiChatPanel
-          open={chatOpen}
-          context={chatContext}
-          saveNow={saveForChat}
-          onOpen={(target) => { closeOnPhone(setChatOpen); onSelect(target) }}
-          onWikilinkClick={(title, anchor) => { closeOnPhone(setChatOpen); handleWikilinkClick(title, anchor) }}
-          onEmbedFetch={handleEmbedFetch}
-          onClose={() => setChatOpen(false)}
-        />
-      )}
+          <RightPane
+            kind={kind}
+            name={viewName}
+            visible={paneVisible}
+            covering={paneCovers}
+            chatOpen={!!chatOpen}
+            onChat={setChatOpen}
+            onHide={hidePane}
+            onBack={paneBack}
+            details={kind === 'list' ? (
+              <ItemDetail
+                itemId={activeItemId}
+                persons={persons}
+                onChange={() => { setError(null); loadItems(activeEntity?.id) }}
+                onError={setError}
+                onClose={() => setActiveItemId(null)}
+              />
+            ) : kind === 'note' && (
+              <NotesRightPane
+                note={activeNote}
+                onJump={() => {
+                  if (!isNarrow()) return
+                  setNotePaneOpen(false)
+                  if (editorMode === 'source') setEditorMode('view') // headings are only found there
+                }}
+                onSelect={(id) => openFromMenu({ kind: 'note', id })}
+                onTagRenamed={reloadActiveNote}
+              />
+            )}
+            // Stays mounted when hidden, so changes the AI makes still show up.
+            chat={chatOpen !== null && (
+              <AiChatPanel
+                open={chatOpen}
+                context={chatContext}
+                saveNow={saveForChat}
+                onOpen={onSelect}
+                onWikilinkClick={(title, anchor) => { uncoverView(); handleWikilinkClick(title, anchor) }}
+                onEmbedFetch={handleEmbedFetch}
+              />
+            )}
+          />
         </div>
       </div>
 
-      {/* Above dialogs: an action confirmed in one can fail. */}
-      <div className="fixed z-[210] bottom-4 left-4 right-4 md:left-auto md:w-80 space-y-2 pointer-events-none">
+      {/* The views put their counts here (StatusItems). */}
+      <footer id="status-bar" className="hidden md:flex shrink-0 h-7 touch:h-11 items-center gap-4 pl-14 pr-3 bg-surface-0 text-xs text-ink-3 tabular-nums" />
+
+      {/* Above dialogs: an action confirmed in one can fail. Beside the right pane, and where that covers
+          the view above the chat's field; on phones above the list's add form. AiJobToast puts itself here too. */}
+      <div id="messages" className={`fixed z-[210] left-4 right-4 md:left-auto md:w-80 space-y-2 pointer-events-none ${paneVisible ? 'lg:right-[336px]' : ''} ${chatOpen ? 'bottom-52 lg:bottom-12' : 'bottom-20 md:bottom-12'}`}>
         {error && (
-          <div role="alert" className="pointer-events-auto flex items-start gap-2 bg-surface-2 border border-red-700 text-semantic-danger px-3 py-2 rounded text-sm shadow-lg">
-            <span className="flex-1 min-w-0 break-words whitespace-pre-line">{error}</span>
-            <button onClick={() => setErrors({})} className="text-ink-4 hover:text-white" aria-label="Dismiss">✕</button>
+          <div role="alert" className={`${TOAST} text-semantic-danger`}>
+            <span className="flex-1 min-w-0 py-1 break-words whitespace-pre-line">{error}</span>
+            <button onClick={() => setErrors({})} className="ib" aria-label="Dismiss" title="Dismiss"><Icon name="close" /></button>
           </div>
         )}
         {undoMessage && (
-          <div role="status" className="pointer-events-auto flex items-center gap-2 bg-surface-2 border border-line-1 text-ink-1 px-3 py-2 rounded text-sm shadow-lg">
-            <span className="flex-1 min-w-0 break-words">{undoMessage.text}</span>
+          <div role="status" className={TOAST}>
+            <span className="flex-1 min-w-0 py-1 break-words">{undoMessage.text}</span>
             {undoMessage.id && (
-              <button
-                onClick={() => { setUndoMessage(null); api.history.undo(undoMessage.id) }}
-                className="shrink-0 -my-2 py-2 px-2 max-md:py-3 max-md:px-4 font-medium text-brand-orange-300 hover:text-white"
-              >
+              <button onClick={() => { setUndoMessage(null); api.history.undo(undoMessage.id) }} className="btn text-brand-cobalt-300">
                 Undo
               </button>
             )}
           </div>
         )}
-        {toast && (
-          <div className="bg-surface-2 border border-line-1 text-ink-1 px-3 py-2 rounded text-sm shadow-lg">
-            {toast}
-          </div>
-        )}
+        {toast && <div role="status" className={TOAST}><span className="py-1 min-w-0 break-words">{toast}</span></div>}
       </div>
       <CommandPalette
         open={paletteOpen}
@@ -741,7 +820,6 @@ export default function App() {
         tabs={tabs}
         activeEntity={activeEntity}
         onRestore={(w) => {
-          const rows = { list: lists, note: notes, board: boards, table: tables }
           const exists = (t) => rows[t.kind]?.some((row) => row.id === t.id)
           setTabs((w.tabs || []).filter(exists))
           openFromMenu(w.activeEntity?.kind === 'graph' || (w.activeEntity && exists(w.activeEntity)) ? w.activeEntity : null)
@@ -767,5 +845,45 @@ export default function App() {
         />
       )}
     </div>
+    </ViewContext.Provider>
+  )
+}
+
+const TOAST = 'pop pointer-events-auto flex items-start gap-2 pl-3 pr-1.5 py-1.5 touch:text-[15px]'
+
+// Nothing is open. Phones show the sidebar over the whole screen instead.
+function Start({ recent, onNew, onSelect }) {
+  return (
+    <section className="flex-1 min-w-0 overflow-y-auto bg-surface-2 px-6 py-16">
+      <div className="mx-auto max-w-lg">
+        <h1 className="text-xl font-semibold">Start something new</h1>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {Object.entries(KINDS).map(([kind, { label }]) => (
+            <button key={kind} type="button" onClick={() => onNew(kind)} className="btn btn-soft min-h-9 px-3.5 gap-2">
+              <EntityIcon kind={kind} /> New {label.toLowerCase()}
+            </button>
+          ))}
+        </div>
+        {recent.length > 0 && (
+          <>
+            <h2 className="mt-10 mb-1 font-semibold">Recent</h2>
+            <ul className="-mx-2">
+              {recent.map(({ kind, entity }) => (
+                <li key={`${kind}-${entity.id}`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect({ kind, id: entity.id })}
+                    className="flex w-full items-center gap-2.5 min-h-8 touch:min-h-11 px-2 rounded-md text-left text-sm text-ink-2 hover:bg-surface-3 hover:text-ink-1"
+                  >
+                    <EntityIcon kind={kind} icon={entity.icon} />
+                    <span className="truncate">{entity.name || entity.title || 'Untitled'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
   )
 }

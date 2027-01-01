@@ -1,3 +1,14 @@
+## 1.14.0
+
+- A new look for the whole app: calm dark panes, one header per view, a narrow bar of icons at the far left, a compact folder tree, and a status bar at the bottom. All your data and keyboard shortcuts stay as they were
+- The app has its own icons in place of emoji. An emoji you chose yourself still shows, and "Change icon > Default" brings back the app's own
+- Lists show spiciness, estimate, due date, tags and assignee in columns. Completed items fold away under the open ones, and the folder tree shows how many items are open
+- Tasks: priority can be set in the details, and tags show the colour you gave them
+- The details and the AI chat share the right side as two tabs. Both sides of the window can be hidden
+- Notes have a readable width. Outline, backlinks, links, aliases and tags are shown below each other, and #tags are coloured in the text
+- Boards: cards are solid and colourful, and a selected card has its colours, Edit and Delete next to it. The tools are in the header and no longer cover cards, and links run between the nearest sides. Cards without a colour are now yellow, and text on cards is larger, so a card that sizes itself can be taller than before
+- Menus work with the keyboard, and the browser's own question boxes are gone
+
 ## 1.13.0
 
 - The AI chat can search the web again, through your own SearXNG server. Enter its address in the new `searxng_url` option, for example `http://192.168.1.10:8888`. SearXNG must allow the `json` format in its settings. Without an address the chat stays offline

@@ -12,7 +12,7 @@ const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowR
 // True while keys and pastes belong to a field, a dialog or a table, not to the board.
 export function isBusyElsewhere() {
   const el = document.activeElement;
-  return !!document.querySelector('[aria-modal="true"]') || isTextField(el) || el?.tagName === 'SELECT'
+  return !!document.querySelector('[aria-modal="true"], dialog[open]') || isTextField(el) || el?.tagName === 'SELECT'
     || !!el?.closest('[data-table-grid]');
 }
 

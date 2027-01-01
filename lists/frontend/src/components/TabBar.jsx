@@ -1,28 +1,18 @@
 import { useState } from 'react';
-import { keepOnScreen } from '../touch';
+import ContextMenu from './ContextMenu';
+import Icon, { EntityIcon } from './ui/Icon';
 
-export default function TabBar({ tabs, activeEntity, lists, notes, boards, tables, onSelect, onClose, onTogglePin }) {
+// `children` sits at the right end of the strip.
+export default function TabBar({ tabs, activeEntity, lists, notes, boards, tables, onSelect, onClose, onTogglePin, children }) {
   const [menu, setMenu] = useState(null);
-  if (!tabs || tabs.length === 0) return null;
 
   function meta(t) {
-    if (t.kind === 'list') {
-      const l = lists.find((x) => x.id === t.id);
-      return { title: l?.name || `List #${t.id}`, icon: l?.icon || '📋', missing: !l };
-    }
-    if (t.kind === 'note') {
-      const n = notes.find((x) => x.id === t.id);
-      return { title: n?.title || `Note #${t.id}`, icon: n?.icon || '📄', missing: !n };
-    }
-    if (t.kind === 'board') {
-      const b = boards.find((x) => x.id === t.id);
-      return { title: b?.name || `Board #${t.id}`, icon: b?.icon || '🗂️', missing: !b };
-    }
-    if (t.kind === 'table') {
-      const x = tables.find((y) => y.id === t.id);
-      return { title: x?.name || `Table #${t.id}`, icon: x?.icon || '🧮', missing: !x };
-    }
-    return { title: '?', icon: '?', missing: true };
+    const row = { list: lists, note: notes, board: boards, table: tables }[t.kind]?.find((x) => x.id === t.id);
+    return {
+      title: row?.name || row?.title || `${t.kind[0].toUpperCase()}${t.kind.slice(1)} #${t.id}`,
+      icon: row?.icon,
+      missing: !row,
+    };
   }
 
   // Pinned tabs render before unpinned tabs while preserving the open order.
@@ -32,8 +22,8 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
   ];
 
   return (
-    <>
-      <div className="hidden md:flex items-center gap-1 overflow-x-auto border-b border-line-1 bg-surface-2 px-2 py-1">
+    <div className="hidden md:flex shrink-0 h-10 items-end bg-surface-0 px-2">
+      <div className="flex flex-1 min-w-0 overflow-x-auto">
         {sorted.map((t) => {
           const m = meta(t);
           const isActive = activeEntity?.kind === t.kind && activeEntity.id === t.id;
@@ -44,62 +34,48 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
                 e.preventDefault();
                 setMenu({ tab: t, x: e.clientX, y: e.clientY });
               }}
-              className={`long-press group flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap max-w-[220px] ${
+              className={`long-press group relative flex items-center w-44 min-w-24 h-8 pl-3 pr-1 rounded-t-[7px] ${
                 isActive
-                  ? 'bg-surface-1 border-brand-cobalt text-ink-1'
-                  : 'bg-surface-2 border-line-1 text-ink-3 hover:bg-surface-3 hover:text-ink-1'
-              } ${m.missing ? 'opacity-60' : ''}`}
+                  ? 'bg-surface-2 text-ink-1 font-medium'
+                  : 'text-ink-3 hover:bg-surface-1 hover:text-ink-1'
+              }`}
             >
               <button
                 type="button"
                 onClick={() => onSelect && onSelect({ kind: t.kind, id: t.id })}
-                className="flex items-center gap-1 truncate"
+                aria-current={isActive ? 'page' : undefined}
+                className="flex flex-1 min-w-0 h-full touch:min-h-0 items-center gap-2"
                 title={m.title}
               >
-                {t.pinned && <span className="shrink-0 text-brand-orange">📌</span>}
-                <span className="shrink-0">{m.icon}</span>
-                <span className="truncate">{m.title}</span>
+                {t.pinned && <Icon name="pin" size={14} className="text-ink-3" />}
+                <EntityIcon kind={t.kind} icon={m.icon} />
+                <span className={`truncate ${m.missing ? 'text-ink-4' : ''}`}>{m.title}</span>
               </button>
+              {/* On the other tabs it lies over the end of the name, so the name has the whole tab. */}
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); onClose && onClose(t); }}
-                className="shrink-0 ml-1 text-ink-4 hover:text-semantic-danger opacity-60 group-hover:opacity-100"
+                onClick={() => onClose && onClose(t)}
+                className={`ib w-6 h-6 touch:w-9 touch:h-8 touch:min-h-0 ${isActive ? '' : '[@media(hover:hover)]:absolute right-1 bg-surface-1 hover:bg-surface-3 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
                 aria-label={`Close ${m.title}`}
                 title="Close tab"
               >
-                ✕
+                <Icon name="close" />
               </button>
             </div>
           );
         })}
       </div>
-      {menu && (
-        <div
-          className="fixed inset-0 z-40"
-          onClick={() => setMenu(null)}
-          onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}
-        >
-          <div
-            ref={keepOnScreen}
-            style={{ position: 'fixed', left: menu.x, top: menu.y }}
-            className="rounded-lg border border-line-1 bg-surface-2 py-1 shadow-glow-cobalt min-w-[160px]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              className="block w-full px-3 py-1 touch:py-3 text-left text-xs touch:text-sm text-ink-1 hover:bg-surface-3"
-              onClick={() => { onTogglePin && onTogglePin(menu.tab); setMenu(null); }}
-            >
-              {menu.tab.pinned ? '📌 Unpin tab' : '📌 Pin tab'}
-            </button>
-            <button
-              className="block w-full px-3 py-1 touch:py-3 text-left text-xs touch:text-sm text-ink-1 hover:bg-surface-3"
-              onClick={() => { onClose && onClose(menu.tab); setMenu(null); }}
-            >
-              ✕ Close
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+      {children}
+      <ContextMenu
+        open={!!menu}
+        x={menu?.x || 0}
+        y={menu?.y || 0}
+        items={menu ? [
+          { label: menu.tab.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin', onClick: () => onTogglePin && onTogglePin(menu.tab) },
+          { label: 'Close', icon: 'close', onClick: () => onClose && onClose(menu.tab) },
+        ] : []}
+        onClose={() => setMenu(null)}
+      />
+    </div>
   );
 }

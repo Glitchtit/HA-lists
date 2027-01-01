@@ -5,7 +5,29 @@ function loadMermaid() {
   if (!_mermaidPromise) {
     _mermaidPromise = import('mermaid').then((m) => {
       const mermaid = m.default;
-      mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', suppressErrorRendering: true });
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        suppressErrorRendering: true,
+        theme: 'base', // the only one that takes colours; they must be hex: bg-1 to bg-4, line-1 and the inks
+        themeVariables: {
+          darkMode: true,
+          fontFamily: 'Inter, system-ui, sans-serif',
+          fontSize: '14px',
+          background: '#1E2127',
+          primaryColor: '#2B2F38',
+          primaryTextColor: '#E9EBEF',
+          primaryBorderColor: '#3A3F4A',
+          secondaryColor: '#1D2E50',
+          tertiaryColor: '#16181D',
+          lineColor: '#9197A4',
+          textColor: '#E9EBEF',
+          edgeLabelBackground: '#1E2127',
+          noteBkgColor: '#472F1B',
+          noteTextColor: '#FFC48C',
+          noteBorderColor: '#472F1B',
+        },
+      });
       return mermaid;
     });
   }
@@ -42,7 +64,7 @@ export default function MermaidBlock({ code }) {
 
   if (err) {
     return (
-      <div className="my-3 rounded-lg border border-line-1 bg-surface-2 p-3">
+      <div className="my-3 rounded-lg bg-surface-1 p-3">
         <div className="text-xs text-semantic-danger mb-1">Mermaid error: {err}</div>
         <pre className="text-xs text-ink-3 whitespace-pre-wrap">{code}</pre>
       </div>

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getLists, getNotes, listBoards, listTables } from '../../api';
+import Icon, { EntityIcon } from '../ui/Icon';
 
 const KINDS = {
-  list: { fetch: getLists, icon: '📋' },
-  note: { fetch: getNotes, icon: '📄' },
-  board: { fetch: listBoards, icon: '🗂️' },
-  table: { fetch: listTables, icon: '🧮' },
+  list: { fetch: getLists, label: 'List', title: 'Embed an existing list' },
+  note: { fetch: getNotes, label: 'Note', title: 'Embed an existing note' },
+  board: { fetch: listBoards, label: 'Board', title: 'Open another board as a portal on this canvas' },
+  table: { fetch: listTables, label: 'Table', title: 'Add a new or existing table' },
 };
 
 function Picker({ kind, onPick, onClose, onDragStart, excludeId, onCreate }) {
@@ -51,11 +52,12 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId, onCreate }) {
   }, [items, query, kind]);
 
   return (
-    <div ref={rootRef} className="board-picker" role="listbox">
-      <div className="board-picker-hint">Click to drop at center · drag to place</div>
+    <div ref={rootRef} className="board-picker pop">
+      <div className="board-picker-hint">Click to add in the middle, or drag to place</div>
       <input
         autoFocus
-        className="board-picker-search"
+        className="field"
+        aria-label={`Search ${kind}s`}
         placeholder={`Search ${kind}s…`}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -64,7 +66,7 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId, onCreate }) {
       <div className="board-picker-list">
         {onCreate && (
           <button className="board-picker-item" onClick={() => onCreate(query.trim())}>
-            <span className="board-picker-item-icon">➕</span>
+            <Icon name="plus" />
             <span className="board-picker-item-label">
               {query.trim() ? `New table “${query.trim()}”` : 'New table'}
             </span>
@@ -83,7 +85,7 @@ function Picker({ kind, onPick, onClose, onDragStart, excludeId, onCreate }) {
             onClick={() => onPick(it)}
             title={(kind === 'note' ? it.title : it.name) || ''}
           >
-            <span className="board-picker-item-icon">{it.icon || KINDS[kind].icon}</span>
+            <EntityIcon kind={kind} icon={it.icon} />
             <span className="board-picker-item-label">
               {(kind === 'note' ? it.title : it.name) || `Untitled ${kind}`}
             </span>
@@ -106,6 +108,8 @@ export default function NodeToolbar({
   onDragStartNew,
   currentBoardId,
   onOpenTemplates,
+  backlinksOpen,
+  onToggleBacklinks,
 }) {
   const [open, setOpen] = useState(null); // 'list' | 'note' | 'board' | 'table' | null
   const fileInputRef = useRef(null);
@@ -126,117 +130,80 @@ export default function NodeToolbar({
   };
 
   return (
-    <div className="board-toolbar" onClick={(e) => e.stopPropagation()}>
+    <div className="board-tools">
+      <span className="board-tool-label px-1 text-ink-3">Add</span>
       <button
-        className="board-toolbar-btn"
+        type="button"
+        className="btn"
         draggable
         onDragStart={(e) => onDragStartNew(e, { kind: 'card' })}
         onClick={() => { setOpen(null); onAddCard(); }}
-        title="Add card · click for center, drag to place"
+        aria-label="Add card"
+        title="Add card: click for the middle, drag to place"
       >
-        <span className="board-toolbar-icon">🗒️</span>
-        <span>New card</span>
+        <Icon name="card" />
+        <span className="board-tool-label">Card</span>
       </button>
-      <div style={{ position: 'relative' }}>
-        <button
-          className="board-toolbar-btn"
-          onClick={() => setOpen((v) => (v === 'list' ? null : 'list'))}
-          title="Embed an existing list"
-        >
-          <span className="board-toolbar-icon">📋</span>
-          <span>Add list ▾</span>
-        </button>
-        {open === 'list' && (
-          <Picker
-            kind="list"
-            onPick={handlePick('list')}
-            onClose={() => setOpen(null)}
-            onDragStart={(e, kind, item) => { onDragStartNew(e, { kind, item }); setOpen(null); }}
-          />
-        )}
-      </div>
-      <div style={{ position: 'relative' }}>
-        <button
-          className="board-toolbar-btn"
-          onClick={() => setOpen((v) => (v === 'note' ? null : 'note'))}
-          title="Embed an existing note"
-        >
-          <span className="board-toolbar-icon">📄</span>
-          <span>Add note ▾</span>
-        </button>
-        {open === 'note' && (
-          <Picker
-            kind="note"
-            onPick={handlePick('note')}
-            onClose={() => setOpen(null)}
-            onDragStart={(e, kind, item) => { onDragStartNew(e, { kind, item }); setOpen(null); }}
-          />
-        )}
-      </div>
-      <div style={{ position: 'relative' }}>
-        <button
-          className="board-toolbar-btn"
-          onClick={() => setOpen((v) => (v === 'board' ? null : 'board'))}
-          title="Open another board as a portal on this canvas"
-        >
-          <span className="board-toolbar-icon">🗂️</span>
-          <span>Add board ▾</span>
-        </button>
-        {open === 'board' && (
-          <Picker
-            kind="board"
-            onPick={handlePick('board')}
-            onClose={() => setOpen(null)}
-            onDragStart={(e, kind, item) => { onDragStartNew(e, { kind, item }); setOpen(null); }}
-            excludeId={currentBoardId}
-          />
-        )}
-      </div>
-      <div style={{ position: 'relative' }}>
-        <button
-          className="board-toolbar-btn"
-          onClick={() => setOpen((v) => (v === 'table' ? null : 'table'))}
-          title="Add a new or existing table"
-        >
-          <span className="board-toolbar-icon">🧮</span>
-          <span>Add table ▾</span>
-        </button>
-        {open === 'table' && (
-          <Picker
-            kind="table"
-            onPick={handlePick('table')}
-            onClose={() => setOpen(null)}
-            onDragStart={(e, kind, item) => { onDragStartNew(e, { kind, item }); setOpen(null); }}
-            onCreate={(name) => { onNewTable(name); setOpen(null); }}
-          />
-        )}
-      </div>
+      {Object.entries(KINDS).map(([kind, { label, title }]) => (
+        <div key={kind} className="board-tool-menu">
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={open === kind}
+            aria-label={`Add ${kind}`}
+            title={title}
+            onClick={() => setOpen((v) => (v === kind ? null : kind))}
+          >
+            <EntityIcon kind={kind} />
+            <span className="board-tool-label">{label}</span>
+            <Icon name="chevron-down" size={12} className="board-tool-label text-ink-4" />
+          </button>
+          {open === kind && (
+            <Picker
+              kind={kind}
+              onPick={handlePick(kind)}
+              onClose={() => setOpen(null)}
+              // Closed a moment later: a browser can drop the drag when what it started on is gone.
+              onDragStart={(e, k, item) => { onDragStartNew(e, { kind: k, item }); setTimeout(() => setOpen(null)); }}
+              excludeId={kind === 'board' ? currentBoardId : undefined}
+              onCreate={kind === 'table' ? (name) => { onNewTable(name); setOpen(null); } : undefined}
+            />
+          )}
+        </div>
+      ))}
       <button
-        className="board-toolbar-btn"
+        type="button"
+        className="btn"
         draggable
         onDragStart={(e) => onDragStartNew(e, { kind: 'group' })}
         onClick={() => { setOpen(null); onAddGroup?.(); }}
-        title="Add group frame · click for center, drag to place"
+        aria-label="Add group"
+        title="Add group: click for the middle, drag to place"
       >
-        <span className="board-toolbar-icon">📦</span>
-        <span>New group</span>
+        <Icon name="group" />
+        <span className="board-tool-label">Group</span>
       </button>
+      <span className="board-tool-gap" />
       <button
-        className="board-toolbar-btn"
+        type="button"
+        className="btn"
         data-templates-toggle
-        onClick={() => { setOpen(null); onOpenTemplates?.(); }}
+        onClick={(e) => { setOpen(null); onOpenTemplates?.(e.currentTarget); }}
+        aria-label="Templates"
         title="Insert a card from a template (shortcut: t)"
       >
-        <span className="board-toolbar-icon">🧩</span>
-        <span>Templates</span>
+        <Icon name="template" />
+        <span className="board-tool-label">Templates</span>
       </button>
       <button
-        className="board-toolbar-btn"
+        type="button"
+        className="btn"
         onClick={() => { setOpen(null); fileInputRef.current?.click(); }}
-        title="Upload image or file · also: paste or drop onto the canvas"
+        aria-label="Upload"
+        title="Upload an image or file; you can also paste or drop it on the board"
       >
-        <span className="board-toolbar-icon">📎</span>
-        <span>Upload</span>
+        <Icon name="upload" />
+        <span className="board-tool-label">Upload</span>
       </button>
       <input
         ref={fileInputRef}
@@ -245,6 +212,17 @@ export default function NodeToolbar({
         style={{ display: 'none' }}
         onChange={onPickFiles}
       />
+      <button
+        type="button"
+        className="btn md:ml-auto"
+        aria-pressed={backlinksOpen}
+        onClick={() => { setOpen(null); onToggleBacklinks(); }}
+        aria-label="Backlinks"
+        title="Show boards and cards that link to this board"
+      >
+        <Icon name="backlink" />
+        <span className="board-tool-label">Backlinks</span>
+      </button>
     </div>
   );
 }

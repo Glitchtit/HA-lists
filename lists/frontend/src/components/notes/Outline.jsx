@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { scrollBehavior } from '../../touch';
+import PaneSection, { PaneText } from './PaneSection';
 
 function slugify(text) {
   return String(text || '')
@@ -46,35 +48,28 @@ export default function Outline({ body, onJump }) {
         .filter((el) => el.closest('.note-preview') === preview); // not those of embedded notes
       const target = same[nth] || same.at(-1);
       if (target && target.scrollIntoView) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
       }
     });
   };
 
   return (
-    <div className="flex h-full flex-col border-l border-line-1 bg-surface-1">
-      <div className="border-b border-line-1 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-ink-3">
-        Outline
-      </div>
-      <div className="flex-1 overflow-auto p-2">
-        {headings.length === 0 ? (
-          <div className="text-xs text-ink-3">No headings</div>
-        ) : (
-          <ul className="space-y-0.5">
-            {headings.map((h, i) => (
-              <li key={`${h.id}-${i}`} style={{ paddingLeft: `${(h.level - 1) * 12}px` }}>
-                <a
-                  href={`#${h.id}`}
-                  onClick={handleClick(h)}
-                  className="block truncate rounded px-1.5 py-0.5 touch:py-2.5 text-xs touch:text-sm text-ink-2 hover:bg-surface-2 hover:text-ink-1"
-                >
-                  {h.text}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+    <PaneSection title="Outline">
+      {headings.length === 0 && <PaneText>No headings</PaneText>}
+      <ul>
+        {headings.map((h, i) => (
+          <li key={`${h.id}-${i}`}>
+            <a
+              href={`#${h.id}`}
+              onClick={handleClick(h)}
+              style={{ paddingLeft: 40 + (h.level - 1) * 16 }}
+              className="block truncate pr-4 py-1 touch:py-3 text-ink-1 hover:bg-surface-3"
+            >
+              {h.text}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </PaneSection>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getBoardBacklinks } from '../../api';
+import Icon, { EntityIcon } from '../ui/Icon';
 
 export default function BacklinksDrawer({ boardId, onJump, onClose }) {
   const [data, setData] = useState(null);
@@ -22,16 +23,8 @@ export default function BacklinksDrawer({ boardId, onJump, onClose }) {
   return (
     <div className="board-backlinks-drawer">
       <div className="board-backlinks-header">
-        <div className="flex items-center gap-2">
-          <span>🔗</span>
-          <span className="font-medium text-ink-1">Backlinks</span>
-          <span className="text-xs text-ink-3">({total})</span>
-        </div>
-        <button
-          onClick={onClose}
-          className="text-ink-3 hover:text-ink-1 px-1"
-          title="Close"
-        >✕</button>
+        <h2 className="flex-1 font-semibold text-ink-1">Backlinks <span className="font-normal text-ink-3">{total}</span></h2>
+        <button type="button" onClick={onClose} className="ib" title="Close" aria-label="Close backlinks"><Icon name="close" /></button>
       </div>
       <div className="board-backlinks-body">
         {loading && <div className="board-backlinks-empty">Loading…</div>}
@@ -48,7 +41,7 @@ export default function BacklinksDrawer({ boardId, onJump, onClose }) {
                 onClick={() => onJump({ kind: 'board', id: p.board_id })}
                 title={p.board_name}
               >
-                <span className="board-backlinks-icon">{p.board_icon || '🗂️'}</span>
+                <EntityIcon kind="board" icon={p.board_icon} />
                 <span className="truncate">{p.board_name || 'Untitled board'}</span>
               </button>
             ))}
@@ -64,11 +57,11 @@ export default function BacklinksDrawer({ boardId, onJump, onClose }) {
                 onClick={() => onJump({ kind: 'board', id: c.board_id })}
                 title={`${c.board_name} · ${c.title}`}
               >
-                <span className="board-backlinks-icon">🃏</span>
+                <Icon name="card" />
                 <div className="min-w-0 flex-1 text-left">
                   <div className="truncate">{c.title}</div>
                   <div className="board-backlinks-sub">
-                    in {c.board_icon || '🧩'} {c.board_name}
+                    in {c.board_name}
                   </div>
                 </div>
               </button>

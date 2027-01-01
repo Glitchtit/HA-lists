@@ -1,98 +1,71 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBacklinks, getUnlinkedMentions } from '../../api';
+import { useLiveChanges } from '../../live';
+import { EntityIcon } from '../ui/Icon';
+import PaneSection, { PANE_ROW, PaneText } from './PaneSection';
 
-function Item({ b, onSelect }) {
+function Items({ items, onSelect }) {
   return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onSelect && onSelect(b.id ?? b.note_id)}
-        className="group w-full rounded-md border border-transparent px-2 py-1.5 text-left hover:border-line-1 hover:bg-surface-2"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-sm text-ink-1">{b.title || 'Untitled'}</span>
-          {b.link_type && (
-            <span className="shrink-0 rounded-full border border-line-1 bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-ink-3 group-hover:bg-surface-3">
-              {b.link_type}
+    <ul>
+      {items.map((b, i) => (
+        <li key={i}>
+          <button type="button" onClick={() => onSelect && onSelect(b.id ?? b.note_id)} className={PANE_ROW}>
+            <EntityIcon kind="note" icon={b.icon} className="mt-0.5" />
+            <span className="flex-1 min-w-0">
+              <span className="block truncate">{b.title || 'Untitled'}</span>
+              {b.snippet && <span className="line-clamp-2 text-xs text-ink-3">{b.snippet}</span>}
             </span>
-          )}
-        </div>
-        {b.snippet && (
-          <div className="mt-0.5 line-clamp-2 text-xs text-ink-3">{b.snippet}</div>
-        )}
-      </button>
-    </li>
+            {b.link_type === 'embed' && <span className="shrink-0 text-xs leading-5 text-ink-4">embed</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export default function Backlinks({ noteId, onSelect }) {
   const [state, setState] = useState({ loading: true, links: [], unlinked: [], error: null });
 
-  useEffect(() => {
-    let cancelled = false;
-    if (noteId == null) {
-      setState({ loading: false, links: [], unlinked: [], error: null });
-      return;
-    }
-    setState({ loading: true, links: [], unlinked: [], error: null });
-    Promise.all([
-      getBacklinks(noteId).catch((e) => (e?.response?.status === 404 ? [] : Promise.reject(e))),
-      getUnlinkedMentions(noteId).catch((e) => (e?.response?.status === 404 ? [] : Promise.reject(e))),
-    ])
-      .then(([links, unlinked]) => {
-        if (cancelled) return;
-        setState({
-          loading: false,
-          links: Array.isArray(links) ? links : (links?.items || []),
-          unlinked: Array.isArray(unlinked) ? unlinked : [],
-          error: null,
-        });
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setState({ loading: false, links: [], unlinked: [], error: e?.message || 'Failed to load backlinks' });
+  const idRef = useRef(null);
+  idRef.current = noteId;
+
+  async function load() {
+    if (noteId == null) return;
+    const none = (e) => (e?.response?.status === 404 ? [] : Promise.reject(e));
+    try {
+      const [links, unlinked] = await Promise.all([getBacklinks(noteId).catch(none), getUnlinkedMentions(noteId).catch(none)]);
+      if (idRef.current !== noteId) return;
+      setState({
+        loading: false,
+        links: Array.isArray(links) ? links : (links?.items || []),
+        unlinked: Array.isArray(unlinked) ? unlinked : [],
+        error: null,
       });
-    return () => { cancelled = true; };
+    } catch (e) {
+      if (idRef.current !== noteId) return;
+      // What was loaded before stays.
+      setState((cur) => (cur.loading ? { ...cur, loading: false, error: e?.message || 'Failed to load backlinks' } : cur));
+    }
+  }
+
+  useEffect(() => {
+    setState({ loading: noteId != null, links: [], unlinked: [], error: null });
+    load();
   }, [noteId]);
+  useLiveChanges(load);
 
-  const pickId = (b) => b.id ?? b.note_id;
-
+  const text = state.loading ? 'Loading…' : state.error;
   return (
-    <div className="flex h-full flex-col border-l border-line-1 bg-surface-1">
-      <div className="flex-1 overflow-auto p-2">
-        {state.loading && <div className="text-xs text-ink-3">Loading…</div>}
-        {!state.loading && state.error && (
-          <div className="text-xs text-semantic-danger">{state.error}</div>
-        )}
-        {!state.loading && !state.error && (
-          <>
-            <div className="px-1 pt-1 pb-2 text-xs font-semibold uppercase tracking-wider text-ink-3">
-              Backlinks
-            </div>
-            {state.links.length === 0 ? (
-              <div className="text-xs text-ink-3 italic px-1 pb-2">No backlinks yet</div>
-            ) : (
-              <ul className="space-y-1 mb-3">
-                {state.links.map((b, i) => (
-                  <Item key={`l-${pickId(b) ?? i}`} b={b} onSelect={onSelect} />
-                ))}
-              </ul>
-            )}
-            <div className="px-1 pt-1 pb-2 text-xs font-semibold uppercase tracking-wider text-ink-3 border-t border-line-1">
-              Unlinked mentions
-            </div>
-            {state.unlinked.length === 0 ? (
-              <div className="text-xs text-ink-3 italic px-1">None</div>
-            ) : (
-              <ul className="space-y-1">
-                {state.unlinked.map((b, i) => (
-                  <Item key={`u-${pickId(b) ?? i}`} b={b} onSelect={onSelect} />
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+    <>
+      <PaneSection title="Backlinks" count={state.links.length}>
+        {(text || state.links.length === 0) && <PaneText error={!!state.error}>{text || 'No backlinks yet'}</PaneText>}
+        <Items items={state.links} onSelect={onSelect} />
+      </PaneSection>
+      {state.unlinked.length > 0 && (
+        <PaneSection title="Unlinked mentions" count={state.unlinked.length}>
+          <Items items={state.unlinked} onSelect={onSelect} />
+        </PaneSection>
+      )}
+    </>
   );
 }

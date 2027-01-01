@@ -1,16 +1,7 @@
 import { memo } from 'react';
 import { Handle, Position } from 'reactflow';
 import { attachmentUrl } from '../../../api';
-
-function iconForMime(mime = '') {
-  if (mime.startsWith('image/')) return '🖼️';
-  if (mime.startsWith('video/')) return '🎞️';
-  if (mime.startsWith('audio/')) return '🎧';
-  if (mime.includes('pdf')) return '📕';
-  if (mime.includes('zip') || mime.includes('tar') || mime.includes('gzip')) return '🗜️';
-  if (mime.startsWith('text/')) return '📄';
-  return '📎';
-}
+import Icon from '../../ui/Icon';
 
 function formatSize(n) {
   if (!Number.isFinite(n) || n < 0) return '';
@@ -33,23 +24,23 @@ function FileNode({ data, selected }) {
     >
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">
-        <span className="bn-header-icon">{iconForMime(data?.media_mime)}</span>
+        <Icon name="note" className="text-ink-3" />
         <span className="bn-header-title" title={label}>{label}</span>
       </div>
       <div className="bn-body bn-file-body">
         <div className="bn-file-meta">
-          {data?.media_mime && <span className="bn-file-mime">{data.media_mime}</span>}
-          {size && <span className="bn-file-size">{size}</span>}
+          {data?.media_mime && <span>{data.media_mime}</span>}
+          {size && <span>{size}</span>}
         </div>
         {href && (
           <a
-            className="bn-file-download nodrag"
+            className="btn btn-soft nodrag"
             href={href}
             download={data?.title || data?.media_filename}
             target="_blank"
             rel="noopener noreferrer"
           >
-            ⬇ Download
+            <Icon name="export" />Download
           </a>
         )}
       </div>

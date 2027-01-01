@@ -1,38 +1,38 @@
 import { useState } from 'react';
 import { isNumber, isValidKey, setFrontmatter } from './frontmatter';
 import { valueText, isUnchanged } from './valueEdit.js';
+import { TagChip } from '../ItemList';
+import Icon from '../ui/Icon';
 
-function PropertyValueView({ value }) {
+function PropertyValueView({ name, value }) {
   if (Array.isArray(value)) {
     return (
-      <div className="flex flex-wrap gap-1">
-        {value.map((v, i) => (
-          <span
-            key={`${i}-${String(v)}`}
-            className="px-1.5 py-0.5 rounded bg-brand-cobalt/15 text-brand-cobalt-300 text-xs"
-          >
+      <span className="flex flex-wrap gap-1.5">
+        {value.map((v, i) => (isTags(name) ? (
+          <TagChip key={`${i}-${String(v)}`} name={String(v).replace(/^#/, '')} />
+        ) : (
+          <span key={`${i}-${String(v)}`} className="h-5 px-1.5 rounded bg-surface-3 text-xs leading-5 text-ink-1">
             {String(v)}
           </span>
-        ))}
-      </div>
+        )))}
+      </span>
     );
   }
-  if (value === null) return <span className="text-ink-4 italic">null</span>;
-  if (typeof value === 'boolean') {
-    return <span className="font-mono text-ink-2 text-xs">{String(value)}</span>;
-  }
-  return <span className="text-ink-1 text-sm">{String(value)}</span>;
+  if (value === null) return <span className="text-ink-4">null</span>;
+  return <span className="text-ink-1">{String(value)}</span>;
 }
 
-function keyIcon(key) {
+const isTags = (key) => /^tags?$/i.test(key);
+
+function keyIcon(key, value) {
   const k = key.toLowerCase();
-  if (k === 'tags' || k === 'tag') return '🏷️';
-  if (k === 'aliases' || k === 'alias') return '🪪';
-  if (k === 'date' || k === 'created' || k === 'updated') return '📅';
-  if (k === 'author') return '👤';
-  if (k === 'status') return '🚦';
-  if (k === 'priority') return '⭐';
-  return '•';
+  if (isTags(k)) return 'tag';
+  if (k === 'aliases' || k === 'alias') return 'link';
+  if (k === 'date' || k === 'created' || k === 'updated' || /^\d{4}-\d\d-\d\d/.test(value)) return 'calendar-today';
+  if (k === 'author') return 'person';
+  if (k === 'status') return 'check';
+  if (k === 'priority') return 'flag';
+  return 'notes-text';
 }
 
 function parseValueInput(raw) {
@@ -55,19 +55,17 @@ function ValueEditor({ initial, onSave, onCancel }) {
   const [text, setText] = useState(initialText);
   const commit = () => (isUnchanged(initialText, text) ? onCancel() : onSave(parseValueInput(text)));
   return (
-    <span className="flex items-center gap-1">
-      <input
-        autoFocus
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') { e.preventDefault(); commit(); }
-          if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
-        }}
-        onBlur={commit}
-        className="flex-1 min-w-0 px-1 py-0 text-sm bg-surface-3 text-ink-1 rounded outline-none border border-brand-cobalt"
-      />
-    </span>
+    <input
+      autoFocus
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+      }}
+      onBlur={commit}
+      className="field w-full -mx-2.5 py-0"
+    />
   );
 }
 
@@ -112,77 +110,62 @@ export default function PropertiesPanel({ props, body, onBodyChange, readOnlyHin
   }
 
   if (!hasProps && !editable) return null;
-  if (!hasProps && !addOpen) {
-    return editable ? (
-      <div className="mb-4 rounded-xl border border-line-1 bg-surface-2 px-3 py-2">
-        <button
-          onClick={() => setAddOpen(true)}
-          className="text-xs text-ink-3 hover:text-ink-1"
-        >
-          + Add property
-        </button>
-      </div>
-    ) : null;
-  }
 
   return (
-    <div className="mb-4 rounded-xl border border-line-1 bg-surface-2 px-3 py-2">
-      <div className="mb-1 flex items-center justify-between">
-        <div className="text-xs uppercase tracking-wider text-ink-4">Properties</div>
-        {editable && (
-          <button
-            onClick={() => setAddOpen((v) => !v)}
-            className="text-xs text-ink-3 hover:text-ink-1"
-            aria-label="Add property"
-          >
-            {addOpen ? '×' : '+'}
-          </button>
-        )}
-      </div>
-      <dl className="grid grid-cols-[max-content_1fr_max-content] gap-x-3 gap-y-1">
+    <div className="mb-5 text-[13px] touch:text-[15px] leading-5">
+      <dl>
         {Object.entries(props || {}).map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-xs text-ink-3 self-center">
-              <span className="mr-1">{keyIcon(k)}</span>{k}
+          <div key={k} className="group flex flex-wrap items-center min-h-8 py-1 touch:py-0.5">
+            <dt className="shrink-0 flex items-center gap-2 w-[120px] touch:w-[140px] pr-2 text-ink-3">
+              <Icon name={keyIcon(k, v)} /><span className="truncate" title={k}>{k}</span>
             </dt>
-            <dd className="self-center min-w-0">
-              {editable && editingKey === k ? (
-                <ValueEditor
-                  initial={v}
-                  onSave={(val) => setValue(k, val)}
-                  onCancel={() => setEditingKey(null)}
-                />
-              ) : editable ? (
-                <button
-                  type="button"
-                  onClick={() => setEditingKey(k)}
-                  className="text-left w-full hover:bg-surface-3 rounded px-1 -mx-1"
-                  title="Click to edit"
-                >
-                  <PropertyValueView value={v} />
-                </button>
-              ) : (
-                <PropertyValueView value={v} />
-              )}
-            </dd>
-            {editable && (
-              <div className="self-center">
+            <dd className="flex-1 basis-[190px] min-w-0 flex items-center">
+              <div className="flex-1 min-w-0">
+                {editable && editingKey === k ? (
+                  <ValueEditor
+                    initial={v}
+                    onSave={(val) => setValue(k, val)}
+                    onCancel={() => setEditingKey(null)}
+                  />
+                ) : editable ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingKey(k)}
+                    className="w-full min-h-6 touch:min-h-11 px-2 -mx-2 rounded text-left break-words hover:bg-surface-3"
+                    title="Click to edit"
+                  >
+                    <PropertyValueView name={k} value={v} />
+                  </button>
+                ) : (
+                  <PropertyValueView name={k} value={v} />
+                )}
+              </div>
+              {editable && (
                 <button
                   type="button"
                   onClick={() => deleteKey(k)}
-                  className="text-ink-4 hover:text-semantic-danger text-xs"
+                  className="ib opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                   aria-label={`Delete property ${k}`}
                   title="Remove property"
                 >
-                  ✕
+                  <Icon name="close" size={14} />
                 </button>
-              </div>
-            )}
+              )}
+            </dd>
           </div>
         ))}
       </dl>
       {readOnlyHint && (
         <div className="mt-1 text-xs text-ink-4">{readOnlyHint}</div>
+      )}
+      {editable && !addOpen && (
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="flex items-center gap-2 min-h-8 touch:min-h-11 pr-2 rounded-md text-ink-3 hover:text-ink-1"
+        >
+          <Icon name="plus" />Add property
+        </button>
       )}
       {editable && addOpen && keyError && (
         <div role="alert" className="mt-2 text-xs text-semantic-danger">
@@ -190,27 +173,28 @@ export default function PropertiesPanel({ props, body, onBodyChange, readOnlyHin
         </div>
       )}
       {editable && addOpen && (
-        <div className="mt-2 pt-2 border-t border-line-1 flex gap-1">
+        <div className="mt-1 flex items-center gap-1.5">
           <input
             value={newKey}
             onChange={(e) => { setNewKey(e.target.value); setKeyError(false); }}
             placeholder="key"
-            className="w-1/3 px-2 py-1 text-xs bg-surface-3 text-ink-1 rounded outline-none"
+            aria-label="Property name"
+            className="field w-1/3 min-w-0"
             onKeyDown={(e) => { if (e.key === 'Enter') addProperty(); if (e.key === 'Escape') setAddOpen(false); }}
           />
           <input
             value={newValue}
             onChange={(e) => setNewValue(e.target.value)}
             placeholder="value (or [a, b, c])"
-            className="flex-1 px-2 py-1 text-xs bg-surface-3 text-ink-1 rounded outline-none"
+            aria-label="Property value"
+            className="field flex-1 min-w-0"
             onKeyDown={(e) => { if (e.key === 'Enter') addProperty(); if (e.key === 'Escape') setAddOpen(false); }}
           />
-          <button
-            onClick={addProperty}
-            disabled={!newKey.trim()}
-            className="px-2 text-xs bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400 disabled:opacity-50"
-          >
+          <button type="button" onClick={addProperty} disabled={!newKey.trim()} className="btn btn-primary">
             Add
+          </button>
+          <button type="button" onClick={() => setAddOpen(false)} aria-label="Cancel" title="Cancel" className="ib">
+            <Icon name="close" size={14} />
           </button>
         </div>
       )}

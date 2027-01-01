@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import ReactFlow, {
   ReactFlowProvider,
   Background,
-  Controls,
   MiniMap,
+  Panel,
   addEdge,
   applyNodeChanges,
   applyEdgeChanges,
@@ -38,6 +39,11 @@ import GroupNode from './nodes/GroupNode';
 import BoardPortalNode from './nodes/BoardPortalNode';
 import TableNode from './nodes/TableNode';
 import NodeToolbar from './NodeToolbar';
+import { CardTools, CustomColor, Swatches, ZoomTools } from './BoardTools';
+import { mapFill } from './colors';
+import Icon from '../ui/Icon';
+import ViewHeader, { StatusItems } from '../ui/ViewHeader';
+import FloatingEdge from './FloatingEdge';
 import BacklinksDrawer from './BacklinksDrawer';
 import TemplatePicker from './TemplatePicker';
 import HelperLines from './HelperLines';
@@ -60,6 +66,8 @@ const NODE_TYPES = {
   board: BoardPortalNode,
   table: TableNode,
 };
+
+const EDGE_TYPES = { default: FloatingEdge };
 
 const IMAGE_DEFAULT_SIZE = { width: 260, height: 220 };
 const FILE_DEFAULT_SIZE = { width: 240, height: 120 };
@@ -931,14 +939,16 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   useEffect(() => {
     if (!ctxMenu) return undefined;
     const onDown = (e) => { if (!e.target.closest?.('.board-ctx-menu')) closeCtx(); };
+    // Typing a label scrolls too: the field itself, or the page under a phone's keyboard.
+    const onScroll = () => { if (!document.activeElement?.closest('.board-ctx-menu input')) closeCtx(); };
     const onKey = (e) => { if (e.key === 'Escape') closeCtx(); };
     // Capture: the canvas stops mousedown from bubbling up to here.
     window.addEventListener('mousedown', onDown, true);
-    window.addEventListener('scroll', closeCtx, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', onDown, true);
-      window.removeEventListener('scroll', closeCtx, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('keydown', onKey, true);
     };
   }, [ctxMenu, closeCtx]);
@@ -958,30 +968,21 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     cursor: () => cursorPos() || viewportCenter(),
   });
 
-  const renameCard = useCallback(async (node) => {
-    const current = node.data?.title || '';
-    // eslint-disable-next-line no-alert
-    const next = window.prompt('Rename card', current);
-    if (next != null && next !== current) {
-      await handleNodeUpdate(node.id, { title: next });
-    }
-  }, [handleNodeUpdate]);
+  // The title field of an untitled card only shows on the selected one; iOS wants the focus right in the tap.
+  const renameCard = (node) => {
+    flushSync(() => setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === node.id }))));
+    document.querySelector(`.react-flow__node[data-id="${node.id}"] .bn-card-title`)?.focus({ preventScroll: true });
+  };
 
   // For fingers: iOS does not always turn a double tap into the double-click the card waits for.
   const editText = (node) => document.querySelector(`.react-flow__node[data-id="${node.id}"] .bn-body`)
     ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
 
-  const changeColor = useCallback(async (node) => {
-    // eslint-disable-next-line no-alert
-    const next = window.prompt('Colour (CSS value or preset name)', node.data?.color || '');
-    if (next != null) await handleNodeUpdate(node.id, { color: next });
-  }, [handleNodeUpdate]);
+  const setMenuColor = (color) => { handleNodeUpdate(ctxMenu.target.id, { color }); closeCtx(); };
 
-  const renameEdgeLabel = useCallback(async (edge) => {
+  const renameEdgeLabel = useCallback(async (edge, next) => {
     const current = edge.data?.label || edge.label || '';
-    // eslint-disable-next-line no-alert
-    const next = window.prompt('Edge label', current);
-    if (next == null) return;
+    if (next === current) return;
     setEdges((es) => es.map((e) => (e.id === edge.id ? { ...e, label: next || undefined, data: { ...e.data, label: next } } : e)));
     try { await import('../../api').then((m) => m.updateBoardEdge(boardId, edge.id, { label: next })); }
     catch (err) {
@@ -996,7 +997,6 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
     const selected = nodes.filter((n) => n.selected && n.data?.kind !== 'group');
     if (selected.length < 1) return;
     const PADDING = 32;
-    const HEADER = 36;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of selected) {
       const w = n.width || n.data?.width || 240;
@@ -1007,9 +1007,9 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       maxY = Math.max(maxY, n.position.y + h);
     }
     const x = minX - PADDING;
-    const y = minY - PADDING - HEADER;
+    const y = minY - PADDING;
     const width = (maxX - minX) + PADDING * 2;
-    const height = (maxY - minY) + PADDING * 2 + HEADER;
+    const height = (maxY - minY) + PADDING * 2;
     const created = await insertNode({
       kind: 'group',
       title: 'Group',
@@ -1039,163 +1039,204 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       .map((n) => handleNodeUpdate(n.id, { locked }))));
   };
 
-  if (loading) return <div className="board-loading">Loading board…</div>;
-  if (error) return <div className="board-error">Error: {error}</div>;
+  if (loading || error) {
+    return (
+      <>
+        <ViewHeader />
+        {loading ? <div className="board-loading">Loading board…</div> : <div className="board-error">Error: {error}</div>}
+      </>
+    );
+  }
+
+  const selected = nodes.filter((n) => n.selected);
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   return (
-    <div
-      ref={wrapperRef}
-      className="board-canvas"
-      style={{ position: 'relative', height: '100%' }}
-      onTouchStartCapture={onPinchStart}
-      onTouchMoveCapture={onPinchMove}
-      onDragOver={onCanvasDragOver}
-      onDrop={onCanvasDrop}
-      onMouseMove={(e) => { cursorRef.current = { clientX: e.clientX, clientY: e.clientY }; }}
-    >
-      <NodeToolbar
-        onAddCard={onAddCard}
-        onAddList={onAddList}
-        onAddNote={onAddNote}
-        onAddBoard={onAddBoard}
-        onAddTable={onAddTable}
-        onNewTable={onNewTable}
-        onAddGroup={onAddGroup}
-        currentBoardId={boardId}
-        onUploadFiles={onToolbarUpload}
-        onDragStartNew={handleToolbarDragStart}
-        onOpenTemplates={() => setTemplatePicker((v) => (v ? null : { x: 80, y: 60, flow: null }))}
-      />
-      <button
-        className="board-backlinks-toggle"
-        onClick={() => setBacklinksOpen((v) => !v)}
-        title="Show boards and cards that link to this board"
-      >
-        <span>🔗</span>
-        <span>Backlinks</span>
-      </button>
-      <ReactFlow
-        nodes={stackedNodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDrag={onNodeDrag}
-        onNodeDragStop={onNodeDragStop}
-        onSelectionDragStart={onSelectionDragStart}
-        onSelectionDrag={onSelectionDrag}
-        onSelectionDragStop={onSelectionDragStop}
-        onConnect={onConnect}
-        onMove={onMove}
-        onNodeContextMenu={onNodeContextMenu}
-        onEdgeContextMenu={onEdgeContextMenu}
-        connectionMode="strict"
-        deleteKeyCode={null}
-        multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
-        fitView={!viewport}
-        fitViewOptions={window.innerWidth < 768 ? PHONE_FIT : undefined}
-        minZoom={MIN_ZOOM}
-        maxZoom={MAX_ZOOM}
-        defaultViewport={viewport || undefined}
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background color="var(--line-2)" gap={16} />
-        <HelperLines horizontal={helperLineH} vertical={helperLineV} />
-        <Controls />
-        <BoardPeople live={boardLive} boardId={boardId} people={boardPeople} />
-        <MiniMap
-          onClick={onMapClick}
-          nodeColor={(n) => n.data?.color || 'var(--brand-cobalt)'}
-          maskColor="rgba(10, 13, 20, 0.6)"
+    <>
+      <ViewHeader phone>
+        <NodeToolbar
+          onAddCard={onAddCard}
+          onAddList={onAddList}
+          onAddNote={onAddNote}
+          onAddBoard={onAddBoard}
+          onAddTable={onAddTable}
+          onNewTable={onNewTable}
+          onAddGroup={onAddGroup}
+          currentBoardId={boardId}
+          onUploadFiles={onToolbarUpload}
+          onDragStartNew={handleToolbarDragStart}
+          onOpenTemplates={(button) => {
+            const { left, width } = wrapperRef.current.getBoundingClientRect();
+            const x = Math.min(button.getBoundingClientRect().left - left, width - 288); // 280px wide
+            setTemplatePicker((v) => (v ? null : { x, y: 8, flow: null }));
+          }}
+          backlinksOpen={backlinksOpen}
+          onToggleBacklinks={() => setBacklinksOpen((v) => !v)}
         />
-      </ReactFlow>
-      {ctxMenu && (
+      </ViewHeader>
+      <div className="relative flex flex-1 min-h-0">
         <div
-          key={`${ctxMenu.x}-${ctxMenu.y}`}
-          ref={keepOnScreen}
-          className="board-ctx-menu"
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) closeCtx(); }}
+          ref={wrapperRef}
+          className="board-canvas"
+          onTouchStartCapture={onPinchStart}
+          onTouchMoveCapture={onPinchMove}
+          onDragOver={onCanvasDragOver}
+          onDrop={onCanvasDrop}
+          onMouseMove={(e) => { cursorRef.current = { clientX: e.clientX, clientY: e.clientY }; }}
         >
-          {ctxMenu.type === 'node' ? (
-            <>
-              {ctxMenu.target.data?.kind === 'card' && isTouch() && (
-                <button onClick={() => { editText(ctxMenu.target); closeCtx(); }}>Edit text</button>
+          <ReactFlow
+            nodes={stackedNodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onNodeDragStart={onNodeDragStart}
+            onNodeDrag={onNodeDrag}
+            onNodeDragStop={onNodeDragStop}
+            onSelectionDragStart={onSelectionDragStart}
+            onSelectionDrag={onSelectionDrag}
+            onSelectionDragStop={onSelectionDragStop}
+            onConnect={onConnect}
+            onMove={onMove}
+            onNodeContextMenu={onNodeContextMenu}
+            onEdgeContextMenu={onEdgeContextMenu}
+            connectionMode="strict"
+            deleteKeyCode={null}
+            multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
+            fitView={!viewport}
+            fitViewOptions={window.innerWidth < 768 ? PHONE_FIT : undefined}
+            minZoom={MIN_ZOOM}
+            maxZoom={MAX_ZOOM}
+            defaultViewport={viewport || undefined}
+            proOptions={{ hideAttribution: true }}
+          >
+            <Background color="var(--bg-4)" gap={16} size={1.25} />
+            <HelperLines horizontal={helperLineH} vertical={helperLineV} />
+            {selected.length === 1 && (
+              <CardTools
+                node={selected[0]}
+                onColor={(color) => handleNodeUpdate(selected[0].id, { color })}
+                onEdit={() => editText(selected[0])}
+                onDelete={() => requestDelete([selected[0].id])}
+              />
+            )}
+            <StatusItems>
+              <span>{count(nodes.length, 'card')}, {count(edges.length, 'link')}</span>
+              {selected.length > 0 && <span>{selected.length} selected</span>}
+              <ZoomTools className="ml-auto" />
+            </StatusItems>
+            <Panel position="bottom-left" className="board-zoom md:hidden"><ZoomTools /></Panel>
+            <BoardPeople live={boardLive} boardId={boardId} people={boardPeople} />
+            <MiniMap
+              onClick={onMapClick}
+              style={{ width: 192, height: 128 }}
+              nodeColor={mapFill}
+              maskColor="rgba(14, 15, 18, 0.5)"
+              maskStrokeColor="var(--brand-cobalt-300)"
+            />
+          </ReactFlow>
+          {ctxMenu && (
+            <div
+              key={`${ctxMenu.x}-${ctxMenu.y}`}
+              ref={keepOnScreen}
+              className="board-ctx-menu pop"
+              style={{ left: ctxMenu.x, top: ctxMenu.y }}
+              onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) closeCtx(); }}
+            >
+              {ctxMenu.type === 'node' ? (
+                <>
+                  {!['image', 'file'].includes(ctxMenu.target.data.kind) && (
+                    <div role="group" aria-label="Colour" className="board-ctx-swatches">
+                      <Swatches data={ctxMenu.target.data} onColor={setMenuColor} />
+                      {ctxMenu.target.data.kind !== 'group' && <CustomColor data={ctxMenu.target.data} onColor={setMenuColor} />}
+                    </div>
+                  )}
+                  {ctxMenu.target.data?.kind === 'card' && isTouch() && (
+                    <button onClick={() => { editText(ctxMenu.target); closeCtx(); }}><Icon name="notes-text" />Edit text</button>
+                  )}
+                  {ctxMenu.target.data?.kind === 'card' && (
+                    <button onClick={() => { renameCard(ctxMenu.target); closeCtx(); }}><Icon name="edit" />Rename…</button>
+                  )}
+                  <button onClick={() => { duplicate(ctxMenu.target.selected ? nodes.filter((n) => n.selected) : [ctxMenu.target]); closeCtx(); }}><Icon name="duplicate" />Duplicate</button>
+                  <button onClick={() => { toggleLock(ctxMenu.target); closeCtx(); }}>
+                    {ctxMenu.target.data?.locked ? <><Icon name="unlock" />Unlock</> : <><Icon name="lock" />Lock</>}
+                  </button>
+                  {ctxMenu.target.data?.kind === 'group' && !ctxMenu.target.data.locked && (
+                    <button onClick={() => { deleteNow([ctxMenu.target.id], [], 'Ungrouped'); closeCtx(); }}>
+                      <Icon name="group" />Ungroup
+                    </button>
+                  )}
+                  {ctxMenu.target.data?.kind !== 'group'
+                    && nodes.filter((n) => n.selected && n.data?.kind !== 'group').length >= 1 && (
+                    <button onClick={() => { groupSelection(); closeCtx(); }}>
+                      <Icon name="group" />Group selection
+                    </button>
+                  )}
+                  {ctxMenu.target.data?.kind !== 'group' && ctxMenu.target.data?.parent_group_id != null
+                    && !ctxMenu.target.data.locked && (
+                    <button onClick={() => { removeFromGroup(ctxMenu.target); closeCtx(); }}>
+                      <Icon name="extract" />Remove from group
+                    </button>
+                  )}
+                  <hr />
+                  <button className="danger" onClick={() => { requestDelete([ctxMenu.target.id]); closeCtx(); }}>
+                    <Icon name="trash" />Delete
+                  </button>
+                </>
+              ) : (
+                <>
+                  <form
+                    className="flex items-center gap-1"
+                    onSubmit={(e) => { e.preventDefault(); renameEdgeLabel(ctxMenu.target, e.target.elements.label.value.trim()); closeCtx(); }}
+                  >
+                    <input name="label" className="field" autoFocus={!isTouch()} aria-label="Link label" placeholder="Label" defaultValue={ctxMenu.target.label || ''} />
+                    <button type="submit" aria-label="Save label" title="Save label"><Icon name="check" /></button>
+                  </form>
+                  <hr />
+                  <button className="danger" onClick={() => { deleteNow([], [ctxMenu.target.id]); closeCtx(); }}>
+                    <Icon name="trash" />Delete
+                  </button>
+                </>
               )}
-              {ctxMenu.target.data?.kind === 'card' && (
-                <button onClick={() => { renameCard(ctxMenu.target); closeCtx(); }}>Rename…</button>
-              )}
-              <button onClick={() => { duplicate(ctxMenu.target.selected ? nodes.filter((n) => n.selected) : [ctxMenu.target]); closeCtx(); }}>Duplicate</button>
-              <button onClick={() => { changeColor(ctxMenu.target); closeCtx(); }}>Change colour…</button>
-              <button onClick={() => { toggleLock(ctxMenu.target); closeCtx(); }}>
-                {ctxMenu.target.data?.locked ? 'Unlock' : 'Lock'}
-              </button>
-              {ctxMenu.target.data?.kind === 'group' && !ctxMenu.target.data.locked && (
-                <button onClick={() => { deleteNow([ctxMenu.target.id], [], 'Ungrouped'); closeCtx(); }}>
-                  Ungroup
-                </button>
-              )}
-              {ctxMenu.target.data?.kind !== 'group'
-                && nodes.filter((n) => n.selected && n.data?.kind !== 'group').length >= 1 && (
-                <button onClick={() => { groupSelection(); closeCtx(); }}>
-                  Group selection
-                </button>
-              )}
-              {ctxMenu.target.data?.kind !== 'group' && ctxMenu.target.data?.parent_group_id != null
-                && !ctxMenu.target.data.locked && (
-                <button onClick={() => { removeFromGroup(ctxMenu.target); closeCtx(); }}>
-                  Remove from group
-                </button>
-              )}
-              <hr />
-              <button className="danger" onClick={() => { requestDelete([ctxMenu.target.id]); closeCtx(); }}>
-                Delete
-              </button>
-            </>
-          ) : (
-            <>
-              <button onClick={() => { renameEdgeLabel(ctxMenu.target); closeCtx(); }}>Rename label…</button>
-              <hr />
-              <button className="danger" onClick={() => { deleteNow([], [ctxMenu.target.id]); closeCtx(); }}>
-                Delete
-              </button>
-            </>
+            </div>
           )}
+          <TemplatePicker
+            open={!!templatePicker}
+            anchor={templatePicker}
+            onPick={(tpl) => insertFromTemplate(tpl, templatePicker?.flow)}
+            onClose={() => setTemplatePicker(null)}
+          />
+          <ConfirmDialog
+            open={!!confirmDelete}
+            title={confirmDelete?.nodeIds.length === 1 ? 'Delete this card?' : `Delete ${confirmDelete?.nodeIds.length} items?`}
+            message={confirmDelete?.nodeIds.length === 1
+              ? 'What is on it will be deleted too.'
+              : 'The text, images and files on them will be deleted too.'}
+            confirmLabel="Delete"
+            danger
+            onConfirm={doDelete}
+            onCancel={cancelDelete}
+          />
         </div>
-      )}
-      {backlinksOpen && (
-        <BacklinksDrawer
-          boardId={boardId}
-          onJump={(e) => { setBacklinksOpen(false); onOpenEntity?.(e); }}
-          onClose={() => setBacklinksOpen(false)}
-        />
-      )}
-      <TemplatePicker
-        open={!!templatePicker}
-        anchor={templatePicker}
-        onPick={(tpl) => insertFromTemplate(tpl, templatePicker?.flow)}
-        onClose={() => setTemplatePicker(null)}
-      />
-      <ConfirmDialog
-        open={!!confirmDelete}
-        title={confirmDelete?.nodeIds.length === 1 ? 'Delete this card?' : `Delete ${confirmDelete?.nodeIds.length} items?`}
-        message={confirmDelete?.nodeIds.length === 1
-          ? 'What is on it will be deleted too.'
-          : 'The text, images and files on them will be deleted too.'}
-        confirmLabel="Delete"
-        danger
-        onConfirm={doDelete}
-        onCancel={cancelDelete}
-      />
-    </div>
+        {backlinksOpen && (
+          <BacklinksDrawer
+            boardId={boardId}
+            onJump={(e) => { setBacklinksOpen(false); onOpenEntity?.(e); }}
+            onClose={() => setBacklinksOpen(false)}
+          />
+        )}
+      </div>
+    </>
   );
 }
 
 export default function BoardView({ boardId, onOpenEntity, onToast, onTableCreated }) {
   return (
-    <ReactFlowProvider>
-      <BoardCanvas boardId={boardId} onOpenEntity={onOpenEntity} onToast={onToast} onTableCreated={onTableCreated} />
-    </ReactFlowProvider>
+    <div className="flex flex-col flex-1 min-w-0 min-h-0 h-full">
+      <ReactFlowProvider>
+        <BoardCanvas boardId={boardId} onOpenEntity={onOpenEntity} onToast={onToast} onTableCreated={onTableCreated} />
+      </ReactFlowProvider>
+    </div>
   );
 }

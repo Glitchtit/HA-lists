@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import * as api from '../api';
+import Icon from './ui/Icon';
+import Modal from './ui/Modal';
 
 function Stat({ label, value, icon }) {
   return (
-    <div className="rounded-xl border border-line-1 bg-surface-2 px-4 py-3">
-      <div className="text-2xl mb-0.5">{icon}</div>
-      <div className="text-xl font-display text-ink-1 tabular-nums">
-        {typeof value === 'number' ? value.toLocaleString() : value}
-      </div>
-      <div className="text-[11px] uppercase tracking-wider text-ink-4">{label}</div>
+    <div className="flex items-center gap-2 min-h-9">
+      <Icon name={icon} className="text-ink-3" />
+      <dt className="flex-1 text-ink-3">{label}</dt>
+      <dd className="font-medium tabular-nums">{typeof value === 'number' ? value.toLocaleString('en') : value}</dd>
     </div>
   );
 }
@@ -31,34 +31,29 @@ export default function VaultStatsModal({ open, onClose }) {
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
-    >
-      <div className="w-full max-w-2xl max-h-full flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
-          <div className="text-base font-display text-ink-1">📊 Vault stats</div>
-          <button onClick={onClose} className="text-ink-3 hover:text-ink-1" aria-label="Close">✕</button>
-        </div>
-        <div className="min-h-0 overflow-y-auto p-4">
-          {error && <div className="text-sm text-semantic-danger">{error}</div>}
-          {!data && !error && <div className="text-sm text-ink-3">Loading…</div>}
-          {data && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <Stat icon="📝" label="Notes" value={data.notes_active} />
-              <Stat icon="🗄️" label="Archived" value={data.notes_archived} />
-              <Stat icon="📁" label="Folders" value={data.folders} />
-              <Stat icon="📋" label="Lists" value={data.lists} />
-              <Stat icon="🗂️" label="Boards" value={data.boards} />
-              <Stat icon="🏷️" label="Distinct tags" value={data.tags} />
-              <Stat icon="🔗" label="Wikilinks" value={data.wikilinks} />
-              <Stat icon="🪪" label="Aliases" value={data.aliases} />
-              <Stat icon="✍️" label="Words" value={data.words} />
-              <Stat icon="🔤" label="Characters" value={data.characters} />
-            </div>
-          )}
-        </div>
+    <Modal label="Vault stats" onClose={onClose} className="max-w-lg">
+      <div className="flex items-center gap-2 pl-5 pr-3 pt-3 pb-2">
+        <h2 className="flex-1 text-[15px] leading-[22px] font-semibold">Vault stats</h2>
+        <button onClick={onClose} className="ib" aria-label="Close"><Icon name="close" /></button>
       </div>
-    </div>
+      <div className="min-h-0 overflow-y-auto px-5 pb-5">
+        {error && <div className="text-semantic-danger">{error}</div>}
+        {!data && !error && <div className="text-ink-3">Loading…</div>}
+        {data && (
+          <dl className="grid sm:grid-cols-2 gap-x-10">
+            <Stat icon="note" label="Notes" value={data.notes_active} />
+            <Stat icon="archive" label="Archived" value={data.notes_archived} />
+            <Stat icon="folder" label="Folders" value={data.folders} />
+            <Stat icon="list" label="Lists" value={data.lists} />
+            <Stat icon="board" label="Boards" value={data.boards} />
+            <Stat icon="tag" label="Distinct tags" value={data.tags} />
+            <Stat icon="link" label="Wikilinks" value={data.wikilinks} />
+            <Stat icon="backlink" label="Aliases" value={data.aliases} />
+            <Stat icon="edit" label="Words" value={data.words} />
+            <Stat icon="notes-text" label="Characters" value={data.characters} />
+          </dl>
+        )}
+      </div>
+    </Modal>
   );
 }

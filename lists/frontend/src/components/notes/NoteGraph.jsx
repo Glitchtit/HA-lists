@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import ViewHeader, { StatusItems } from '../ui/ViewHeader';
 import * as api from '../../api';
 
 const W = 900;
@@ -74,7 +75,18 @@ function simulate(nodes, edges) {
   return pts;
 }
 
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
 export default function NoteGraph({ onSelect }) {
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-surface-2">
+      <ViewHeader />
+      <div className="flex-1 min-h-0"><Graph onSelect={onSelect} /></div>
+    </div>
+  );
+}
+
+function Graph({ onSelect }) {
   const [data, setData] = useState({ nodes: [], edges: [] });
   const [hover, setHover] = useState(null);
   const [error, setError] = useState(null);
@@ -129,21 +141,25 @@ export default function NoteGraph({ onSelect }) {
   }
   if (positioned.nodes.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-ink-3 text-sm">
-        No notes yet — create some and link them with <code className="font-mono mx-1">[[wikilinks]]</code> to see your graph
+      <div className="flex h-full items-center justify-center px-4 text-center text-ink-3">
+        <p>No notes yet. Create some and link them with <code className="font-mono">[[wikilinks]]</code> to see your graph.</p>
       </div>
     );
   }
 
   return (
     // Phones: at full size, to be scrolled from the middle; fitted, nobody could read it.
-    <div className="h-full w-full overflow-auto bg-surface-1" ref={centre}>
+    <div className="h-full w-full overflow-auto" ref={centre}>
+      <StatusItems>
+        <span>{count(positioned.nodes.length, 'note')}</span>
+        <span>{count(positioned.edges.length, 'link')}</span>
+      </StatusItems>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="block w-full h-full max-md:min-w-[900px]"
         style={{ minHeight: H }}
       >
-        <g stroke="var(--line-2, #2a2f3a)" strokeWidth="1">
+        <g stroke="var(--fg-4)" strokeWidth="1">
           {positioned.edges.map((e, i) => (
             <line
               key={i}
@@ -152,7 +168,7 @@ export default function NoteGraph({ onSelect }) {
               x2={e.b.x}
               y2={e.b.y}
               opacity={hover ? (e.source === hover || e.target === hover ? 0.9 : 0.18) : 0.55}
-              stroke={e.link_type === 'embed' ? 'var(--brand-orange-400, #ff8a4d)' : 'var(--brand-cobalt-400, #6191e6)'}
+              strokeDasharray={e.link_type === 'embed' ? '4 3' : undefined}
             />
           ))}
         </g>
@@ -171,15 +187,15 @@ export default function NoteGraph({ onSelect }) {
               >
                 <circle
                   r={r}
-                  fill={isHover ? 'var(--brand-orange, #ff4f00)' : 'var(--brand-cobalt, #0047ab)'}
-                  stroke="var(--bg-0, #0e1116)"
+                  fill={isHover ? 'var(--fg-1)' : 'var(--kind-note)'}
+                  stroke="var(--bg-2)"
                   strokeWidth="1.5"
                 />
                 <text
                   y={r + 12}
                   textAnchor="middle"
                   fontSize="11"
-                  fill="var(--fg-2, #c9d1d9)"
+                  fill="var(--fg-1)"
                   pointerEvents="none"
                   opacity={hover ? (isHover ? 1 : 0.35) : 0.85}
                 >

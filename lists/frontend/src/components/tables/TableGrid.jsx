@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import ContextMenu from '../ContextMenu';
+import Icon from '../ui/Icon';
+import ViewHeader, { StatusItems } from '../ui/ViewHeader';
 import { isTouch } from '../../touch';
 import useTable, { useValues, workbook } from './useTable';
 import { colName, format, formatNumber, FormulaError, LOADING } from './formula';
@@ -21,7 +23,8 @@ let clip = null;
 const clamp = (n, max) => Math.max(0, Math.min(max, n));
 const isInput = (e) => e.target.tagName === 'INPUT';
 
-export default function TableGrid({ tableId }) {
+/** A table as a view of its own, or `embedded` in a board card. */
+export default function TableGrid({ tableId, embedded = false }) {
   const [store, { data, error, missing, unsaved, notice }] = useTable(tableId);
   // r/c is the active cell, r2/c2 the opposite corner of the selection.
   const [selection, setSelection] = useState({ r: 0, c: 0, r2: 0, c2: 0 });
@@ -68,8 +71,16 @@ export default function TableGrid({ tableId }) {
     input?.setSelectionRange(edit.caret, edit.caret);
   }, [edit]);
 
-  if (missing) return <div className="tg-message">This table was deleted.</div>;
-  if (!data) return <div className="tg-message">{error ? `Could not load the table: ${error}` : 'Loading table…'}</div>;
+  if (missing || !data) {
+    return (
+      <div className="tg">
+        {!embedded && <ViewHeader />}
+        <div className="tg-message">
+          {missing ? 'This table was deleted.' : error ? `Could not load the table: ${error}` : 'Loading table…'}
+        </div>
+      </div>
+    );
+  }
 
   const rows = data.cells.length;
   const cols = data.col_widths.length;
@@ -315,15 +326,15 @@ export default function TableGrid({ tableId }) {
 
   const plural = (n, word) => (n === 1 ? word : `${n} ${word}s`);
   const menuItems = [
-    { label: `Insert ${plural(nRows, 'row')} above`, icon: '↑', onClick: () => addRows(box.r1, nRows) },
-    { label: `Insert ${plural(nRows, 'row')} below`, icon: '↓', onClick: () => addRows(box.r2 + 1, nRows) },
-    { label: `Insert ${plural(nCols, 'column')} left`, icon: '←', onClick: () => addCols(box.c1, nCols) },
-    { label: `Insert ${plural(nCols, 'column')} right`, icon: '→', onClick: () => addCols(box.c2 + 1, nCols) },
+    { label: `Insert ${plural(nRows, 'row')} above`, icon: 'plus', onClick: () => addRows(box.r1, nRows) },
+    { label: `Insert ${plural(nRows, 'row')} below`, icon: 'plus', onClick: () => addRows(box.r2 + 1, nRows) },
+    { label: `Insert ${plural(nCols, 'column')} left`, icon: 'plus', onClick: () => addCols(box.c1, nCols) },
+    { label: `Insert ${plural(nCols, 'column')} right`, icon: 'plus', onClick: () => addCols(box.c2 + 1, nCols) },
     { separator: true },
-    { label: 'Format cells…', icon: '🎨', onClick: () => setMenu({ ...menu, format: true }) },
-    { label: 'Clear cells', icon: '✕', hint: 'Del', onClick: clear },
-    { label: `Delete ${plural(nRows, 'row')}`, icon: '🗑️', danger: true, onClick: () => splice('r', box.r1, -nRows) },
-    { label: `Delete ${plural(nCols, 'column')}`, icon: '🗑️', danger: true, onClick: () => splice('c', box.c1, -nCols) },
+    { label: 'Format cells…', icon: 'edit', onClick: () => setMenu({ ...menu, format: true }) },
+    { label: 'Clear cells', icon: 'close', hint: 'Del', onClick: clear },
+    { label: `Delete ${plural(nRows, 'row')}`, icon: 'trash', danger: true, onClick: () => splice('r', box.r1, -nRows) },
+    { label: `Delete ${plural(nCols, 'column')}`, icon: 'trash', danger: true, onClick: () => splice('c', box.c1, -nCols) },
   ];
 
   const formatItems = formatMenu(active, show(sel.r, sel.c), {
@@ -347,35 +358,38 @@ export default function TableGrid({ tableId }) {
     onBlur: () => finish(true),
   };
 
+  const actions = (
+    <>
+      <button type="button" className="btn" title="Format the selected cells" aria-haspopup="menu" onClick={(e) => openMenu(e, true)}>
+        Format<Icon name="chevron-down" size={12} className="text-ink-4" />
+      </button>
+      <button type="button" className="btn" title="Add a row at the bottom" onClick={() => addRows(rows, 1)}><Icon name="plus" />Row</button>
+      <button type="button" className="btn" title="Add a column on the right" onClick={() => addCols(cols, 1)}><Icon name="plus" />Column</button>
+      <button type="button" className="ib tg-more" aria-label="Rows, columns and cells" onClick={(e) => openMenu(e, false)}><Icon name="more" /></button>
+    </>
+  );
+
   return (
     <div className="tg">
+      {!embedded && <ViewHeader phone>{actions}</ViewHeader>}
+      {!embedded && <StatusItems><span>{rows} {rows === 1 ? 'row' : 'rows'}, {cols} {cols === 1 ? 'column' : 'columns'}</span></StatusItems>}
       <div className="tg-bar">
         <span className="tg-name">{colName(sel.c)}{sel.r + 1}</span>
         <input
           {...editorProps}
           ref={barRef}
-          className="tg-formula"
+          className="field tg-formula"
           aria-label="Cell contents"
           placeholder="Text, number or formula, such as =SUM(A1:A5)"
           value={edit ? edit.value : data.cells[sel.r][sel.c]}
           onFocus={() => { if (!editRef.current) startEdit(store.getState().data.cells[sel.r][sel.c], true); }}
         />
-        <button type="button" className="tg-btn" title="Format the selected cells" aria-label="Format cells" onClick={(e) => openMenu(e, true)}>🎨</button>
-        <button type="button" className="tg-btn" title="Add a row at the bottom" onClick={() => addRows(rows, 1)}>+ Row</button>
-        <button type="button" className="tg-btn" title="Add a column on the right" onClick={() => addCols(cols, 1)}>+ Column</button>
-        <button
-          type="button"
-          className="tg-btn tg-more"
-          aria-label="Rows, columns and cells"
-          onClick={(e) => openMenu(e, false)}
-        >
-          ⋯
-        </button>
+        {embedded && actions}
       </div>
       {unsaved && error && (
         <div className="tg-alert" role="alert">
           Not saved: {error}
-          <button type="button" className="tg-btn" onClick={() => store.retry()}>Try again</button>
+          <button type="button" className="btn btn-soft" onClick={() => store.retry()}>Try again</button>
         </div>
       )}
       {message && <div className="tg-alert" role="alert">{message}</div>}

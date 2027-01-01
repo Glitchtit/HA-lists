@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import Icon from './ui/Icon';
+import Modal from './ui/Modal';
 
 const KEY = 'lists_custom_css';
 
@@ -40,52 +42,48 @@ export default function CustomCSSModal({ open, onClose }) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
-    >
-      <div className="w-full max-w-2xl max-h-[80dvh] flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
-          <div className="text-base font-display text-ink-1">🎨 Custom CSS</div>
-          <button onClick={onClose} className="text-ink-3 hover:text-ink-1" aria-label="Close">✕</button>
-        </div>
-        <div className="px-4 py-2 text-xs text-ink-3 border-b border-line-1">
-          Paste CSS to restyle the app — your snippets persist per-browser. Use the existing tokens
-          like <code className="font-mono text-ink-1">var(--brand-orange)</code> / <code className="font-mono text-ink-1">.note-preview</code> /
-          <code className="font-mono text-ink-1"> .wikilink</code>. Live-applied on Save.
-        </div>
-        <textarea
-          value={css}
-          onChange={(e) => setCSS(e.target.value)}
-          spellCheck={false}
-          placeholder="/* e.g. */
+    <Modal label="Custom CSS" onClose={onClose} className="max-w-2xl max-h-[80dvh]">
+      <div className="flex items-center gap-2 pl-5 pr-3 pt-3 pb-2">
+        <h2 className="flex-1 text-[15px] leading-[22px] font-semibold">Custom CSS</h2>
+        <button onClick={onClose} className="ib" aria-label="Close"><Icon name="close" /></button>
+      </div>
+      <div className="px-5 pb-3 text-ink-3">
+        Paste CSS to restyle the app. It is kept in this browser only. Use the existing tokens
+        like <code className="font-mono text-ink-1 whitespace-nowrap">var(--brand-orange)</code> / <code className="font-mono text-ink-1 whitespace-nowrap">.note-preview</code> /
+        <code className="font-mono text-ink-1 whitespace-nowrap"> .wikilink</code>. It applies when you save.
+      </div>
+      <textarea
+        value={css}
+        onChange={(e) => setCSS(e.target.value)}
+        spellCheck={false}
+        aria-label="Custom CSS"
+        placeholder="/* e.g. */
 .note-preview h1 { letter-spacing: -0.02em }
 .wikilink { text-decoration-style: dotted }"
-          className="flex-1 min-h-[260px] px-4 py-3 bg-surface-0 text-ink-1 font-mono text-xs outline-none resize-none"
-        />
-        <div className="px-4 py-3 border-t border-line-1 flex items-center justify-between">
+        className="flex-1 min-h-[260px] px-5 py-3 bg-surface-0 font-mono text-xs outline-none resize-none"
+      />
+      <div className="px-5 py-4 flex items-center justify-between">
+        <button
+          onClick={clear}
+          className="btn -ml-2.5 text-ink-3 hover:text-semantic-danger"
+        >
+          Clear all
+        </button>
+        <div className="flex gap-2">
           <button
-            onClick={clear}
-            className="text-xs text-ink-4 hover:text-semantic-danger"
+            onClick={onClose}
+            className="btn btn-soft"
           >
-            Clear all
+            Cancel
           </button>
-          <div className="flex gap-2">
-            <button
-              onClick={onClose}
-              className="px-3 py-1 text-sm text-ink-3 hover:text-ink-1"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={save}
-              className="px-3 py-1 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400"
-            >
-              Save
-            </button>
-          </div>
+          <button
+            onClick={save}
+            className="btn btn-primary"
+          >
+            Save
+          </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

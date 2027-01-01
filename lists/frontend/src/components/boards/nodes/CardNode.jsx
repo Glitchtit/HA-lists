@@ -3,15 +3,7 @@ import { Handle, Position } from 'reactflow';
 import Resizer from './Resizer';
 import NotePreview from '../../notes/NotePreview';
 import { isTouch } from '../../../touch';
-
-const PRESET_COLORS = [
-  { name: 'gray',   value: 'var(--bg-3)' },
-  { name: 'cobalt', value: 'var(--brand-cobalt)' },
-  { name: 'green',  value: 'var(--success)' },
-  { name: 'amber',  value: 'var(--warning)' },
-  { name: 'rose',   value: 'var(--danger)' },
-  { name: 'purple', value: '#7C3AED' },
-];
+import { cardFill } from '../colors';
 
 function toggleChecklistAt(body, offset) {
   if (typeof offset !== 'number' || offset < 0 || offset >= body.length) return body;
@@ -27,23 +19,6 @@ function toggleChecklistAt(body, offset) {
   return body.slice(0, absIdx + 1) + replacement + body.slice(absIdx + 2);
 }
 
-function tintForColor(color) {
-  // Semi-transparent card background derived from the dot colour.
-  if (!color) return 'var(--bg-3)';
-  if (color.startsWith('var(')) return color;
-  return color;
-}
-
-function isLightColor(color) {
-  if (!color || color.startsWith('var(')) return false;
-  const hex = color.replace('#', '');
-  if (hex.length < 6) return false;
-  const r = parseInt(hex.slice(0, 2), 16) / 255;
-  const g = parseInt(hex.slice(2, 4), 16) / 255;
-  const b = parseInt(hex.slice(4, 6), 16) / 255;
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.5;
-}
-
 function CardNode({ data, selected }) {
   // Text being typed; null shows the saved text, which others can change.
   const [titleDraft, setTitleDraft] = useState(null);
@@ -51,7 +26,6 @@ function CardNode({ data, selected }) {
   const editing = draft !== null;
   const title = titleDraft ?? (data?.title || '');
   const body = data?.body || '';
-  const [colorOpen, setColorOpen] = useState(false);
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -61,9 +35,6 @@ function CardNode({ data, selected }) {
     }
   }, [editing]);
 
-  const color = data?.color;
-  const dotColor = color || 'var(--fg-4)';
-  const light = isLightColor(color);
   const fixed = data?.auto_height === false; // user-resized → locked size, no auto-extend
 
   const save = (patch, baseBody) => {
@@ -99,18 +70,14 @@ function CardNode({ data, selected }) {
 
   return (
     <div
-      className={`bn bn-card ${selected ? 'selected' : ''} ${light ? 'bn-card-light' : ''} ${data?.title ? '' : 'bn-card-untitled'}`}
+      className={`bn bn-card ${selected ? 'selected' : ''} ${data?.title ? '' : 'bn-card-untitled'}`}
       style={{
-        background: tintForColor(color) || 'var(--bg-3)',
-        borderLeftColor: color || 'var(--brand-cobalt)',
-        position: 'relative',
+        background: cardFill(data?.color),
         minWidth: fixed ? undefined : 240, // without a title only the text would set the width
-        minHeight: (!fixed && light) ? (data?.width || 200) : undefined,
       }}
     >
       {selected && !data?.locked && (
         <Resizer
-          color="var(--brand-cobalt)"
           minWidth={160}
           minHeight={90}
         />
@@ -129,26 +96,7 @@ function CardNode({ data, selected }) {
           placeholder="Add a title…"
           aria-label="Card title"
         />
-        <span
-          className="bn-card-dot"
-          title="Change colour"
-          style={{ background: dotColor }}
-          onClick={(e) => { e.stopPropagation(); setColorOpen((v) => !v); }}
-        />
       </div>
-      {colorOpen && (
-        <div className="bn-color-popover" onClick={(e) => e.stopPropagation()}>
-          {PRESET_COLORS.map((c) => (
-            <span
-              key={c.name}
-              className="bn-color-swatch"
-              title={c.name}
-              style={{ background: c.value }}
-              onClick={() => { save({ color: c.value }); setColorOpen(false); }}
-            />
-          ))}
-        </div>
-      )}
       <div
         className="bn-body"
         onDoubleClick={() => { if (!editing) setDraft({ base: body, text: body }); }}
@@ -165,7 +113,7 @@ function CardNode({ data, selected }) {
           />
         ) : (
           <div className="bn-note-body nowheel">
-            <NotePreview body={body || `*Double-${isTouch() ? 'tap' : 'click'} to edit*`} onToggleChecklist={handleToggleChecklist} lightBg={light} />
+            <NotePreview body={body || `*Double-${isTouch() ? 'tap' : 'click'} to edit*`} onToggleChecklist={handleToggleChecklist} lightBg />
           </div>
         )}
       </div>

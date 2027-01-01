@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as api from '../../api';
+import { useLiveChanges } from '../../live';
+import Icon from '../ui/Icon';
+import PaneSection, { PaneText } from './PaneSection';
 
 export default function Aliases({ noteId }) {
   const [aliases, setAliases] = useState([]);
@@ -7,16 +10,26 @@ export default function Aliases({ noteId }) {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  const idRef = useRef(null);
+  idRef.current = noteId;
+
   async function load() {
     if (!noteId) return;
     try {
-      setAliases(await api.getNoteAliases(noteId));
+      const loaded = await api.getNoteAliases(noteId);
+      if (idRef.current === noteId) setAliases(loaded);
     } catch (e) {
-      setError(e.message || 'Failed to load aliases');
+      if (idRef.current === noteId) setError(e.message || 'Failed to load aliases');
     }
   }
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [noteId]);
+  useEffect(() => {
+    setAliases([]);
+    setError(null);
+    load();
+    // eslint-disable-next-line
+  }, [noteId]);
+  useLiveChanges(load);
 
   async function add(e) {
     e.preventDefault();
@@ -45,55 +58,39 @@ export default function Aliases({ noteId }) {
     }
   }
 
-  if (!noteId) {
-    return <div className="p-4 text-sm text-ink-3">No note</div>;
-  }
+  if (!noteId) return null;
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="p-3 text-xs text-ink-3">
-        Wikilinks like <code className="font-mono text-ink-2">[[alias]]</code> resolve to this note.
-      </div>
-      <form onSubmit={add} className="flex gap-1 px-3 pb-2">
+    <PaneSection title="Aliases" count={aliases.length} open={false}>
+      <PaneText>
+        Wikilinks like <code className="font-mono text-xs text-ink-2">[[alias]]</code> open this note.
+      </PaneText>
+      <form onSubmit={add} className="flex gap-1.5 pl-10 pr-4 py-1">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Add alias…"
-          className="flex-1 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded outline-none"
+          className="field flex-1 min-w-0"
         />
-        <button
-          type="submit"
-          disabled={loading || !draft.trim()}
-          className="px-2 text-sm bg-brand-cobalt text-white rounded hover:bg-brand-cobalt-400 disabled:opacity-50"
-        >
-          Add
-        </button>
+        <button type="submit" disabled={loading || !draft.trim()} className="btn btn-soft">Add</button>
       </form>
-      {error && (
-        <div className="mx-3 mb-2 px-2 py-1 text-xs text-semantic-danger bg-semantic-danger/10 rounded">
-          {error}
-        </div>
-      )}
-      <ul className="flex-1 overflow-auto px-3 pb-3 space-y-1">
-        {aliases.length === 0 ? (
-          <li className="text-xs text-ink-4 italic">No aliases yet</li>
-        ) : (
-          aliases.map((a) => (
-            <li key={a} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-2 text-sm text-ink-1">
-              <span className="truncate" title={a}>{a}</span>
-              <button
-                type="button"
-                onClick={() => remove(a)}
-                className="text-xs text-ink-3 hover:text-semantic-danger"
-                title="Remove alias"
-                aria-label={`Remove alias ${a}`}
-              >
-                ✕
-              </button>
-            </li>
-          ))
-        )}
+      {error && <PaneText error>{error}</PaneText>}
+      <ul>
+        {aliases.map((a) => (
+          <li key={a} className="group flex items-center justify-between gap-2 pl-10 pr-3 text-ink-1 hover:bg-surface-3">
+            <span className="truncate" title={a}>{a}</span>
+            <button
+              type="button"
+              onClick={() => remove(a)}
+              className="ib opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+              title="Remove alias"
+              aria-label={`Remove alias ${a}`}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </li>
+        ))}
       </ul>
-    </div>
+    </PaneSection>
   );
 }

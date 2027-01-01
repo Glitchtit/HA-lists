@@ -43,7 +43,7 @@ export default function useUndo(onEvent) {
       const key = e.key.toLowerCase();
       const redo = key === 'y' ? !e.shiftKey : key === 'z' && e.shiftKey;
       if (!redo && key !== 'z') return;
-      if (undoesItself(e.target) || document.querySelector('[aria-modal="true"]')) return;
+      if (undoesItself(e.target) || document.querySelector('[aria-modal="true"], dialog[open]')) return;
       e.preventDefault();
       if (e.repeat && history.isRunning()) return; // a held key must not pile up steps
       if (redo) history.redo(); else history.undo();

@@ -39,14 +39,14 @@
 }
 .board-people {
   position: absolute;
-  top: 48px;
-  right: 8px;
+  top: 12px;
+  right: 12px;
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
-  width: 86px; /* three in a row, clear of the toolbar */
+  width: 86px; /* three in a row */
   margin: 0;
   padding: 0;
   list-style: none;
@@ -58,7 +58,4 @@
   color: var(--bg-0);
   font: 600 11px/26px var(--font-body);
   text-align: center;
-}
-@media (max-width: 767px) {
-  .board-people { top: 66px; right: 12px; } /* below the taller backlinks button */
 }

@@ -1,47 +1,57 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
 import ContextMenu from './ContextMenu'
-import ConfirmDialog from './ConfirmDialog'
+import ConfirmDialog, { ask } from './ConfirmDialog'
 import InlineEditLabel from './InlineEditLabel'
+import Icon, { EntityIcon } from './ui/Icon'
 import { isTouch } from '../touch'
 
-const ICON_CHOICES = ['📁', '📋', '📝', '🛒', '🏠', '💼', '🎯', '🔧', '🌱', '🍽️', '🎨', '🏃']
-const NOTE_ICON_CHOICES = ['📝', '📓', '📒', '📕', '📗', '📘', '📙', '🗒️', '📄', '🧠', '💡', '⭐']
-const TABLE_ICON_CHOICES = ['🧮', '📊', '📈', '💰', '🧾', '📅', '🏷️', '📦', '🚗', '🏠', '🛒', '⭐']
-const BOARD_ICON_CHOICES = ['🧩', '🗺️', '🧠', '🪐', '🧭', '🎛️', '📐', '🗂️', '🔗', '✨', '🌌', '🧱']
-
-// What the sidebar can hold, in display order.
-const KINDS = {
-  list: { label: 'List', icon: '📋', create: api.createList, update: api.updateList },
-  note: { label: 'Note', icon: '📝', create: api.createNote, update: api.updateNote },
-  board: { label: 'Board', icon: '🧩', create: api.createBoard, update: api.updateBoard },
-  table: { label: 'Table', icon: '🧮', create: api.createTable, update: api.updateTable },
+// What the sidebar can hold, in display order. `icons` are the presets besides the kind's own icon.
+export const KINDS = {
+  list: {
+    label: 'List', create: api.createList, update: api.updateList, duplicate: api.duplicateList, remove: api.deleteList,
+    icons: [['📁', 'Folder'], ['📝', 'Memo'], ['🛒', 'Shopping'], ['🏠', 'Home'], ['💼', 'Work'], ['🎯', 'Target'], ['🔧', 'Tools'], ['🌱', 'Plant'], ['🍽️', 'Food'], ['🎨', 'Art'], ['🏃', 'Sport']],
+    warning: 'All items and subtasks in this list will also be deleted.',
+  },
+  note: {
+    label: 'Note', create: api.createNote, update: api.updateNote, duplicate: api.duplicateNote, remove: api.deleteNote, canPin: true,
+    icons: [['📓', 'Notebook'], ['📒', 'Ledger'], ['📕', 'Red book'], ['📗', 'Green book'], ['📘', 'Blue book'], ['📙', 'Orange book'], ['🗒️', 'Notepad'], ['🧠', 'Brain'], ['💡', 'Idea'], ['⭐', 'Star']],
+    warning: 'Any wikilinks pointing at it will become unresolved.',
+  },
+  board: {
+    label: 'Board', create: api.createBoard, update: api.updateBoard, duplicate: api.duplicateBoard, remove: api.deleteBoard, canPin: true,
+    icons: [['🗺️', 'Map'], ['🧠', 'Brain'], ['🪐', 'Planet'], ['🧭', 'Compass'], ['🎛️', 'Controls'], ['📐', 'Set square'], ['🔗', 'Link'], ['✨', 'Sparkles'], ['🌌', 'Night sky'], ['🧱', 'Bricks']],
+    warning: 'All cards and links on this board will also be deleted.',
+  },
+  table: {
+    label: 'Table', create: api.createTable, update: api.updateTable, duplicate: api.duplicateTable, remove: api.deleteTable, canPin: true,
+    icons: [['📊', 'Bar chart'], ['📈', 'Line chart'], ['💰', 'Money'], ['🧾', 'Receipt'], ['📅', 'Calendar'], ['🏷️', 'Label'], ['📦', 'Parcel'], ['🚗', 'Car'], ['🏠', 'Home'], ['🛒', 'Shopping'], ['⭐', 'Star']],
+    warning: 'Everything in this table will also be deleted. Boards that show it keep an empty card.',
+  },
 }
+const FOLDER_ICONS = [['📋', 'Clipboard'], ['📝', 'Memo'], ['🛒', 'Shopping'], ['🏠', 'Home'], ['💼', 'Work'], ['🎯', 'Target'], ['🔧', 'Tools'], ['🌱', 'Plant'], ['🍽️', 'Food'], ['🎨', 'Art'], ['🏃', 'Sport']]
+// What the server gives new things; shown as the icon of the kind.
+const DEFAULT_ICON = { folder: '📁', list: '📋', note: '📝', board: '🧩', table: '🧮' }
 const nameField = (kind) => (kind === 'note' ? 'title' : 'name')
 
 // Build a "Change icon" submenu: the preset choices plus a Custom… row that
 // prompts for any emoji or symbol. `apply(icon)` persists the chosen glyph.
-function buildIconChildren(choices, apply) {
+function buildIconChildren(kind, choices, apply) {
   return [
-    ...choices.map(ic => ({ label: ic, onClick: () => apply(ic) })),
+    { label: 'Default', icon: <EntityIcon kind={kind} />, onClick: () => apply(DEFAULT_ICON[kind]) },
+    ...choices.map(([icon, label]) => ({ label, icon, onClick: () => apply(icon) })),
     { separator: true },
     {
-      label: 'Custom…', icon: '⌨️',
-      onClick: () => {
-        // eslint-disable-next-line no-alert
-        const v = window.prompt('Enter an emoji or symbol to use as the icon')
-        if (v == null) return
-        const icon = v.trim().slice(0, 8)
+      label: 'Custom…', icon: 'edit',
+      onClick: async () => {
+        const icon = (await ask({ title: 'Emoji or symbol to use as the icon', value: '', confirmLabel: 'Use' }))?.trim().slice(0, 8)
         if (icon) apply(icon)
       },
     },
   ]
 }
 
-export default function Sidebar({ className, folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, chatOpen, onToggleChat, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
-  // Where the add form is and what it makes: { kind, at } with `at` 'top',
-  // 'unfiled' or a folder id.
-  const [adding, setAdding] = useState(null)
+export default function Sidebar({ className, collapsed, onCollapse, adding, setAdding, folders, lists, notes = [], boards = [], tables = [], openCounts = {}, activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, chatOpen, onToggleChat, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
   const [menu, setMenu] = useState(null)           // { kind, id, x, y }
   const [confirm, setConfirm] = useState(null)
   const [editing, setEditing] = useState(null)     // { kind, id }
@@ -63,6 +73,7 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
 
   function startAdding(kind, at) {
     if (collapsedFolders.has(at)) toggleFolderCollapse(at)
+    onCollapse(false) // the form is in the tree
     setAdding({ kind, at })
   }
 
@@ -83,39 +94,9 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
     onSelect && onSelect({ kind, id: created.id })
   }
 
-  const listsByFolder = {}
-  const looseLists = []
-  for (const l of lists) {
-    if (l.folder_id == null) looseLists.push(l)
-    else (listsByFolder[l.folder_id] ||= []).push(l)
-  }
-
-  const notesByFolder = {}
-  const looseNotes = []
-  const sortNotes = (a, b) =>
-    (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) ||
-    (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
-    String(a.title || '').localeCompare(String(b.title || ''))
-  for (const n of notes) {
-    if (n.folder_id == null) looseNotes.push(n)
-    else (notesByFolder[n.folder_id] ||= []).push(n)
-  }
-  looseNotes.sort(sortNotes)
-  for (const k of Object.keys(notesByFolder)) notesByFolder[k].sort(sortNotes)
-
-  const boardsByFolder = {}
-  const looseBoards = []
-  for (const b of boards) {
-    if (b.folder_id == null) looseBoards.push(b)
-    else (boardsByFolder[b.folder_id] ||= []).push(b)
-  }
-
-  const tablesByFolder = {}
-  const looseTables = []
-  for (const t of tables) {
-    if (t.folder_id == null) looseTables.push(t)
-    else (tablesByFolder[t.folder_id] ||= []).push(t)
-  }
+  const rows = { list: lists, note: [...notes].sort(sortNotes), board: boards, table: tables }
+  const contents = (folderId) => Object.entries(rows).flatMap(([kind, all]) =>
+    all.filter((entity) => (entity.folder_id ?? null) === folderId).map((entity) => ({ kind, entity })))
 
   function openMenu(e, kind, id) {
     e.preventDefault(); e.stopPropagation()
@@ -123,10 +104,11 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
   }
   function closeMenu() { setMenu(null) }
 
-  // For buttons: opens the menu below the button, or closes it when it is open.
+  // For buttons: opens the menu below the button (in the ribbon beside it), or closes it when it is open.
   function toggleMenu(e, kind, id) {
-    const { left, bottom } = e.currentTarget.getBoundingClientRect()
-    setMenu((m) => (m?.button && m.kind === kind && m.id === id ? null : { kind, id, x: left, y: bottom + 4, button: true }))
+    const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect()
+    const at = e.currentTarget.closest('nav') ? { x: right + 8, y: top } : { x: left, y: bottom + 4 }
+    setMenu((m) => (m?.button && m.kind === kind && m.id === id ? null : { kind, id, ...at, button: true }))
   }
 
   // Returns drag-over/drop props for a given target folder (null = Unfiled).
@@ -158,93 +140,62 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
     }
   }
 
-
-  const pinned = []
-  for (const n of notes) {
-    if (!n.archived && n.pinned) pinned.push({ kind: 'note', id: n.id, title: n.title || 'Untitled note', icon: n.icon || '📄' })
-  }
-  for (const b of boards) {
-    if (!b.archived && b.pinned) pinned.push({ kind: 'board', id: b.id, title: b.name, icon: b.icon || '🗂️' })
-  }
-  for (const t of tables) {
-    if (!t.archived && t.pinned) pinned.push({ kind: 'table', id: t.id, title: t.name, icon: t.icon || '🧮' })
-  }
-  pinned.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
-
-  const recentResolved = recent.map((r) => {
-    if (r.kind === 'list') {
-      const l = lists.find(x => x.id === r.id && !x.archived)
-      return l ? { ...r, title: l.name, icon: l.icon || '📋' } : null
-    }
-    if (r.kind === 'note') {
-      const n = notes.find(x => x.id === r.id && !x.archived)
-      return n ? { ...r, title: n.title || 'Untitled note', icon: n.icon || '📄' } : null
-    }
-    if (r.kind === 'board') {
-      const b = boards.find(x => x.id === r.id && !x.archived)
-      return b ? { ...r, title: b.name, icon: b.icon || '🗂️' } : null
-    }
-    if (r.kind === 'table') {
-      const t = tables.find(x => x.id === r.id && !x.archived)
-      return t ? { ...r, title: t.name, icon: t.icon || '🧮' } : null
-    }
-    return null
-  }).filter(Boolean).slice(0, 3)
+  const pinned = Object.entries(rows).flatMap(([kind, all]) =>
+    all.filter((entity) => KINDS[kind].canPin && entity.pinned && !entity.archived).map((entity) => ({ kind, entity })))
+  pinned.sort((a, b) => String(nameOf(a)).localeCompare(String(nameOf(b))))
 
   const menuFolder = menu?.kind === 'folder' ? folders.find(f => f.id === menu.id) : null
-  const menuList = menu?.kind === 'list' ? lists.find(l => l.id === menu.id) : null
-  const menuNote = menu?.kind === 'note' ? notes.find(n => n.id === menu.id) : null
-  const menuBoard = menu?.kind === 'board' ? boards.find(b => b.id === menu.id) : null
-  const menuTable = menu?.kind === 'table' ? tables.find(t => t.id === menu.id) : null
+  const menuRow = rows[menu?.kind]?.find(r => r.id === menu.id)
 
   function newItems(at) {
     return Object.entries(KINDS).map(([kind, k]) => ({
-      label: k.label, icon: k.icon, onClick: () => startAdding(kind, at),
+      label: k.label, icon: <EntityIcon kind={kind} />, onClick: () => startAdding(kind, at),
     }))
   }
 
   const topNewItems = [
     ...newItems('top'),
-    { label: 'Note from template…', icon: '📄', onClick: onOpenTemplatePicker },
+    { label: 'Note from template…', icon: 'template', onClick: onOpenTemplatePicker },
     { separator: true },
-    { label: 'Folder', icon: '📁', onClick: () => startAdding('folder', 'top') },
+    { label: 'Folder', icon: 'folder', onClick: () => startAdding('folder', 'top') },
   ]
 
   const moreItems = [
-    { label: 'Note graph', icon: '🕸️', onClick: () => onSelect({ kind: 'graph' }) },
-    { label: 'Daily notes calendar', icon: '🗓️', onClick: onOpenCalendar },
-    { label: 'Random note', icon: '🎲', onClick: onOpenRandomNote },
-    { label: 'Statistics', icon: '📊', onClick: onOpenStats },
+    { label: 'Note graph', icon: 'graph', onClick: () => onSelect({ kind: 'graph' }) },
+    { label: 'Daily notes calendar', icon: 'calendar-today', onClick: onOpenCalendar },
+    { label: 'Random note', icon: 'dice', onClick: onOpenRandomNote },
+    { label: 'Statistics', icon: 'stats', onClick: onOpenStats },
     { separator: true },
-    { label: 'Workspaces', icon: '💼', onClick: onOpenWorkspaces },
-    { label: 'Custom CSS', icon: '🎨', onClick: onOpenCustomCSS },
-    { label: showArchived ? 'Hide archived' : 'Show archived', icon: '🗄️', onClick: onToggleArchived },
+    { label: 'Workspaces', icon: 'workspaces', onClick: onOpenWorkspaces },
+    { label: 'Custom CSS', icon: 'settings-css', onClick: onOpenCustomCSS },
+    { label: showArchived ? 'Hide archived' : 'Show archived', icon: 'archive', onClick: onToggleArchived },
   ]
 
   const folderMenuItems = menuFolder ? [
-    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'folder', id: menuFolder.id }) },
-    { label: 'New', icon: '➕', children: newItems(menuFolder.id) },
+    { label: 'Rename', icon: 'edit', hint: 'F2', onClick: () => setEditing({ kind: 'folder', id: menuFolder.id }) },
+    { label: 'New', icon: 'plus', children: newItems(menuFolder.id) },
     {
-      label: 'Change icon', icon: '🎨',
-      children: buildIconChildren(ICON_CHOICES, async (ic) => { await api.updateFolder(menuFolder.id, { icon: ic }); onRefresh() }),
+      label: 'Change icon', icon: <EntityIcon kind="folder" icon={menuFolder.icon} />,
+      children: buildIconChildren('folder', FOLDER_ICONS, async (ic) => { await api.updateFolder(menuFolder.id, { icon: ic }); onRefresh() }),
     },
     {
-      label: menuFolder.folder_note_id ? 'Change folder note' : 'Set folder note', icon: '📄',
+      label: menuFolder.folder_note_id ? 'Change folder note' : 'Set folder note', icon: 'note',
       children: (() => {
         const opts = []
         if (menuFolder.folder_note_id) {
           opts.push({
-            label: '✕ Clear folder note',
+            label: 'Clear folder note', icon: 'close',
             onClick: async () => { await api.updateFolder(menuFolder.id, { folder_note_id: null }); onRefresh() },
           })
           opts.push({ separator: true })
         }
         const candidates = notes.filter((n) => !n.archived && n.folder_id === menuFolder.id)
         if (candidates.length === 0) {
-          opts.push({ label: '— No notes in this folder —', disabled: true })
+          opts.push({ label: 'No notes in this folder', disabled: true })
         } else {
           candidates.forEach((n) => opts.push({
-            label: `${n.icon || '📄'} ${n.title || 'Untitled'}`,
+            label: n.title || 'Untitled',
+            icon: <EntityIcon kind="note" icon={n.icon} />,
             disabled: n.id === menuFolder.folder_note_id,
             onClick: async () => { await api.updateFolder(menuFolder.id, { folder_note_id: n.id }); onRefresh() },
           }))
@@ -252,16 +203,16 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
         return opts
       })(),
     },
-    { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateFolder(menuFolder.id); onRefresh() } },
+    { label: 'Duplicate', icon: 'duplicate', hint: 'Ctrl+D', onClick: async () => { await api.duplicateFolder(menuFolder.id); onRefresh() } },
     {
-      label: menuFolder.archived ? 'Unarchive' : 'Archive', icon: '🗄️',
+      label: menuFolder.archived ? 'Unarchive' : 'Archive', icon: 'archive',
       onClick: async () => { await api.updateFolder(menuFolder.id, { archived: !menuFolder.archived }); onRefresh() },
     },
     { separator: true },
     {
-      label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
+      label: 'Delete', icon: 'trash', danger: true, hint: 'Del',
       onClick: () => {
-        const count = (listsByFolder[menuFolder.id] || []).length + (notesByFolder[menuFolder.id] || []).length + (boardsByFolder[menuFolder.id] || []).length + (tablesByFolder[menuFolder.id] || []).length
+        const count = contents(menuFolder.id).length
         setConfirm({
           title: `Delete folder "${menuFolder.name}"?`,
           message: count > 0
@@ -274,187 +225,50 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
     },
   ] : []
 
-  const listMenuItems = menuList ? [
-    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'list', id: menuList.id }) },
-    { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateList(menuList.id); onRefresh() } },
-    {
-      label: 'Move to folder', icon: '📂',
-      children: [
-        {
-          label: '— Unfiled —',
-          onClick: async () => { await api.updateList(menuList.id, { folder_id: null }); onRefresh() },
-        },
-        { separator: true },
-        ...folders.map(f => ({
-          label: `${f.icon || '📁'} ${f.name}`,
-          disabled: f.id === menuList.folder_id,
-          onClick: async () => { await api.updateList(menuList.id, { folder_id: f.id }); onRefresh() },
-        })),
-      ],
-    },
-    {
-      label: 'Change icon', icon: '🎨',
-      children: buildIconChildren(ICON_CHOICES, async (ic) => { await api.updateList(menuList.id, { icon: ic }); onRefresh() }),
-    },
-    {
-      label: menuList.archived ? 'Unarchive' : 'Archive', icon: '🗄️',
-      onClick: async () => { await api.updateList(menuList.id, { archived: !menuList.archived }); onRefresh() },
-    },
-    { separator: true },
-    {
-      label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
-      onClick: () => {
-        setConfirm({
-          title: `Delete list "${menuList.name}"?`,
-          message: 'All items and subtasks in this list will also be deleted.',
-          danger: true,
-          onConfirm: async () => { await api.history.offer(`Deleted list “${menuList.name}”`, () => api.deleteList(menuList.id)); setConfirm(null); onRefresh() },
-        })
+  // The same menu for lists, notes, boards and tables.
+  function rowMenuItems(kind, row) {
+    const k = KINDS[kind]
+    const name = row[nameField(kind)]
+    const word = k.label.toLowerCase()
+    const update = async (data) => { await k.update(row.id, data); onRefresh() }
+    return [
+      { label: 'Rename', icon: 'edit', hint: 'F2', onClick: () => setEditing({ kind, id: row.id }) },
+      { label: 'Duplicate', icon: 'duplicate', hint: 'Ctrl+D', onClick: async () => { await k.duplicate(row.id); onRefresh() } },
+      {
+        label: 'Move to folder', icon: 'folder-open',
+        children: [
+          { label: 'Unfiled', onClick: () => update({ folder_id: null }) },
+          { separator: true },
+          ...folders.map(f => ({
+            label: f.name,
+            icon: <EntityIcon kind="folder" icon={f.icon} />,
+            disabled: f.id === row.folder_id,
+            onClick: () => update({ folder_id: f.id }),
+          })),
+        ],
       },
-    },
-  ] : []
-
-  const noteMenuItems = menuNote ? [
-    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'note', id: menuNote.id }) },
-    { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateNote(menuNote.id); onRefresh() } },
-    {
-      label: 'Move to folder', icon: '📂',
-      children: [
-        {
-          label: '— Unfiled —',
-          onClick: async () => { await api.updateNote(menuNote.id, { folder_id: null }); onRefresh() },
-        },
-        { separator: true },
-        ...folders.map(f => ({
-          label: `${f.icon || '📁'} ${f.name}`,
-          disabled: f.id === menuNote.folder_id,
-          onClick: async () => { await api.updateNote(menuNote.id, { folder_id: f.id }); onRefresh() },
-        })),
-      ],
-    },
-    {
-      label: 'Change icon', icon: '🎨',
-      children: buildIconChildren(NOTE_ICON_CHOICES, async (ic) => { await api.updateNote(menuNote.id, { icon: ic }); onRefresh() }),
-    },
-    {
-      label: menuNote.pinned ? 'Unpin' : 'Pin', icon: '📌',
-      onClick: async () => { await api.updateNote(menuNote.id, { pinned: !menuNote.pinned }); onRefresh() },
-    },
-    {
-      label: menuNote.archived ? 'Unarchive' : 'Archive', icon: '🗄️',
-      onClick: async () => { await api.updateNote(menuNote.id, { archived: !menuNote.archived }); onRefresh() },
-    },
-    { separator: true },
-    {
-      label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
-      onClick: () => {
-        setConfirm({
-          title: `Delete note "${menuNote.title}"?`,
-          message: 'Any wikilinks pointing at it will become unresolved.',
+      { label: 'Change icon', icon: <EntityIcon kind={kind} icon={row.icon} />, children: buildIconChildren(kind, k.icons, (icon) => update({ icon })) },
+      ...(k.canPin ? [{ label: row.pinned ? 'Unpin' : 'Pin', icon: 'pin', onClick: () => update({ pinned: !row.pinned }) }] : []),
+      { label: row.archived ? 'Unarchive' : 'Archive', icon: 'archive', onClick: () => update({ archived: !row.archived }) },
+      { separator: true },
+      {
+        label: 'Delete', icon: 'trash', danger: true, hint: 'Del',
+        onClick: () => setConfirm({
+          title: `Delete ${word} "${name}"?`,
+          message: k.warning,
           danger: true,
-          onConfirm: async () => { await api.history.offer(`Deleted note “${menuNote.title}”`, () => api.deleteNote(menuNote.id)); setConfirm(null); onRefresh() },
-        })
+          onConfirm: async () => { await api.history.offer(`Deleted ${word} “${name}”`, () => k.remove(row.id)); setConfirm(null); onRefresh() },
+        }),
       },
-    },
-  ] : []
-
-  const boardMenuItems = menuBoard ? [
-    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'board', id: menuBoard.id }) },
-    { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateBoard(menuBoard.id); onRefresh() } },
-    {
-      label: 'Move to folder', icon: '📂',
-      children: [
-        {
-          label: '— Unfiled —',
-          onClick: async () => { await api.updateBoard(menuBoard.id, { folder_id: null }); onRefresh() },
-        },
-        { separator: true },
-        ...folders.map(f => ({
-          label: `${f.icon || '📁'} ${f.name}`,
-          disabled: f.id === menuBoard.folder_id,
-          onClick: async () => { await api.updateBoard(menuBoard.id, { folder_id: f.id }); onRefresh() },
-        })),
-      ],
-    },
-    {
-      label: 'Change icon', icon: '🎨',
-      children: buildIconChildren(BOARD_ICON_CHOICES, async (ic) => { await api.updateBoard(menuBoard.id, { icon: ic }); onRefresh() }),
-    },
-    {
-      label: menuBoard.pinned ? 'Unpin' : 'Pin', icon: '📌',
-      onClick: async () => { await api.updateBoard(menuBoard.id, { pinned: !menuBoard.pinned }); onRefresh() },
-    },
-    {
-      label: menuBoard.archived ? 'Unarchive' : 'Archive', icon: '🗄️',
-      onClick: async () => { await api.updateBoard(menuBoard.id, { archived: !menuBoard.archived }); onRefresh() },
-    },
-    { separator: true },
-    {
-      label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
-      onClick: () => {
-        setConfirm({
-          title: `Delete board "${menuBoard.name}"?`,
-          message: 'All cards and links on this board will also be deleted.',
-          danger: true,
-          onConfirm: async () => { await api.history.offer(`Deleted board “${menuBoard.name}”`, () => api.deleteBoard(menuBoard.id)); setConfirm(null); onRefresh() },
-        })
-      },
-    },
-  ] : []
-
-  const tableMenuItems = menuTable ? [
-    { label: 'Rename', icon: '✏️', hint: 'F2', onClick: () => setEditing({ kind: 'table', id: menuTable.id }) },
-    { label: 'Duplicate', icon: '📑', hint: 'Ctrl+D', onClick: async () => { await api.duplicateTable(menuTable.id); onRefresh() } },
-    {
-      label: 'Move to folder', icon: '📂',
-      children: [
-        {
-          label: '— Unfiled —',
-          onClick: async () => { await api.updateTable(menuTable.id, { folder_id: null }); onRefresh() },
-        },
-        { separator: true },
-        ...folders.map(f => ({
-          label: `${f.icon || '📁'} ${f.name}`,
-          disabled: f.id === menuTable.folder_id,
-          onClick: async () => { await api.updateTable(menuTable.id, { folder_id: f.id }); onRefresh() },
-        })),
-      ],
-    },
-    {
-      label: 'Change icon', icon: '🎨',
-      children: buildIconChildren(TABLE_ICON_CHOICES, async (ic) => { await api.updateTable(menuTable.id, { icon: ic }); onRefresh() }),
-    },
-    {
-      label: menuTable.pinned ? 'Unpin' : 'Pin', icon: '📌',
-      onClick: async () => { await api.updateTable(menuTable.id, { pinned: !menuTable.pinned }); onRefresh() },
-    },
-    {
-      label: menuTable.archived ? 'Unarchive' : 'Archive', icon: '🗄️',
-      onClick: async () => { await api.updateTable(menuTable.id, { archived: !menuTable.archived }); onRefresh() },
-    },
-    { separator: true },
-    {
-      label: 'Delete', icon: '🗑️', danger: true, hint: 'Del',
-      onClick: () => {
-        setConfirm({
-          title: `Delete table "${menuTable.name}"?`,
-          message: 'Everything in this table will also be deleted. Boards that show it keep an empty card.',
-          danger: true,
-          onConfirm: async () => { await api.history.offer(`Deleted table “${menuTable.name}”`, () => api.deleteTable(menuTable.id)); setConfirm(null); onRefresh() },
-        })
-      },
-    },
-  ] : []
+    ]
+  }
 
   const menuItems =
     menu?.kind === 'new' ? topNewItems :
     menu?.kind === 'add' ? newItems(menu.id) :
     menu?.kind === 'more' ? moreItems :
     menu?.kind === 'folder' ? folderMenuItems :
-    menu?.kind === 'note' ? noteMenuItems :
-    menu?.kind === 'board' ? boardMenuItems :
-    menu?.kind === 'table' ? tableMenuItems :
-    listMenuItems
+    menuRow ? rowMenuItems(menu.kind, menuRow) : []
 
   // F2, Del and Ctrl+D on a focused row run the menu action that shows the same hint.
   useEffect(() => {
@@ -474,143 +288,175 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
   }
 
   const groupProps = {
-    activeEntity, editing, setEditing, adding, setAdding, onAdd: add,
+    activeEntity, editing, setEditing, adding, setAdding, onAdd: add, openCounts,
     onSelect, onRefresh, onNoteRenamed, openMenu, toggleMenu,
   }
-  const contents = (folderId) => [
-    ...(folderId === null ? looseLists : listsByFolder[folderId] || []).map((entity) => ({ kind: 'list', entity })),
-    ...(folderId === null ? looseNotes : notesByFolder[folderId] || []).map((entity) => ({ kind: 'note', entity })),
-    ...(folderId === null ? looseBoards : boardsByFolder[folderId] || []).map((entity) => ({ kind: 'board', entity })),
-    ...(folderId === null ? looseTables : tablesByFolder[folderId] || []).map((entity) => ({ kind: 'table', entity })),
-  ]
+
+  // Both in the ribbon, and on phones above the tree.
+  const today = (
+    <button onClick={() => onOpenDailyNote()} aria-label="Today's note" title="Open today's daily note (Ctrl+Alt+T)" className="ib w-8 h-8">
+      <Icon name="calendar-today" />
+    </button>
+  )
+  const more = (
+    <button
+      onMouseDown={keepMenuOpen}
+      onClick={(e) => toggleMenu(e, 'more')}
+      aria-haspopup="menu"
+      aria-expanded={menu?.kind === 'more'}
+      aria-label="More"
+      title="More"
+      className="ib w-8 h-8"
+    >
+      <Icon name="more" />
+    </button>
+  )
 
   return (
-    <aside className={`${className} absolute top-12 bottom-0 left-0 z-40 md:static md:z-auto md:block md:w-64 md:max-w-none md:shadow-none bg-surface-2 border-r border-line-1 p-3 overflow-y-auto`} onKeyDown={onRowKey}>
-      <div className="flex gap-2 mb-2">
+    <>
+      <nav aria-label="Tools" className="hidden md:flex shrink-0 w-11 flex-col items-center gap-1 pt-1 pb-2 bg-surface-0">
         <button
-          onClick={onOpenSearch}
-          className="hidden md:flex flex-1 min-w-0 items-center gap-2 px-2 py-1.5 text-sm text-ink-3 bg-surface-1 border border-line-1 rounded-lg hover:text-ink-1"
+          onClick={() => onCollapse(!collapsed)}
+          aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+          title={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+          className="ib w-8 h-8 mb-1.5"
         >
-          <span>🔍</span>
-          <span className="flex-1 text-left">Search</span>
-          <kbd className="touch:hidden text-[10px] text-ink-4 font-mono">Ctrl K</kbd>
+          <Icon name="sidebar-left" />
         </button>
         <button
           onMouseDown={keepMenuOpen}
           onClick={(e) => toggleMenu(e, 'new')}
           aria-haspopup="menu"
-          className="flex-1 md:flex-none shrink-0 px-3 py-1.5 touch:min-h-11 text-sm font-medium bg-brand-cobalt text-white rounded-lg hover:bg-brand-cobalt-400"
+          aria-label="New"
+          title="New"
+          className="btn btn-primary w-8 h-8 p-0 touch:w-11"
         >
-          + New
+          <Icon name="plus" size={18} />
         </button>
-      </div>
-      {adding?.at === 'top' && <AddForm kind={adding.kind} onAdd={add} onCancel={() => setAdding(null)} />}
-
-      <button
-        onClick={onToggleChat}
-        aria-pressed={chatOpen}
-        className={`w-full flex items-center gap-2 px-2 py-1.5 touch:min-h-11 text-sm rounded-lg hover:bg-surface-3 hover:text-ink-1 ${chatOpen ? 'bg-surface-3 text-ink-1' : 'text-ink-2'}`}
-        title="Ask the AI to find, add or change things"
-      >
-        <span>✨</span>
-        <span>AI chat</span>
-      </button>
-      <div className="flex gap-1 mb-3">
-        <button
-          onClick={() => onOpenDailyNote()}
-          className="flex-1 flex items-center gap-2 px-2 py-1.5 touch:min-h-11 text-sm text-ink-2 rounded-lg hover:bg-surface-3 hover:text-ink-1"
-          title="Open today's daily note (Ctrl+Alt+T)"
-        >
-          <span>📅</span>
-          <span>Today's note</span>
-        </button>
-        <button
-          onMouseDown={keepMenuOpen}
-          onClick={(e) => toggleMenu(e, 'more')}
-          aria-haspopup="menu"
-          className="px-2 py-1.5 text-sm text-ink-3 rounded-lg hover:bg-surface-3 hover:text-ink-1"
-        >
-          More ▾
-        </button>
-      </div>
-
-      {[['pinned', 'Pinned', pinned], ['recent', 'Recent', recentResolved]].map(([key, label, links]) => links.length > 0 && (
-        <div key={key} className="mb-3">
-          <button
-            onClick={() => toggleFolderCollapse(key)}
-            aria-expanded={!collapsedFolders.has(key)}
-            className="flex items-center gap-1 px-1 py-1 text-xs font-medium text-ink-4 hover:text-ink-2"
-          >
-            <Chevron collapsed={collapsedFolders.has(key)} />
-            {label}
+        {collapsed && (
+          <button onClick={onOpenSearch} aria-label="Search" title="Search (Ctrl+K)" className="ib w-8 h-8">
+            <Icon name="search" />
           </button>
-          {!collapsedFolders.has(key) && links.map((l) => (
-            <button
-              key={`${l.kind}-${l.id}`}
-              onClick={() => onSelect({ kind: l.kind, id: l.id })}
-              title={l.title}
-              className="w-full flex items-center gap-2 pl-5 pr-2 py-1 touch:min-h-11 text-sm text-ink-3 rounded-lg hover:bg-surface-3 hover:text-ink-1"
-            >
-              <span className="shrink-0">{l.icon}</span>
-              <span className="truncate">{l.title}</span>
-            </button>
-          ))}
+        )}
+        <button onClick={onToggleChat} aria-pressed={chatOpen} aria-label="AI chat" title="Ask the AI to find, add or change things" className="ib w-8 h-8">
+          <Icon name="chat" />
+        </button>
+        {today}
+        <div className="flex-1" />
+        {more}
+      </nav>
+      <aside
+        aria-label="Folders"
+        className={`${className} absolute top-14 bottom-0 left-0 z-40 md:static md:z-auto ${collapsed ? 'md:hidden' : 'md:flex'} md:w-60 md:max-w-none md:shrink-0 md:shadow-none flex-col bg-surface-1`}
+        onKeyDown={onRowKey}
+      >
+        <div className="shrink-0 flex items-center gap-2 md:h-10 px-2 max-md:py-2">
+          <button
+            onClick={onOpenSearch}
+            className="hidden md:flex flex-1 min-w-0 items-center gap-2 h-7 px-2 rounded-md text-ink-3 bg-surface-3 hover:bg-surface-4 hover:text-ink-1"
+          >
+            <Icon name="search" />
+            <span className="flex-1 text-left">Search</span>
+            <kbd className="touch:hidden font-sans text-xs">Ctrl K</kbd>
+          </button>
+          <button
+            onMouseDown={keepMenuOpen}
+            onClick={(e) => toggleMenu(e, 'new')}
+            aria-haspopup="menu"
+            className="md:hidden btn btn-primary flex-1"
+          >
+            <Icon name="plus" /> New
+          </button>
+          <div className="md:hidden flex gap-1">{today}{more}</div>
         </div>
-      ))}
 
-      <div className="pt-3 border-t border-line-1">
-        {folders.map((folder) => (
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 pb-6">
+          {adding?.at === 'top' && <AddForm kind={adding.kind} onAdd={add} onCancel={() => setAdding(null)} />}
+
+          {[['pinned', 'Pinned', pinned], ['recent', 'Recent', recent.slice(0, 3)]].map(([key, label, links]) => links.length > 0 && (
+            <div key={key} className="mb-3">
+              <button
+                onClick={() => toggleFolderCollapse(key)}
+                aria-expanded={!collapsedFolders.has(key)}
+                className={`${ROW} w-full gap-2 pl-1 pr-2 text-ink-3 hover:bg-surface-3`}
+              >
+                <Chevron collapsed={collapsedFolders.has(key)} />
+                {label}
+              </button>
+              {!collapsedFolders.has(key) && links.map((l) => (
+                <button
+                  key={`${l.kind}-${l.entity.id}`}
+                  onClick={() => onSelect({ kind: l.kind, id: l.entity.id })}
+                  title={nameOf(l)}
+                  className={`${ROW} w-full gap-2 pl-7 pr-2 text-left text-ink-2 hover:bg-surface-3 hover:text-ink-1`}
+                >
+                  <EntityIcon kind={l.kind} icon={l.entity.icon} />
+                  <span className="truncate">{nameOf(l)}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+
+          {folders.map((folder) => (
+            <FolderSection
+              key={folder.id}
+              folder={folder}
+              contents={contents(folder.id)}
+              collapsed={collapsedFolders.has(folder.id)}
+              onToggleCollapse={() => toggleFolderCollapse(folder.id)}
+              {...groupProps}
+              {...makeDrop(folder.id)}
+            />
+          ))}
           <FolderSection
-            key={folder.id}
-            folder={folder}
-            contents={contents(folder.id)}
-            collapsed={collapsedFolders.has(folder.id)}
-            onToggleCollapse={() => toggleFolderCollapse(folder.id)}
+            folder={null}
+            contents={contents(null)}
+            collapsed={collapsedFolders.has('unfiled')}
+            onToggleCollapse={() => toggleFolderCollapse('unfiled')}
             {...groupProps}
-            {...makeDrop(folder.id)}
+            {...makeDrop(null)}
           />
-        ))}
-        <FolderSection
-          folder={null}
-          contents={contents(null)}
-          collapsed={collapsedFolders.has('unfiled')}
-          onToggleCollapse={() => toggleFolderCollapse('unfiled')}
-          {...groupProps}
-          {...makeDrop(null)}
+        </div>
+
+        <ContextMenu
+          open={!!menu && !menu.run}
+          x={menu?.x || 0}
+          y={menu?.y || 0}
+          items={menuItems}
+          onClose={closeMenu}
         />
-      </div>
 
-      <ContextMenu
-        open={!!menu && !menu.run}
-        x={menu?.x || 0}
-        y={menu?.y || 0}
-        items={menuItems}
-        onClose={closeMenu}
-      />
-
-      <ConfirmDialog
-        open={!!confirm}
-        title={confirm?.title}
-        message={confirm?.message}
-        confirmLabel={confirm?.danger ? 'Delete' : 'Confirm'}
-        danger={confirm?.danger}
-        onConfirm={confirm?.onConfirm}
-        onCancel={() => setConfirm(null)}
-      />
-    </aside>
+        <ConfirmDialog
+          open={!!confirm}
+          title={confirm?.title}
+          message={confirm?.message}
+          confirmLabel={confirm?.danger ? 'Delete' : 'Confirm'}
+          danger={confirm?.danger}
+          onConfirm={confirm?.onConfirm}
+          onCancel={() => setConfirm(null)}
+        />
+      </aside>
+    </>
   )
 }
+
+const nameOf = ({ kind, entity }) => entity[nameField(kind)] || `Untitled${kind === 'note' ? ' note' : ''}`
+const sortNotes = (a, b) =>
+  (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) ||
+  (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+  String(a.title || '').localeCompare(String(b.title || ''))
 
 // The menu closes on any outside mousedown; without this, the click that
 // follows on its own button would open it again.
 const keepMenuOpen = (e) => e.stopPropagation()
 
-const RENAME_INPUT = 'flex-1 min-w-0 px-1 py-0 bg-surface-3 text-ink-1 border border-brand-cobalt rounded outline-none text-sm'
+const ROW = 'relative flex items-center min-h-7 touch:min-h-11 rounded-md text-[13px] touch:text-[15px]'
+const RENAME_INPUT = 'flex-1 min-w-0 px-1 bg-surface-3 text-ink-1 rounded outline-none ring-1 ring-brand-cobalt-300 text-[13px]'
 // Quiet until the row is pointed at; always visible on touch screens.
-const ROW_BUTTON = 'shrink-0 w-6 h-6 touch:w-11 touch:h-11 overflow-hidden rounded hover:bg-surface-4 [@media(hover:hover)]:w-0 group-hover:w-6 focus-visible:w-6'
+const ROW_BUTTON = 'inline-flex items-center justify-center shrink-0 w-6 h-6 touch:w-11 touch:h-11 overflow-hidden rounded text-ink-3 hover:bg-surface-4 hover:text-ink-1 [@media(hover:hover)]:w-0 group-hover:w-6 focus-visible:w-6'
 
 function Chevron({ collapsed }) {
-  return <span className="w-3 text-center text-[10px] select-none" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+  return <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} className="text-ink-4" />
 }
 
 function AddForm({ kind, onAdd, onCancel }) {
@@ -626,7 +472,7 @@ function AddForm({ kind, onAdd, onCancel }) {
   return (
     <form
       onSubmit={submit}
-      className="my-1 flex gap-1"
+      className="relative my-1 flex gap-1"
     >
       <input
         autoFocus
@@ -636,9 +482,9 @@ function AddForm({ kind, onAdd, onCancel }) {
         onBlur={() => { if (!name.trim()) onCancel() }}
         placeholder={label}
         aria-label={label}
-        className="flex-1 min-w-0 px-2 py-1 text-sm bg-surface-3 text-ink-1 rounded-lg"
+        className="field flex-1 min-w-0"
       />
-      <button className="px-2 text-sm bg-brand-cobalt text-white rounded-lg hover:bg-brand-cobalt-400">Add</button>
+      <button className="btn btn-primary">Add</button>
     </form>
   )
 }
@@ -646,7 +492,7 @@ function AddForm({ kind, onAdd, onCancel }) {
 // One folder with its contents. `folder` is null for Unfiled.
 function FolderSection({
   folder, contents, collapsed, onToggleCollapse,
-  activeEntity, editing, setEditing, adding, setAdding, onAdd,
+  activeEntity, editing, setEditing, adding, setAdding, onAdd, openCounts,
   onSelect, onRefresh, onNoteRenamed, openMenu, toggleMenu,
   isDragOver, onDragOver, onDragLeave, onDrop,
 }) {
@@ -655,38 +501,39 @@ function FolderSection({
   const isEditing = !!folder && editing?.kind === 'folder' && editing.id === folder.id
   return (
     <section
-      className={`mb-2 rounded-lg transition-colors ${isDragOver ? 'ring-1 ring-brand-cobalt/50 bg-brand-cobalt/5' : ''}`}
+      className={`rounded-md ${isDragOver ? 'bg-sel' : ''}`}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       <div
-        className={`long-press group flex items-center gap-1 px-1 py-1 touch:min-h-11 text-sm font-semibold text-ink-1 rounded-lg hover:bg-surface-3 ${folder?.archived ? 'opacity-50' : ''}`}
+        className={`long-press group ${ROW} pr-1 font-medium hover:bg-surface-3 ${folder && !folder.archived ? 'text-ink-1' : 'text-ink-3'}`}
         title={folder?.archived ? 'Archived' : undefined}
         data-row={folder ? `folder-${folder.id}` : undefined}
         onContextMenu={folder ? (e) => openMenu(e, 'folder', folder.id) : undefined}
       >
         {isEditing ? (
-          <InlineEditLabel
-            value={folder.name}
-            editing
-            onCommit={async (value) => { await api.updateFolder(folder.id, { name: value }); setEditing(null); onRefresh() }}
-            onCancel={() => setEditing(null)}
-            inputClassName={RENAME_INPUT}
-          />
+          <span className="flex-1 min-w-0 flex items-center gap-2 pl-7">
+            <EntityIcon kind="folder" icon={folder.icon} />
+            <InlineEditLabel
+              value={folder.name}
+              editing
+              onCommit={async (value) => { await api.updateFolder(folder.id, { name: value }); setEditing(null); onRefresh() }}
+              onCancel={() => setEditing(null)}
+              inputClassName={RENAME_INPUT}
+            />
+          </span>
         ) : (
           <>
             <button
               onClick={onToggleCollapse}
               aria-expanded={!collapsed}
               aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${name}`}
-              className={`flex items-center gap-1 text-ink-4 ${folder?.folder_note_id ? '' : 'flex-1 min-w-0'}`}
+              className={`self-stretch flex items-center gap-2 pl-1 ${folder?.folder_note_id ? 'pr-2' : 'flex-1 min-w-0'}`}
             >
               <Chevron collapsed={collapsed} />
-              {folder && <span className="text-ink-1">{folder.icon || '📁'}</span>}
-              {!folder?.folder_note_id && (
-                <span className={`truncate ${folder ? 'text-ink-1' : 'text-ink-3'}`}>{name}</span>
-              )}
+              {folder && <EntityIcon kind="folder" icon={folder.icon} className="text-ink-3" />}
+              {!folder?.folder_note_id && <span className="truncate">{name}</span>}
             </button>
             {folder?.folder_note_id && (
               <button
@@ -700,7 +547,7 @@ function FolderSection({
           </>
         )}
         {collapsed && contents.length > 0 && (
-          <span className="text-xs font-normal text-ink-4" title={`${contents.length} inside`}>{contents.length}</span>
+          <span className="px-1 text-xs font-normal text-ink-4 tabular-nums" title={`${contents.length} inside`}>{contents.length}</span>
         )}
         {folder && (
           <button
@@ -711,7 +558,7 @@ function FolderSection({
             aria-label={`Options for ${name}`}
             title="Options"
           >
-            ⋯
+            <Icon name="more" />
           </button>
         )}
         <button
@@ -722,18 +569,20 @@ function FolderSection({
           aria-label={`Add to ${name}`}
           title={`Add to ${name}`}
         >
-          +
+          <Icon name="plus" />
         </button>
       </div>
       {!collapsed && (
-        <div className="ml-2.5 pl-2 border-l border-line-1">
-          {adding?.at === at && <AddForm kind={adding.kind} onAdd={onAdd} onCancel={() => setAdding(null)} />}
-          {contents.length === 0 && adding?.at !== at && <div className="px-2 py-1 text-xs text-ink-4">Empty</div>}
+        <div className="relative">
+          <span aria-hidden="true" className="absolute left-3 inset-y-0 w-px bg-surface-4" />
+          {adding?.at === at && <div className="pl-7"><AddForm kind={adding.kind} onAdd={onAdd} onCancel={() => setAdding(null)} /></div>}
+          {contents.length === 0 && adding?.at !== at && <div className="pl-7 py-1 text-xs text-ink-4">Empty</div>}
           {contents.map(({ kind, entity }) => (
             <EntityRow
               key={`${kind}-${entity.id}`}
               kind={kind}
               entity={entity}
+              openCount={kind === 'list' ? openCounts[entity.id] : 0}
               active={activeEntity?.kind === kind && activeEntity.id === entity.id}
               onClick={() => onSelect({ kind, id: entity.id })}
               onContextMenu={(e) => openMenu(e, kind, entity.id)}
@@ -754,7 +603,7 @@ function FolderSection({
   )
 }
 
-function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, editing, onCommitRename, onCancelRename }) {
+function EntityRow({ kind, entity, openCount, active, onClick, onContextMenu, onOptions, editing, onCommitRename, onCancelRename }) {
   const name = entity[nameField(kind)]
   const onDragStart = (e) => {
     const boardPayload = JSON.stringify({
@@ -777,14 +626,14 @@ function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, ed
       onContextMenu={onContextMenu}
       draggable={!editing && !isTouch()} // a touch drag would get in the way of the long press
       onDragStart={onDragStart}
-      className={`long-press group flex items-center gap-1 pr-1 touch:min-h-11 rounded-lg text-sm ${
-        active ? 'bg-brand-cobalt text-white' : 'text-ink-2 hover:bg-surface-3 hover:text-ink-1'
-      } ${entity.archived ? 'opacity-50' : ''}`}
+      className={`long-press group ${ROW} pr-1 ${
+        active ? 'bg-sel text-white font-medium' : `hover:bg-surface-3 hover:text-ink-1 ${entity.archived ? 'text-ink-4' : 'text-ink-2'}`
+      }`}
       title={entity.archived ? `${name} (archived)` : name}
     >
       {editing ? (
-        <span className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1">
-          <span>{entity.icon || KINDS[kind].icon}</span>
+        <span className="flex-1 min-w-0 flex items-center gap-2 pl-7">
+          <EntityIcon kind={kind} icon={entity.icon} />
           <InlineEditLabel value={name} editing onCommit={onCommitRename} onCancel={onCancelRename} inputClassName={RENAME_INPUT} />
         </span>
       ) : (
@@ -795,12 +644,14 @@ function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, ed
           aria-current={active ? 'page' : undefined}
           onClick={onClick}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
-          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1 touch:min-h-11 cursor-pointer"
+          className="flex-1 min-w-0 flex items-center gap-2 pl-7 min-h-7 touch:min-h-11 cursor-pointer"
         >
-          <span className="shrink-0">{entity.icon || KINDS[kind].icon}</span>
+          <EntityIcon kind={kind} icon={entity.icon} />
           <span className="truncate">{name || 'Untitled'}</span>
         </span>
       )}
+      {entity.archived && <Icon name="archive" size={14} className="mx-1 text-ink-4" />}
+      {openCount > 0 && <span aria-label={`${openCount} open`} title={`${openCount} open`} className={`px-1 text-xs font-normal tabular-nums ${active ? 'text-ink-1' : 'text-ink-4'}`}>{openCount}</span>}
       {!editing && (
         <button
           onMouseDown={keepMenuOpen}
@@ -810,7 +661,7 @@ function EntityRow({ kind, entity, active, onClick, onContextMenu, onOptions, ed
           aria-label={`Options for ${name || 'Untitled'}`}
           title="Options"
         >
-          ⋯
+          <Icon name="more" />
         </button>
       )}
     </div>

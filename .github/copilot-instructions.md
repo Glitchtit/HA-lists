@@ -125,7 +125,9 @@ Unlike other apps in the ecosystem, Lists splits UI into components rather than 
 - `App.jsx` — state root, loads folders/lists/notes/boards/persons, wires layout.
 - `live.js` — the page's live connection (`liveSocket.js` → `app/live.py`, WebSocket `/api/live`); polls `GET /api/changes` only while it is down. Views reload their data with `useLiveChanges`. A reload must never replace text being typed: note text goes through `components/notes/noteDoc.js`, merging through `merge.js`.
 - `history.js` / `useUndo.js` — the page's undo stack and Ctrl+Z. `api.js` sends every write with a step id, so a new API call can be undone without further work. Several requests that are one user action go in `history.action(run)` (after an `await`, start them inside `same(() => …)`), a delete in `history.offer('Deleted …', run)`, which shows the Undo button. Saves that wait for a timer must be sent by a `history.beforeUndo` function.
-- `components/Sidebar.jsx` — folder tree with lists, notes, boards and tables (`FolderSection` / `EntityRow`, per-kind differences in `KINDS`).
+- `components/ui/` — `Icon.jsx` (the app's own icon set), `ViewHeader.jsx` (the one header of a view, and `StatusItems` for the status bar), `Modal.jsx`.
+- `components/RightPane.jsx` — right side of the window: details or AI chat; covers the view below 1024px.
+- `components/Sidebar.jsx` — icon ribbon and folder tree with lists, notes, boards and tables (`FolderSection` / `EntityRow`, per-kind differences in `KINDS`).
 - `components/ItemList.jsx` — items for selected list.
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
 - `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.
@@ -145,7 +147,7 @@ Fixtures in `tests/conftest.py`:
 - **Ingress-aware.** All API calls use `${INGRESS_PATH}/api/...`. nginx forwards the `X-Ingress-Path` header and an `ingress_strip` middleware in `main.py` strips that prefix from the request path.
 - **Persons are read-only from the add-on's perspective.** Never write to HA entities — persons are cached locally and refreshed from HA.
 - **Spiciness drives AI breakdown.** Items have a `spiciness` field (1–5 peppers) that sets how deeply `POST /api/ai/breakdown` splits a task into subtasks. AI subtasks are flagged with `ai_generated = 1` in the subtasks table; re-running a breakdown replaces the previous AI subtasks.
-- **Dark theme, GlitchyRee design system.** Lists uses token-backed Tailwind classes (`bg-surface-*`, `bg-brand-*`, `text-ink-*`) defined in `frontend/tailwind.config.js` and mapped to CSS variables in `src/styles/design-tokens.css`. See `Design system/project/` in the umbrella repo.
+- **Dark "Vault" look, Lists only.** It departs from the GlitchyRee design system: see `docs/superpowers/specs/2027-01-01-vault-ui-design.md`. Panes differ by tone, not lines; colour only with a meaning (cobalt = selected, orange = AI and due today, one colour per kind). Token-backed Tailwind classes (`bg-surface-*`, `text-ink-*`, `text-kind-*`) are defined in `frontend/tailwind.config.js` and `src/styles/design-tokens.css`; opacity modifiers such as `/80` do not work on them. Shared controls (`.btn`, `.ib`, `.seg`, `.field`, `.pop`) are in `src/index.css`. No emoji as icons: use `Icon` / `EntityIcon` from `components/ui/Icon.jsx`. No `window.prompt` or `confirm`: use `ask()` from `ConfirmDialog.jsx`.
 
 ## Custom integration
 

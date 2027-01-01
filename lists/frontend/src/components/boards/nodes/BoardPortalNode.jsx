@@ -1,5 +1,7 @@
 import { memo } from 'react';
 import { Handle, Position } from 'reactflow';
+import { EntityIcon } from '../../ui/Icon';
+import { surfaceFill } from '../colors';
 
 function formatTimestamp(raw) {
   if (!raw) return '';
@@ -18,7 +20,6 @@ function formatTimestamp(raw) {
 function BoardPortalNode({ data, selected }) {
   const summary = data?.ref_summary;
   const tombstone = data?.ref_id != null && !summary;
-  const color = data?.color || 'var(--brand-orange)';
 
   const handleClick = (e) => {
     if (e.defaultPrevented) return;
@@ -41,37 +42,27 @@ function BoardPortalNode({ data, selected }) {
   return (
     <div
       className={`bn bn-portal ${selected ? 'selected' : ''} ${tombstone ? 'bn-tombstone' : ''}`}
-      style={tombstone ? undefined : { borderLeftColor: color }}
+      style={tombstone ? undefined : { background: surfaceFill(data?.color) }}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
       title={tombstone ? 'Target board deleted' : 'Double-click to open this board'}
     >
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">
-        <span className="bn-header-icon">{tombstone ? '⚠' : (summary?.icon || '🗂️')}</span>
+        <EntityIcon kind="board" icon={summary?.icon} />
         <span className="bn-header-title">
-          {tombstone ? '⚠ Board deleted' : (summary?.name || 'Untitled board')}
+          {tombstone ? 'Board deleted' : (summary?.name || 'Untitled board')}
         </span>
       </div>
       {!tombstone && (
         <>
-          <div className="bn-body">
-            <div className="bn-portal-stats">
-              <span className="bn-portal-stat">
-                <span className="bn-portal-stat-num">{nodeCount}</span>
-                <span className="bn-portal-stat-lbl">{nodeCount === 1 ? 'card' : 'cards'}</span>
-              </span>
-              <span className="bn-portal-sep">·</span>
-              <span className="bn-portal-stat">
-                <span className="bn-portal-stat-num">{edgeCount}</span>
-                <span className="bn-portal-stat-lbl">{edgeCount === 1 ? 'link' : 'links'}</span>
-              </span>
-            </div>
+          <div className="bn-body tabular-nums">
+            {nodeCount} {nodeCount === 1 ? 'card' : 'cards'}, {edgeCount} {edgeCount === 1 ? 'link' : 'links'}
           </div>
           <div className="bn-footer">
             {summary?.last_modified
               ? `Updated ${formatTimestamp(summary.last_modified)}`
-              : 'Open board →'}
+              : 'Open board'}
           </div>
         </>
       )}

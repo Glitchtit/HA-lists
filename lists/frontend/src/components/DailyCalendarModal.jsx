@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as api from '../api';
+import Icon from './ui/Icon';
+import Modal from './ui/Modal';
 
 function startOfMonth(y, m) { return new Date(y, m - 1, 1); }
 function daysInMonth(y, m) { return new Date(y, m, 0).getDate(); }
@@ -43,54 +45,46 @@ export default function DailyCalendarModal({ open, onClose, onOpenDailyNote }) {
     setMonth(m);
   }
 
-  const monthName = startOfMonth(year, month).toLocaleString(undefined, { month: 'long', year: 'numeric' });
+  const monthName = startOfMonth(year, month).toLocaleString('en', { month: 'long', year: 'numeric' });
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}
-    >
-      <div className="w-full max-w-md max-h-full flex flex-col bg-surface-1 border border-line-1 rounded-2xl shadow-glow-cobalt overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-line-1">
-          <div className="flex items-center gap-2">
-            <button onClick={() => shift(-1)} className="text-ink-3 hover:text-ink-1" aria-label="Previous month">‹</button>
-            <div className="text-base font-display text-ink-1 tabular-nums">📅 {monthName}</div>
-            <button onClick={() => shift(1)} className="text-ink-3 hover:text-ink-1" aria-label="Next month">›</button>
-          </div>
-          <button onClick={onClose} className="text-ink-3 hover:text-ink-1" aria-label="Close">✕</button>
+    <Modal label="Daily notes" onClose={onClose} className="max-w-sm">
+      <div className="flex items-center gap-2 pl-5 pr-3 pt-3 pb-2">
+        <h2 className="flex-1 text-[15px] leading-[22px] font-semibold tabular-nums">{monthName}</h2>
+        <button onClick={() => shift(-1)} className="ib" aria-label="Previous month" title="Previous month"><Icon name="chevron-right" className="rotate-180" /></button>
+        <button onClick={() => shift(1)} className="ib" aria-label="Next month" title="Next month"><Icon name="chevron-right" /></button>
+        <button onClick={onClose} className="ib" aria-label="Close"><Icon name="close" /></button>
+      </div>
+      <div className="min-h-0 overflow-y-auto px-5">
+        {error && <div className="text-semantic-danger mb-2">{error}</div>}
+        {loading && <div className="text-xs text-ink-3 mb-2">Loading…</div>}
+        <div className="grid grid-cols-7 gap-1 text-center text-xs text-ink-4 mb-1">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d}>{d}</div>)}
         </div>
-        <div className="min-h-0 overflow-y-auto p-4">
-          {error && <div className="text-sm text-semantic-danger mb-2">{error}</div>}
-          {loading && <div className="text-xs text-ink-3 mb-2">Loading…</div>}
-          <div className="grid grid-cols-7 gap-1 text-center text-[10px] uppercase tracking-wider text-ink-4 mb-1">
-            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d}>{d}</div>)}
-          </div>
-          <div className="grid grid-cols-7 gap-1">
-            {cells.map((d, i) => {
-              if (d == null) return <div key={i} />;
-              const iso = `${year}-${pad(month)}-${pad(d)}`;
-              const hasNote = haveDates.has(iso);
-              const isToday = today.getFullYear() === year && today.getMonth() + 1 === month && today.getDate() === d;
-              return (
-                <button
-                  key={i}
-                  onClick={() => onOpenDailyNote && onOpenDailyNote(iso)}
-                  className={`relative aspect-square rounded text-sm flex items-center justify-center
-                    ${isToday ? 'ring-1 ring-brand-orange' : ''}
-                    ${hasNote ? 'bg-brand-cobalt/30 text-ink-1' : 'bg-surface-2 hover:bg-surface-3 text-ink-2'}`}
-                  title={hasNote ? `Open ${iso}` : `Create ${iso}`}
-                >
-                  {d}
-                  {hasNote && <span className="absolute bottom-0.5 right-1 w-1.5 h-1.5 rounded-full bg-brand-cobalt-300" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <div className="px-4 py-2 border-t border-line-1 text-xs text-ink-4">
-          Click a day to open (or create) its daily note. Cobalt cells already have one.
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((d, i) => {
+            if (d == null) return <div key={i} />;
+            const iso = `${year}-${pad(month)}-${pad(d)}`;
+            const hasNote = haveDates.has(iso);
+            const isToday = today.getFullYear() === year && today.getMonth() + 1 === month && today.getDate() === d;
+            return (
+              <button
+                key={i}
+                onClick={() => onOpenDailyNote && onOpenDailyNote(iso)}
+                className={`aspect-square rounded-md flex items-center justify-center tabular-nums
+                  ${isToday ? 'ring-1 ring-inset ring-brand-orange-400' : ''}
+                  ${hasNote ? 'bg-brand-cobalt text-white font-medium hover:bg-brand-cobalt-400' : 'text-ink-2 hover:bg-surface-3'}`}
+                title={hasNote ? `Open ${iso}` : `Create ${iso}`}
+              >
+                {d}
+              </button>
+            );
+          })}
         </div>
       </div>
-    </div>
+      <div className="px-5 py-4 text-xs text-ink-4">
+        Pick a day to open or create its daily note. Blue days already have one.
+      </div>
+    </Modal>
   );
 }

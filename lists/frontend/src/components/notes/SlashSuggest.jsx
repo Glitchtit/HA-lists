@@ -65,24 +65,24 @@ export default function SlashSuggest({ trigger, onPick, onClose }) {
       role="listbox"
       onMouseDown={(e) => e.preventDefault()} // keep focus in the editor: losing it closes the list
       style={{ position: 'fixed', left, top, width: W, zIndex: 60 }}
-      className="rounded-lg border border-line-1 bg-surface-2 shadow-glow-cobalt overflow-hidden"
+      className="pop overflow-hidden"
     >
-      <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-ink-4 border-b border-line-1">
-        Insert → /{trigger.query || '(type to filter)'}
+      <div className="px-3 pt-2 pb-1 text-xs text-ink-4">
+        Insert /{trigger.query || ' (type to filter)'}
       </div>
-      <ul className="max-h-[320px] overflow-auto">
+      <ul className="p-1 max-h-[320px] overflow-auto">
         {filtered.map((c, i) => (
           <li key={c.id}>
             <button
               type="button"
               onClick={() => onPick && onPick(c)}
               onMouseEnter={() => setIdx(i)}
-              className={`flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-xs ${
-                i === idx ? 'bg-brand-cobalt/20 text-ink-1' : 'text-ink-2 hover:bg-surface-3'
+              className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[13px] ${
+                i === idx ? 'bg-sel text-ink-1' : 'text-ink-2 hover:bg-surface-3'
               }`}
             >
               <span className="truncate">{c.label}</span>
-              <span className="shrink-0 font-mono text-ink-4">{c.hint}</span>
+              <span className="shrink-0 font-mono text-xs text-ink-4">{c.hint}</span>
             </button>
           </li>
         ))}

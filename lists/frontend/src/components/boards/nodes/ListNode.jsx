@@ -1,11 +1,12 @@
 import { memo } from 'react';
 import { Handle, Position } from 'reactflow';
+import { EntityIcon } from '../../ui/Icon';
+import { surfaceFill } from '../colors';
 
 function ListNode({ data, selected }) {
   const summary = data?.ref_summary;
   // Only tombstone if we have a ref_id but no summary — not when summary is simply absent
   const tombstone = data?.ref_id != null && !summary;
-  const color = data?.color || 'var(--brand-cobalt)';
 
   const itemCount = summary?.item_count ?? 0;
   const completedCount = summary?.completed_count ?? 0;
@@ -21,14 +22,14 @@ function ListNode({ data, selected }) {
   return (
     <div
       className={`bn ${selected ? 'selected' : ''} ${tombstone ? 'bn-tombstone' : ''}`}
-      style={tombstone ? undefined : { borderLeftColor: color }}
+      style={tombstone ? undefined : { background: surfaceFill(data?.color) }}
       onClick={handleClick}
     >
       <Handle type="target" position={Position.Top} />
       <div className="bn-header">
-        <span className="bn-header-icon">📋</span>
+        <EntityIcon kind="list" icon={summary?.icon} />
         <span className="bn-header-title">
-          {tombstone ? '⚠ List deleted' : (summary?.name || 'Untitled list')}
+          {tombstone ? 'List deleted' : (summary?.name || 'Untitled list')}
         </span>
       </div>
       {!tombstone && (
@@ -39,7 +40,7 @@ function ListNode({ data, selected }) {
             </div>
           </div>
           <div className="bn-footer">
-            {completedCount} / {itemCount} done
+            {completedCount} of {itemCount} done
           </div>
         </>
       )}

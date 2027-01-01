@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { searchAll } from '../../api';
+import Icon from '../ui/Icon';
 
 const TYPE_META = {
-  list: { icon: '📋', label: 'List' },
-  item: { icon: '✅', label: 'Task' },
-  board: { icon: '🧩', label: 'Board' },
-  note: { icon: '📝', label: 'Note' },
-  card: { icon: '🃏', label: 'Card' },
-  table: { icon: '🧮', label: 'Table' },
+  // The colours of the kinds, as everywhere else.
+  list: { icon: 'list', color: 'text-kind-list', label: 'List' },
+  item: { icon: 'check', label: 'Task' },
+  board: { icon: 'board', color: 'text-kind-board', label: 'Board' },
+  note: { icon: 'note', color: 'text-kind-note', label: 'Note' },
+  card: { icon: 'card', label: 'Card' },
+  table: { icon: 'table', color: 'text-kind-table', label: 'Table' },
 };
 
 export default function CommandPalette({ open, onClose, onJump }) {
@@ -90,47 +92,45 @@ export default function CommandPalette({ open, onClose, onJump }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-2 px-2 md:pt-20 md:px-4"
-      style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-2 px-2 md:pt-20 md:px-4 bg-black/60"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="w-full max-w-2xl rounded-xl overflow-hidden border border-line-1 shadow-2xl"
-        style={{ background: 'var(--surface-2, #1f2937)' }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search"
+        className="dialog w-full max-w-2xl overflow-hidden"
       >
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-line-1">
-          <span className="text-lg">🔍</span>
+        <div className="flex items-center gap-3 pl-5 pr-4 h-12">
+          <Icon name="search" className="text-ink-3" />
           <input
             ref={inputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search everything…"
-            className="flex-1 min-w-0 bg-transparent outline-none text-ink-1 placeholder-ink-3 text-base"
+            aria-label="Search everything"
+            placeholder="Search everything"
+            className="flex-1 min-w-0 bg-transparent outline-none text-[15px]"
           />
-          <span className="touch:hidden text-xs text-ink-3">Esc</span>
-          <button onClick={onClose} aria-label="Close" className="hidden touch:block w-11 h-11 -my-2 -mr-2 text-ink-3">✕</button>
+          <span className="touch:hidden text-xs text-ink-4">Esc</span>
+          <button onClick={onClose} aria-label="Close" className="ib !hidden touch:!inline-flex -mr-3"><Icon name="close" size={18} /></button>
         </div>
-        <div className="max-h-[50dvh] overflow-y-auto">
+        <div className="max-h-[50dvh] overflow-y-auto px-2">
           {results.map((r, i) => {
-            const meta = TYPE_META[r.type] || { icon: '•', label: r.type };
+            const meta = TYPE_META[r.type] || { icon: 'notes-text', label: r.type };
             const activeRow = i === active;
             return (
               <button
                 key={`${r.type}-${r.id}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => jump(r)}
-                className={`w-full text-left px-3 py-2 flex items-start gap-3 ${
-                  activeRow ? 'bg-surface-3' : 'hover:bg-surface-3'
-                }`}
+                className={`w-full text-left px-3 py-2 flex items-start gap-3 rounded-md ${activeRow ? 'bg-sel' : ''}`}
               >
-                <span className="text-xl leading-tight mt-0.5">{meta.icon}</span>
+                <Icon name={meta.icon} className={`mt-0.5 ${meta.color || 'text-ink-3'}`} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-ink-1 font-medium">{r.title}</span>
-                    <span className="text-[10px] uppercase tracking-wide text-ink-3 px-1.5 py-0.5 rounded bg-surface-1 border border-line-1">
-                      {meta.label}
-                    </span>
+                    <span className="flex-1 min-w-0 truncate text-sm">{r.title}</span>
+                    <span className="shrink-0 text-xs text-ink-4">{meta.label}</span>
                   </div>
                   {r.snippet && (
                     <div className="text-xs text-ink-3 truncate mt-0.5">{r.snippet}</div>
@@ -140,9 +140,9 @@ export default function CommandPalette({ open, onClose, onJump }) {
             );
           })}
         </div>
-        <div className="px-3 py-1.5 text-xs text-ink-3 border-t border-line-1 flex items-center justify-between">
+        <div className="px-5 py-3 text-xs text-ink-4 flex items-center justify-between">
           <span>{hint}</span>
-          <span className="touch:hidden">↑↓ navigate · ↵ open</span>
+          <span className="touch:hidden">Up and down to move, Enter to open</span>
         </div>
       </div>
     </div>

@@ -1,22 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../../api';
 import { announceChange } from '../../live';
+import { ask } from '../ConfirmDialog';
 import NotePreview from './NotePreview';
+import Icon, { EntityIcon } from '../ui/Icon';
 import { errorText } from './errorText.js';
 
 const POLL_MS = 700;
 const EFFORTS = { low: 'Quick', medium: 'Normal', xhigh: 'Thorough' };
 const TOOL_ICONS = {
-  list_notes: '📁', read_note: '📖', search_notes: '🔍', create_note: '📝', edit_note: '✏️',
-  rewrite_note: '✏️', move_note: '↪️', delete_note: '🗑️', web_search: '🌐', web_fetch: '🌐',
-  overview: '📁', search: '🔍', list_tasks: '📖', add_tasks: '📝', update_tasks: '✏️', delete_tasks: '🗑️',
-  edit_subtasks: '✏️', create_entry: '📝', change_entry: '✏️', read_board: '📖', edit_board: '✏️',
-  read_table: '📖', set_cells: '✏️',
+  list_notes: 'folder', read_note: 'view', search_notes: 'search', create_note: 'plus', edit_note: 'edit',
+  rewrite_note: 'edit', move_note: 'folder-open', delete_note: 'trash', web_search: 'search', web_fetch: 'link',
+  overview: 'folder', search: 'search', list_tasks: 'view', add_tasks: 'plus', update_tasks: 'edit', delete_tasks: 'trash',
+  edit_subtasks: 'edit', create_entry: 'plus', change_entry: 'edit', read_board: 'view', edit_board: 'edit',
+  read_table: 'view', set_cells: 'edit',
 };
-const OP_ICONS = { create: '📝', edit: '✏️', move: '↪️', delete: '🗑️' };
-
-const ghostButton = 'rounded-md px-2 py-1 text-xs text-ink-2 hover:bg-surface-3 hover:text-ink-1 disabled:opacity-50';
-const picker = 'min-w-0 rounded-md border border-line-1 bg-surface-2 px-1.5 py-1 text-xs text-ink-2 outline-none focus:border-brand-cobalt-400';
+const OP_ICONS = { create: 'plus', edit: 'edit', move: 'folder-open', delete: 'trash' };
 
 const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => {
@@ -40,23 +39,25 @@ function useNoteSelection(noteId) {
   return [selection, () => setSelection('')];
 }
 
+const SUMMARY = 'flex gap-1.5 cursor-pointer touch:min-h-11 touch:items-center hover:text-ink-1';
+
 function Item({ item, linkProps }) {
   if (item.kind === 'text') return <NotePreview body={item.text} isEmbed {...linkProps} />;
   if (item.kind === 'thinking') {
     return (
-      <details className="text-xs text-ink-3">
-        <summary className="cursor-pointer">💭 Thinking</summary>
-        <div className="mt-1 whitespace-pre-wrap border-l-2 border-line-1 pl-2">{item.text}</div>
+      <details className="text-xs touch:text-[15px] text-ink-3">
+        <summary className={SUMMARY}><Icon name="ai" size={14} /> Thinking</summary>
+        <div className="mt-1 whitespace-pre-wrap pl-5">{item.text}</div>
       </details>
     );
   }
-  const label = <>{TOOL_ICONS[item.name] || '🔧'} {item.summary}</>;
-  const cls = `break-words text-xs ${item.is_error ? 'text-semantic-danger' : 'text-ink-3'}`;
-  if (!item.detail) return <div className={cls}>{label}</div>;
+  const label = <><Icon name={TOOL_ICONS[item.name] || 'ai'} size={14} className="mt-0.5" /><span className="min-w-0 break-words">{item.summary}</span></>;
+  const cls = `text-xs touch:text-[15px] ${item.is_error ? 'text-semantic-danger' : 'text-ink-3'}`;
+  if (!item.detail) return <div className={`${cls} flex gap-1.5`}>{label}</div>;
   return (
     <details className={cls}>
-      <summary className="cursor-pointer">{label}</summary>
-      <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-surface-2 p-2 text-[11px] text-ink-2">{item.detail}</pre>
+      <summary className={SUMMARY}>{label}</summary>
+      <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-surface-2 p-2 text-xs text-ink-2">{item.detail}</pre>
     </details>
   );
 }
@@ -71,11 +72,11 @@ function Changes({ turn, disabled, onUndo, onOpen }) {
   }
 
   return (
-    <div className="rounded-lg border border-line-1 bg-surface-2 p-2 text-xs">
-      <div className="mb-1 flex items-center justify-between text-ink-2">
-        <strong>{turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'}</strong>
+    <div className="rounded-lg bg-surface-2 py-1.5 pl-3 pr-1.5 text-xs touch:text-[15px]">
+      <div className="min-h-7 flex items-center justify-between text-ink-2">
+        <strong className="font-semibold">{turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'}</strong>
         {left.length > 1 && (
-          <button type="button" className={ghostButton} disabled={disabled} onClick={() => undo({})}>Undo all</button>
+          <button type="button" className="btn text-ink-2" disabled={disabled} onClick={() => undo({})}>Undo all</button>
         )}
       </div>
       {turn.changes.map((c) => {
@@ -84,7 +85,7 @@ function Changes({ turn, disabled, onUndo, onOpen }) {
         return (
           <div key={c.id}>
             <div className="flex items-center gap-2">
-              <span>{OP_ICONS[c.op]}</span>
+              <Icon name={OP_ICONS[c.op]} size={14} className="text-ink-3" />
               <button
                 type="button"
                 className={`min-w-0 flex-1 truncate text-left enabled:hover:underline ${c.undone ? 'text-ink-3 line-through' : 'text-ink-1'}`}
@@ -94,11 +95,11 @@ function Changes({ turn, disabled, onUndo, onOpen }) {
               >
                 {c.title}
               </button>
-              {(c.added > 0 || c.removed > 0) && <span className="font-mono text-ink-3">+{c.added} −{c.removed}</span>}
-              {c.undone ? <span className="px-2 py-1 text-ink-3">Undone</span> : (
+              {(c.added > 0 || c.removed > 0) && <span className="tabular-nums text-ink-3">+{c.added} −{c.removed}</span>}
+              {c.undone ? <span className="px-2.5 py-1 text-ink-3">Undone</span> : (
                 <button
                   type="button"
-                  className={ghostButton}
+                  className="btn text-ink-2"
                   aria-label={`Undo change to ${c.title}`}
                   disabled={disabled}
                   onClick={() => undo({ change_id: c.id })}
@@ -113,7 +114,7 @@ function Changes({ turn, disabled, onUndo, onOpen }) {
                 {problem.status === 'conflict' && (
                   <button
                     type="button"
-                    className={ghostButton}
+                    className="btn text-ink-2"
                     disabled={disabled}
                     onClick={() => undo({ change_id: c.id, force: true })}
                   >
@@ -130,26 +131,26 @@ function Changes({ turn, disabled, onUndo, onOpen }) {
 }
 
 function Turn({ turn, disabled, onUndo, onOpen, linkProps }) {
-  const opened = turn.open_title || (turn.note_title && `📄 ${turn.note_title}`); // note_title: before 1.12.0
+  const opened = turn.open_title || turn.note_title; // note_title: before 1.12.0
   return (
     <div className="space-y-2">
-      <div className="rounded-xl bg-surface-3 px-3 py-2 text-sm text-ink-1">
+      <div className="rounded-lg bg-surface-3 px-3 py-2 text-ink-1">
         <div className="whitespace-pre-wrap break-words">{turn.prompt}</div>
         {opened && (
-          <div className="mt-1 truncate text-[11px] text-ink-3">
+          <div className="mt-1 truncate text-xs text-ink-3">
             {opened}{turn.has_selection ? ' · selected text' : ''}
           </div>
         )}
       </div>
       {turn.items.map((item, i) => <Item key={i} item={item} linkProps={linkProps} />)}
-      {turn.status === 'running' && <div className="animate-pulse text-xs text-ink-3">Working…</div>}
-      {turn.status === 'stopped' && <div className="text-xs text-ink-3">{turn.error || 'Stopped'}</div>}
-      {turn.status === 'error' && <div role="alert" className="break-words text-xs text-semantic-danger">{turn.error}</div>}
+      {turn.status === 'running' && <div className="animate-pulse text-xs touch:text-[15px] text-ink-3">Working…</div>}
+      {turn.status === 'stopped' && <div className="text-xs touch:text-[15px] text-ink-3">{turn.error || 'Stopped'}</div>}
+      {turn.status === 'error' && <div role="alert" className="break-words text-xs touch:text-[15px] text-semantic-danger">{turn.error}</div>}
       {turn.changes.length > 0 && (
         <Changes turn={turn} disabled={disabled} onUndo={onUndo} onOpen={onOpen} />
       )}
       {turn.status !== 'running' && turn.tokens_out > 0 && (
-        <div className="text-[11px] text-ink-4">
+        <div className="text-xs text-ink-4">
           {turn.model} · {EFFORTS[turn.effort] || turn.effort} · {tokens(turn.tokens_in)} tokens in · {tokens(turn.tokens_out)} out
         </div>
       )}
@@ -157,9 +158,9 @@ function Turn({ turn, disabled, onUndo, onOpen, linkProps }) {
   );
 }
 
-// `context` is what is on screen: { kind, id, label, taskId }, or null.
+// `context` is what is on screen: { kind, id, icon, label, taskId }, or null.
 export default function AiChatPanel({
-  open, context, saveNow, onOpen, onWikilinkClick, onEmbedFetch, onClose,
+  open, context, saveNow, onOpen, onWikilinkClick, onEmbedFetch,
 }) {
   const [info, setInfo] = useState(null); // {enabled, chats}
   const [chatId, setChatId] = useState(() => stored('lists_chat_id'));
@@ -279,8 +280,8 @@ export default function AiChatPanel({
     return res.results;
   };
 
-  const remove = () => {
-    if (!window.confirm('Delete this chat? Its changes can no longer be undone.')) return;
+  const remove = async () => {
+    if (!await ask({ title: 'Delete this chat?', message: 'Its changes can no longer be undone.', confirmLabel: 'Delete', danger: true })) return;
     act(async () => {
       await api.deleteAiChat(chatId);
       select(null);
@@ -293,31 +294,27 @@ export default function AiChatPanel({
   const linkProps = { onWikilinkClick, onEmbedResolve: onEmbedFetch };
 
   return (
-    <aside
-      aria-label="AI chat"
-      className="fixed inset-0 z-40 flex flex-col bg-surface-1 md:static md:z-auto md:w-96 md:shrink-0 md:border-l md:border-line-1"
-    >
-      <div className="flex items-center gap-1 border-b border-line-1 bg-surface-2 px-2 py-1.5">
+    <section aria-label="AI chat" className="h-full min-h-0 flex flex-col">
+      <div className="shrink-0 flex items-center gap-1 px-4 max-lg:px-3 pt-1 pb-2">
         <select
           aria-label="Chat"
-          className={`${picker} flex-1`}
+          className="field flex-1 min-w-0"
           value={chatId || ''}
           onChange={(e) => select(e.target.value || null)}
         >
           <option value="">New chat</option>
           {chat && !info?.chats.some((c) => c.id === chat.id) && <option value={chat.id}>{chat.title}</option>}
-          {info?.chats.map((c) => <option key={c.id} value={c.id}>{c.running ? '● ' : ''}{c.title}</option>)}
+          {info?.chats.map((c) => <option key={c.id} value={c.id}>{c.title}{c.running ? ' (working)' : ''}</option>)}
         </select>
-        <button type="button" className={ghostButton} aria-label="New chat" title="New chat" onClick={() => select(null)}>＋</button>
+        <button type="button" className="ib" aria-label="New chat" title="New chat" onClick={() => select(null)}><Icon name="plus" /></button>
         {chatId && (
-          <button type="button" className={ghostButton} aria-label="Delete chat" title="Delete chat" disabled={busy || running} onClick={remove}>🗑️</button>
+          <button type="button" className="ib" aria-label="Delete chat" title="Delete chat" disabled={busy || running} onClick={remove}><Icon name="trash" /></button>
         )}
-        <button type="button" className={ghostButton} aria-label="Close chat" title="Close chat" onClick={onClose}>✕</button>
       </div>
 
       <div
         ref={logRef}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-sm"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-2 touch:text-[15px] touch:leading-[22px]"
         onScroll={(e) => {
           const el = e.currentTarget;
           stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -343,18 +340,22 @@ export default function AiChatPanel({
         ))}
       </div>
 
-      {error && <div role="alert" className="break-words border-t border-line-1 px-3 py-2 text-xs text-semantic-danger">{error}</div>}
+      {error && <div role="alert" className="break-words px-4 py-2 text-xs touch:text-[15px] text-semantic-danger">{error}</div>}
 
-      <form className="space-y-2 border-t border-line-1 bg-surface-2 p-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <form
+        className="shrink-0 m-4 mt-2 max-lg:m-3 space-y-1.5 p-2 rounded-lg bg-surface-3 border border-transparent focus-within:border-brand-cobalt-300"
+        onSubmit={(e) => { e.preventDefault(); send(); }}
+      >
         {context && (
-          <div className="truncate text-[11px] text-ink-3">
-            {context.label}{selection ? ` · “${selection}”` : ''}
+          <div className="flex items-center gap-1.5 text-xs text-ink-3">
+            <EntityIcon kind={context.kind} icon={context.icon} size={14} />
+            <span className="truncate">{context.label}{selection ? ` · “${selection}”` : ''}</span>
           </div>
         )}
         <textarea
           rows={3}
           aria-label="Message"
-          className="w-full resize-none rounded-lg border border-line-1 bg-surface-1 p-2 text-sm text-ink-1 outline-none focus:border-brand-cobalt-400"
+          className="block w-full resize-none bg-transparent text-ink-1 outline-none"
           placeholder="Ask the AI to do something"
           value={message}
           disabled={!info?.enabled}
@@ -370,7 +371,7 @@ export default function AiChatPanel({
           <select
             aria-label="Effort"
             title="How much the AI thinks first"
-            className={picker}
+            className="field min-h-7 py-0 pl-1.5 bg-transparent text-xs text-ink-2 hover:bg-surface-4"
             value={effort}
             onChange={(e) => { setEffort(e.target.value); store('lists_chat_effort', e.target.value); }}
           >
@@ -380,7 +381,7 @@ export default function AiChatPanel({
           {running ? (
             <button
               type="button"
-              className="rounded-xl bg-surface-3 px-3 py-1 text-sm text-ink-1 hover:bg-surface-4"
+              className="btn bg-surface-4"
               onClick={() => act(() => api.stopAiChat(chat.id))}
             >
               Stop
@@ -389,13 +390,13 @@ export default function AiChatPanel({
             <button
               type="submit"
               disabled={!message.trim() || busy || !info?.enabled}
-              className="rounded-xl bg-brand-cobalt px-3 py-1 text-sm text-white hover:bg-brand-cobalt-600 disabled:opacity-50"
+              className="btn btn-primary"
             >
               Send
             </button>
           )}
         </div>
       </form>
-    </aside>
+    </section>
   );
 }

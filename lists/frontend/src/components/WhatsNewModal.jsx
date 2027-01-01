@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import useEscape from '../useEscape';
+import Icon from './ui/Icon';
+import Modal from './ui/Modal';
 
 /* CHANGELOG entries are injected at build time by vite.config.js. Each entry
  * is { version: "X.Y.Z", body: "..." }. The build also injects __APP_ID__,
@@ -22,7 +23,9 @@ function cmpVersion(a, b) {
   return 0;
 }
 
-/** Tiny markdown-bullet renderer: keeps `- item` and plain paragraphs.
+const inline = (text) => text.split('`').map((part, i) => (i % 2 ? <code key={i} className="font-mono text-ink-1">{part}</code> : part));
+
+/** Tiny markdown-bullet renderer: keeps `- item`, `code` and plain paragraphs.
  * Anything fancier (bold, links) renders as plain text — the changelog
  * format in this repo is plain bullet lists so that's all we need. */
 function renderBody(body) {
@@ -31,8 +34,8 @@ function renderBody(body) {
   const flushList = () => {
     if (listItems) {
       blocks.push(
-        <ul key={`ul-${blocks.length}`} className="list-disc list-outside ml-5 space-y-1 text-sm text-gray-300">
-          {listItems.map((t, i) => <li key={i}>{t}</li>)}
+        <ul key={`ul-${blocks.length}`} className="list-disc list-outside ml-5 space-y-1 text-ink-2">
+          {listItems.map((t, i) => <li key={i}>{inline(t)}</li>)}
         </ul>
       );
       listItems = null;
@@ -48,7 +51,7 @@ function renderBody(body) {
     } else {
       flushList();
       blocks.push(
-        <p key={`p-${blocks.length}`} className="text-sm text-gray-300">{trimmed}</p>
+        <p key={`p-${blocks.length}`} className="text-ink-2">{inline(trimmed)}</p>
       );
     }
   }
@@ -85,56 +88,36 @@ export default function WhatsNewModal() {
     setShow(false);
   };
 
-  useEscape(() => { if (show) dismiss(); });
-
   if (!show || newEntries.length === 0) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-      onClick={dismiss}
-    >
-      <div
-        className="bg-gray-900 border border-orange-500/40 rounded-2xl max-w-xl w-full max-h-[80dvh] overflow-y-auto shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="sticky top-0 bg-gray-900/95 backdrop-blur-md border-b border-gray-800 px-6 pt-5 pb-3 flex items-center justify-between">
-          <div>
-            <div className="text-2xl">🎉</div>
-            <h2 className="text-xl font-display text-orange-400 mt-1">What's new</h2>
-            <p className="text-xs text-gray-400">
-              {newEntries.length === 1
-                ? `Version ${newEntries[0].version}`
-                : `${newEntries.length} updates since you last visited`}
-            </p>
-          </div>
-          <button
-            onClick={dismiss}
-            className="text-gray-500 hover:text-gray-200 text-xl px-2"
-            aria-label="Close"
-          >
-            ✕
-          </button>
+    <Modal label="What's new" onClose={dismiss} className="max-w-lg max-h-[80dvh]">
+      <div className="flex items-start gap-2 pl-5 pr-3 pt-3 pb-3">
+        <div className="flex-1">
+          <h2 className="text-[15px] leading-[22px] font-semibold">What's new</h2>
+          <p className="text-ink-3">
+            {newEntries.length === 1
+              ? `Version ${newEntries[0].version}`
+              : `${newEntries.length} updates since you last visited`}
+          </p>
         </div>
-
-        <div className="px-6 py-4 space-y-5">
-          {newEntries.map((e) => (
-            <section key={e.version} className="space-y-2">
-              <h3 className="text-sm font-semibold text-orange-300">v{e.version}</h3>
-              <div className="space-y-2">{renderBody(e.body)}</div>
-            </section>
-          ))}
-        </div>
-
-        <div className="sticky bottom-0 bg-gray-900/95 backdrop-blur-md border-t border-gray-800 px-6 py-3 flex justify-end">
-          <button
-            onClick={dismiss}
-            className="bg-orange-500 hover:bg-orange-400 text-white text-sm rounded-xl px-4 py-2"
-          >
-            Got it
-          </button>
-        </div>
+        <button onClick={dismiss} className="ib" aria-label="Close"><Icon name="close" /></button>
       </div>
-    </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 space-y-5">
+        {newEntries.map((e) => (
+          <section key={e.version} className="space-y-2">
+            <h3 className="font-semibold">{e.version}</h3>
+            <div className="space-y-2">{renderBody(e.body)}</div>
+          </section>
+        ))}
+      </div>
+
+      <div className="px-5 py-4 flex justify-end">
+        <button onClick={dismiss} className="btn btn-primary">
+          Got it
+        </button>
+      </div>
+    </Modal>
   );
 }
