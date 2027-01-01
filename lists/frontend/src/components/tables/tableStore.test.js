@@ -121,5 +121,6 @@ test('a change that follows another table has no undo step, and undo keeps it', 
   assert.deepEqual(server.table.cells, [['a', 'b'], ['c', 'moved']]);
   store.redo();
   store.undo();
+  await settle();
   assert.deepEqual(calls, [1, -1, 1, -1]);
 });

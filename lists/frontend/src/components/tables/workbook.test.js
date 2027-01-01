@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOADING } from './formula.js';
 import { createWorkbook } from './workbook.js';
-import { insertRows } from './grid.js';
+import { deleteRows, insertRows } from './grid.js';
 
 function setup() {
   const tables = [
@@ -137,4 +137,56 @@ test('a table refers to itself by its own name, too', async () => {
   const moves = wb.pointsTo(1, 1);
   const cells = insertRows({ cells: [['5', '=Me!A1', '=A1', '=You!A1']], col_widths: [100, 100, 100, 100], formats: {} }, 0, 1, moves).cells;
   assert.deepEqual(cells[1], ['5', '=Me!A2', '=A2', '=You!A1']);
+});
+
+// What TableGrid's splice does.
+async function splice(wb, id, at, n) {
+  await wb.ready();
+  const moves = wb.pointsTo(id, id);
+  const op = n > 0 ? insertRows : deleteRows;
+  wb.store(id).apply((d) => op(d, at, Math.abs(n), moves), (sign) => wb.followSplice(id, 'r', at, sign * n));
+}
+const incomeAndSummary = () => [
+  { id: 1, folder_id: 1, name: 'Income', archived: false, rev: 1, cells: [['a'], ['b'], ['c'], ['3000']], col_widths: [100], formats: {} },
+  { id: 2, folder_id: 1, name: 'Summary', archived: false, rev: 1, cells: [['=Income!A4']], col_widths: [100], formats: {} },
+];
+const DROPPED = 'Someone else changed this table. Your last change was not saved.';
+
+test('a row delete the server refused does not move the other tables\' references', async () => {
+  const tables = incomeAndSummary();
+  const wb = saving(tables);
+  await wb.store(1).refresh();
+  Object.assign(tables[0], { rev: 2, cells: [...tables[0].cells, ['new']] }); // added elsewhere first
+  await splice(wb, 1, 0, -1);
+  await later(); await later();
+  assert.equal(wb.store(1).getState().notice, DROPPED);
+  assert.equal(tables[1].cells[0][0], '=Income!A4');
+  await splice(wb, 1, 0, -1); // tried again, and saved: moved once
+  await later(); await later();
+  assert.deepEqual(tables[0].cells.map((row) => row[0]), ['b', 'c', '3000', 'new']);
+  assert.equal(tables[1].cells[0][0], '=Income!A3');
+});
+
+test('an undo the server refused does not move the other tables\' references back', async () => {
+  const tables = incomeAndSummary();
+  const wb = saving(tables);
+  await wb.store(1).refresh();
+  await splice(wb, 1, 0, 1);
+  await later(); await later();
+  assert.equal(tables[1].cells[0][0], '=Income!A5');
+  Object.assign(tables[0], { rev: tables[0].rev + 1, cells: tables[0].cells.map((row, i) => (i === 1 ? ['A'] : row)) });
+  wb.store(1).undo();
+  await later(); await later();
+  assert.equal(wb.store(1).getState().notice, DROPPED);
+  assert.equal(tables[0].cells.length, 5);
+  assert.equal(tables[1].cells[0][0], '=Income!A5');
+});
+
+test('a row inserted before the table names arrived still moves the table\'s references to itself', async () => {
+  const tables = [{ id: 1, folder_id: null, name: 'Me', archived: false, rev: 1, cells: [['5', '=Me!A1', '=A1']], col_widths: [100, 100, 100], formats: {} }];
+  const wb = saving(tables);
+  await wb.store(1).refresh();
+  await splice(wb, 1, 0, 1);
+  await later(); await later();
+  assert.deepEqual(tables[0].cells[1], ['5', '=Me!A2', '=A2']);
 });

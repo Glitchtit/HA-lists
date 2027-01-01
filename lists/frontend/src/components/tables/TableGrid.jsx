@@ -135,7 +135,7 @@ export default function TableGrid({ tableId, embedded = false }) {
   const apply = (op, after) => {
     setLimit(null);
     store.apply(op, after);
-    scrollRef.current.focus({ preventScroll: true }); // so Ctrl+Z works after a menu or button
+    scrollRef.current?.focus({ preventScroll: true }); // so Ctrl+Z works after a menu or button
   };
 
   // Refuse instead of silently cutting off what does not fit.
@@ -172,7 +172,8 @@ export default function TableGrid({ tableId, embedded = false }) {
 
   // Insert (n > 0) or delete (n < 0) rows or columns; references to them, in this table and
   // in the others, move along, also on undo and redo.
-  const splice = (axis, at, n) => {
+  const splice = async (axis, at, n) => {
+    await workbook.ready(); // else this table's references to itself by name would not move
     const moves = workbook.pointsTo(tableId, tableId);
     const op = { r: [insertRows, deleteRows], c: [insertCols, deleteCols] }[axis][n > 0 ? 0 : 1];
     apply((d) => op(d, at, Math.abs(n), moves), (sign) => workbook.followSplice(tableId, axis, at, sign * n));
