@@ -353,6 +353,19 @@ function mapRefs(raw, fn) {
   });
 }
 
+// Where each reference stands in a formula, and the block of cells it means.
+export function refsIn(raw) {
+  if (!raw.startsWith('=')) return [];
+  return [...raw.matchAll(REWRITE)].filter((m) => m[4] !== undefined).map((m) => {
+    const [c1, r1] = [colIndex(m[4]), Number(m[6]) - 1];
+    const [c2, r2] = m[8] === undefined ? [c1, r1] : [colIndex(m[8]), Number(m[10]) - 1];
+    return {
+      start: m.index, end: m.index + m[0].length, table: m[2],
+      r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2),
+    };
+  });
+}
+
 // Copying a formula moves its references along, except the parts fixed with $.
 export function shiftRefs(raw, dr, dc) {
   const move = (x) => x && { ...x, r: x.absR ? x.r : x.r + dr, c: x.absC ? x.c : x.c + dc };

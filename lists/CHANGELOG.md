@@ -1,3 +1,13 @@
+## 1.15.0
+
+- Tables: point at cells while typing a formula. Click a cell, drag over several, or click a row or column header to put it in the formula. Pointing again replaces it, Shift extends it and Ctrl adds one more
+- Tables: after typing = in a cell, the arrow keys point at cells too, and F4 fixes a reference with $. The cells a formula uses are coloured while you type it
+- Tables: scrolling no longer closes the formula you are typing, and a missing bracket at the end is added for you
+- Tables: drag the small square in the corner of the selection to fill cells with a mouse. Formulas follow along, and two or more evenly spaced numbers go on counting. Ctrl+D fills down
+- Tables: drag over headers to select several rows or columns, and the grid scrolls when you drag past its edge. The status bar shows the sum, average and count of the selected numbers
+- Tables: after typing text or a number in a cell, the arrow keys save it and move on, as in Excel. Press F2 or double-click to move inside the text instead
+- Click a tab with the middle mouse button to close it
+
 ## 1.14.0
 
 - A new look for the whole app: calm dark panes, one header per view, a narrow bar of icons at the far left, a compact folder tree, and a status bar at the bottom. All your data and keyboard shortcuts stay as they were

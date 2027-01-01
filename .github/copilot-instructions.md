@@ -132,7 +132,7 @@ Unlike other apps in the ecosystem, Lists splits UI into components rather than 
 - `components/ItemDetail.jsx` — item detail panel with subtasks, tags and AI breakdown.
 - `components/notes/` — note editor (CodeMirror source view in `NoteSource.jsx`), the View mode (`NotePreview.jsx`, click-to-edit in `editable.jsx`), backlinks, graph, templates.
 - `components/boards/` — `BoardView.jsx` (ReactFlow), `useBoardKeys.js` (keyboard, copy and paste; logic in `clipboard.js`) and per-kind node components in `nodes/`. `useBoardLive.jsx` shows the pointers and dragged cards of others (rules in `remote.js`); none of that is saved.
-- `components/tables/` — `TableGrid.jsx` (used by the table page and the board card), `formula.js` (calculation and reference rewriting), `grid.js` (row/column/paste operations), `tableStore.js` (one store per table: saving, merging on 409, undo). Row and column limits are in both `grid.js` and `app/models.py`.
+- `components/tables/` — `TableGrid.jsx` (used by the table page and the board card), `formula.js` (calculation and reference rewriting), `pointing.js` (putting references in the formula being typed), `grid.js` (row/column/paste operations), `tableStore.js` (one store per table: saving, merging on 409, undo). Row and column limits are in both `grid.js` and `app/models.py`.
 - `components/search/CommandPalette.jsx` — global search.
 - `api.js` — centralized Axios client; reads `<meta name="ingress-path">` at startup.
 

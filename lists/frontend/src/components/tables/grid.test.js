@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  deleteCols, deleteRows, insertCols, insertRows, parseTsv, pasteBlock, setBlock, setFormats, toTsv,
+  deleteCols, deleteRows, fillBlock, insertCols, insertRows, parseTsv, pasteBlock, setBlock, setFormats, toTsv,
 } from './grid.js';
 
 const grid = (...cells) => ({ cells, col_widths: cells[0].map(() => 100) });
@@ -53,4 +53,18 @@ test('clipboard text round-trips and reads Excel quoting', () => {
   assert.deepEqual(parseTsv('a\t"line 1\nline ""2"""\r\nb'), [['a', 'line 1 line "2"'], ['b', '']]);
   assert.deepEqual(parseTsv('"odd'), [['"odd']]);
   assert.deepEqual(parseTsv(''), [['']]);
+});
+
+test('filling repeats, counts on and moves formulas, in every direction', () => {
+  const box = (r1, c1, r2, c2) => ({ r1, c1, r2, c2 });
+  const fill = (d, from, to) => fillBlock(d, from, to).cells;
+  const column = grid(['1', '5', '=A1*2', '00100'], ['2', '5,5', 'x', '00200'], ['', '', '', ''], ['', '', '', '']);
+  assert.deepEqual(fill(column, box(0, 0, 1, 3), box(0, 0, 3, 3)), [
+    ['1', '5', '=A1*2', '00100'], ['2', '5,5', 'x', '00200'],
+    ['3', '6,0', '=A3*2', '00100'], ['4', '6,5', 'x', '00200'],
+  ]);
+  assert.deepEqual(fill(grid(['', '', '7', '5']), box(0, 2, 0, 3), box(0, 0, 0, 3)), [['11', '9', '7', '5']]);
+  assert.deepEqual(fill(grid(['8', '', '']), box(0, 0, 0, 0), box(0, 0, 0, 2)), [['8', '8', '8']]);
+  assert.deepEqual(fill(grid(['1'], ['2'], ['4'], ['']), box(0, 0, 2, 0), box(0, 0, 3, 0)).at(-1), ['1']);
+  assert.deepEqual(fillBlock({ ...grid(['a', '']), formats: { '0,0': { bold: true } } }, box(0, 0, 0, 0), box(0, 0, 0, 1)).formats, [[{ bold: true }, { bold: true }]]);
 });

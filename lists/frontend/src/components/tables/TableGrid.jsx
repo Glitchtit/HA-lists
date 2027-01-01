@@ -4,23 +4,27 @@ import Icon from '../ui/Icon';
 import ViewHeader, { StatusItems } from '../ui/ViewHeader';
 import { isTouch } from '../../touch';
 import useTable, { useValues, workbook } from './useTable';
-import { colName, format, formatNumber, FormulaError, LOADING } from './formula';
+import { colName, format, formatNumber, FormulaError, LOADING, refsIn } from './formula';
 import {
-  MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, formatAt, insertCols, insertRows,
+  MAX_CELL, MAX_COLS, MAX_ROWS, deleteCols, deleteRows, fillBlock, formatAt, insertCols, insertRows,
   parseTsv, pasteBlock, setBlock, setColWidth, setFormats, toTsv,
 } from './grid';
 import { cellStyle, formatMenu } from './cellFormat';
+import { canPoint, closeBrackets, cycleAbsolute, point, separator } from './pointing';
 import './tables.css';
 
 const ROW_H = isTouch() ? 36 : 28; // keep in step with tables.css
 const HEAD_W = 44;
 const MIN_COL_W = 40;
 const MAX_COL_W = 1000;
+// One per reference in the formula being typed.
+const REF_COLORS = ['#6C9BF5', '#FF8A4C', '#5FD3A2', '#C79BFF', '#FFCF4A', '#FF8FB8'];
 
 // The last cells copied in this browser tab, so formulas survive copy and paste.
 let clip = null;
 
 const clamp = (n, max) => Math.max(0, Math.min(max, n));
+const contains = (b, r, c) => r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2;
 const isInput = (e) => e.target.tagName === 'INPUT';
 
 /** A table as a view of its own, or `embedded` in a board card. */
@@ -28,7 +32,10 @@ export default function TableGrid({ tableId, embedded = false }) {
   const [store, { data, error, missing, unsaved, notice }] = useTable(tableId);
   // r/c is the active cell, r2/c2 the opposite corner of the selection.
   const [selection, setSelection] = useState({ r: 0, c: 0, r2: 0, c2: 0 });
-  const [edit, setEdit] = useState(null); // { r, c, value, bar }
+  // { r, c, value, bar, typed, caret, pick }: `typed` = started by typing, so the arrow keys
+  // leave the cell or point at others; `pick` = the reference that pointing again replaces.
+  const [edit, setEdit] = useState(null);
+  const [fill, setFill] = useState(null); // the block the fill handle is dragged over
   const [menu, setMenu] = useState(null);
   const [limit, setLimit] = useState(null);
   const [resize, setResize] = useState(null); // { c, width }
@@ -36,7 +43,7 @@ export default function TableGrid({ tableId, embedded = false }) {
   const editRef = useRef(null); // the same as `edit`, readable from late blur events
   const scrollRef = useRef(null);
   const barRef = useRef(null);
-  const dragging = useRef(false);
+  const stopDrag = useRef(null);
   const tapToEdit = useRef(false); // the finger is on the cell that was already selected
   const uid = useId();
 
@@ -48,12 +55,12 @@ export default function TableGrid({ tableId, embedded = false }) {
     const e = editRef.current;
     if (!e) return;
     changeEdit(null);
-    if (save) store.apply((d) => (d.cells[e.r]?.[e.c] === undefined ? d : setBlock(d, e.r, e.c, [[e.value]])));
+    if (save) store.apply((d) => (d.cells[e.r]?.[e.c] === undefined ? d : setBlock(d, e.r, e.c, [[closeBrackets(e.value)]])));
     store.refresh();
   };
 
   // Leaving the page keeps what was being typed.
-  useEffect(() => () => finish(true), [store]);
+  useEffect(() => () => { stopDrag.current?.(); finish(true); }, [store]);
 
   const loaded = !!data;
   useEffect(() => {
@@ -65,10 +72,9 @@ export default function TableGrid({ tableId, embedded = false }) {
   }, [loaded]);
 
   // Keep the caret where it belongs after a click added a cell reference.
+  const editor = () => (editRef.current?.bar ? barRef.current : scrollRef.current?.querySelector('.tg-editor'));
   useLayoutEffect(() => {
-    if (edit?.caret === undefined) return;
-    const input = edit.bar ? barRef.current : scrollRef.current?.querySelector('.tg-editor');
-    input?.setSelectionRange(edit.caret, edit.caret);
+    if (edit?.caret !== undefined) editor()?.setSelectionRange(edit.caret, edit.caret);
   }, [edit]);
 
   if (missing || !data) {
@@ -122,7 +128,7 @@ export default function TableGrid({ tableId, embedded = false }) {
     reveal(to.r, to.c);
   };
 
-  const startEdit = (value, bar = false) => changeEdit({ r: sel.r, c: sel.c, value, bar });
+  const startEdit = (value, bar = false, typed = false) => changeEdit({ r: sel.r, c: sel.c, value, bar, typed });
 
   const apply = (op, after) => {
     setLimit(null);
@@ -131,8 +137,8 @@ export default function TableGrid({ tableId, embedded = false }) {
   };
 
   // Refuse instead of silently cutting off what does not fit.
-  const write = (block, formats) => {
-    if (box.r1 + block.length > MAX_ROWS || box.c1 + block[0].length > MAX_COLS) {
+  const write = (block, formats, { r1, c1 } = box) => {
+    if (r1 + block.length > MAX_ROWS || c1 + block[0].length > MAX_COLS) {
       setLimit(`That does not fit: a table can have ${MAX_ROWS} rows and ${MAX_COLS} columns.`);
       return;
     }
@@ -141,10 +147,14 @@ export default function TableGrid({ tableId, embedded = false }) {
       return;
     }
     apply((d) => {
-      const next = setBlock(d, box.r1, box.c1, block);
-      return formats ? setFormats(next, box.r1, box.c1, formats) : next;
+      const next = setBlock(d, r1, c1, block);
+      return formats ? setFormats(next, r1, c1, formats) : next;
     });
-    setSelection({ r: box.r1, c: box.c1, r2: box.r1 + block.length - 1, c2: box.c1 + block[0].length - 1 });
+    setSelection({ r: r1, c: c1, r2: r1 + block.length - 1, c2: c1 + block[0].length - 1 });
+  };
+  const fillTo = (from, to) => {
+    const { cells, formats } = fillBlock(data, from, to);
+    write(cells, formats, to);
   };
 
   const filled = (v) => Array.from({ length: nRows }, () => Array(nCols).fill(v));
@@ -172,16 +182,72 @@ export default function TableGrid({ tableId, embedded = false }) {
     else splice('c', at, n);
   };
 
+  // ── Pointing at cells while a formula is typed ──────────
+  // The reference just added, as long as the caret is still behind it.
+  const picked = () => {
+    const { pick } = editRef.current ?? {};
+    const input = editor();
+    return pick && input?.selectionStart === pick.end && input.selectionEnd === pick.end ? pick : null;
+  };
+
+  // Put the block a–b in the formula. False when no reference fits at the caret.
+  const pointAt = (a, b, { extend = false, add = false } = {}) => {
+    const cur = editRef.current;
+    const input = editor();
+    if (!cur || !input) return false;
+    const old = picked();
+    let { value } = cur;
+    let [start, end] = old ? [old.start, old.end] : [input.selectionStart, input.selectionEnd];
+    const sep = old && add ? separator(value, end) : '';
+    if (sep) {
+      value = value.slice(0, end) + sep + value.slice(end);
+      end += 1;
+      start = end;
+    } else if (!old && !canPoint(value, start, end)) return false;
+    changeEdit({ ...cur, ...point(value, start, end, old && extend ? old.a : a, b) });
+    return true;
+  };
+
   // ── Keyboard ────────────────────────────────────────────
+  const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
   const onEditKey = (e) => {
     e.stopPropagation();
-    const move = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1] }[e.key];
+    if (e.nativeEvent.isComposing) return;
+    const cur = editRef.current;
+    const formula = cur?.value.startsWith('=');
+    const arrow = cur?.typed && !e.altKey && ARROWS[e.key];
+    if (e.key === 'F2' && cur) {
+      e.preventDefault();
+      changeEdit({ ...cur, typed: !cur.typed, caret: undefined });
+      return;
+    }
+    if (e.key === 'F4' && formula) {
+      e.preventDefault();
+      const pick = picked();
+      const next = cycleAbsolute(cur.value, e.target.selectionStart);
+      if (next) changeEdit({ ...cur, value: next.value, caret: next.caret, pick: pick && { ...pick, start: next.start, end: next.caret } });
+      return;
+    }
+    if (arrow && formula) {
+      const pick = picked();
+      const from = pick ? (e.shiftKey ? pick.b : pick.a) : cur;
+      const by = e.ctrlKey || e.metaKey ? MAX_ROWS : 1;
+      const to = { r: clamp(from.r + arrow[0] * by, rows - 1), c: clamp(from.c + arrow[1] * by, cols - 1) };
+      if (pointAt(to, to, { extend: e.shiftKey })) {
+        e.preventDefault();
+        reveal(to.r, to.c);
+      }
+      return;
+    }
+    const move = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1] }[e.key]
+      ?? (arrow && !e.shiftKey && !e.ctrlKey && !e.metaKey ? arrow : undefined);
     if (!move && e.key !== 'Escape') return;
     e.preventDefault();
-    const { r, c } = editRef.current || sel;
+    const { r, c } = cur || sel;
     finish(e.key !== 'Escape');
-    scrollRef.current.focus();
-    if (move) select(r + move[0], c + move[1]);
+    scrollRef.current.focus({ preventScroll: true });
+    select(r + (move?.[0] ?? 0), c + (move?.[1] ?? 0));
   };
 
   const onGridKey = (e) => {
@@ -189,7 +255,7 @@ export default function TableGrid({ tableId, embedded = false }) {
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const from = e.shiftKey ? { r: sel.r2, c: sel.c2 } : sel;
-    const arrow = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[key];
+    const arrow = ARROWS[key];
     if (arrow) {
       const by = ctrl ? MAX_ROWS : 1; // Ctrl+arrow goes to the edge
       select(from.r + arrow[0] * by, from.c + arrow[1] * by, e.shiftKey);
@@ -209,9 +275,16 @@ export default function TableGrid({ tableId, embedded = false }) {
     else if (ctrl && key === 'y') store.redo();
     else if (ctrl && key === 'b') toggle('bold');
     else if (ctrl && key === 'i') toggle('italic');
-    else if (ctrl && key === 'a') setSelection({ r: 0, c: 0, r2: rows - 1, c2: cols - 1 });
+    else if (ctrl && key === 'd') {
+      // Fill down from the top row of the selection, or from the cell above a single row.
+      const top = nRows > 1 ? box.r1 : box.r1 - 1;
+      if (top >= 0) {
+        fillTo({ ...box, r1: top, r2: top }, { ...box, r1: top });
+        setSelection(sel);
+      }
+    } else if (ctrl && key === 'a') setSelection({ r: 0, c: 0, r2: rows - 1, c2: cols - 1 });
     // AltGr counts as Ctrl+Alt on Windows and types characters such as @ and €.
-    else if (e.key.length === 1 && (!(ctrl || e.altKey) || e.getModifierState('AltGraph'))) startEdit(e.key);
+    else if (e.key.length === 1 && (!(ctrl || e.altKey) || e.getModifierState('AltGraph'))) startEdit(e.key, false, true);
     else return;
     e.preventDefault();
     e.stopPropagation(); // "?" and "c" are shortcuts elsewhere in the app
@@ -250,48 +323,104 @@ export default function TableGrid({ tableId, embedded = false }) {
     return { r: r === undefined ? null : Number(r), c: c === undefined ? null : Number(c) };
   };
 
-  // While a formula is being typed, clicking a cell adds its name.
-  const pickReference = (e, at) => {
-    const cur = editRef.current;
-    const input = document.activeElement;
-    if (!cur?.value.startsWith('=') || input?.tagName !== 'INPUT') return false;
-    const caret = input.selectionStart;
-    if (!/[=(,;:+\-*/^&<>]\s*$/.test(cur.value.slice(0, caret))) return false;
-    const name = `${colName(at.c)}${at.r + 1}`;
-    e.preventDefault(); // keep the focus in the input
-    changeEdit({
-      ...cur,
-      value: cur.value.slice(0, caret) + name + cur.value.slice(input.selectionEnd),
-      caret: caret + name.length,
-    });
-    return true;
+  // Follow the mouse until the button is let go, scrolling when it leaves the grid.
+  // `axis`: a header is dragged, so only its rows ("r") or columns ("c") matter.
+  const startDrag = (e, axis, move, done) => {
+    stopDrag.current?.();
+    let { clientX: x, clientY: y } = e;
+    let last = '';
+    const step = () => {
+      const el = scrollRef.current;
+      const b = el.getBoundingClientRect();
+      const zoom = b.width / el.offsetWidth; // boards can be zoomed
+      const inside = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const px = inside(x, b.left + HEAD_W * zoom + 2, b.left + el.clientWidth * zoom - 2);
+      const py = inside(y, b.top + ROW_H * zoom + 2, b.top + el.clientHeight * zoom - 2);
+      if (axis !== 'r') el.scrollLeft += (x - px) / zoom / 3;
+      if (axis !== 'c') el.scrollTop += (y - py) / zoom / 3;
+      const at = document.elementFromPoint(px, py)?.closest('td[data-r]');
+      if (!at || !el.contains(at)) return;
+      const key = `${at.dataset.r},${at.dataset.c}`;
+      if (key !== last) move({ r: Number(at.dataset.r), c: Number(at.dataset.c) });
+      last = key;
+    };
+    const stop = () => {
+      clearInterval(timer);
+      window.removeEventListener('mousemove', onMove, true);
+      window.removeEventListener('mouseup', onUp, true);
+      stopDrag.current = null;
+    };
+    const onMove = (ev) => {
+      if (!(ev.buttons & 1)) { onUp(); return; } // let go outside the window
+      ({ clientX: x, clientY: y } = ev);
+      step();
+    };
+    const onUp = () => { stop(); done?.(); };
+    const { clientX: x0, clientY: y0 } = e;
+    const timer = setInterval(() => { if (x !== x0 || y !== y0) step(); }, 50);
+    window.addEventListener('mousemove', onMove, true);
+    window.addEventListener('mouseup', onUp, true);
+    stopDrag.current = stop;
   };
+
+  // The corners of what was clicked: a cell, or a whole row or column by its header.
+  const corners = (at) => [
+    { r: at.r ?? 0, c: at.c ?? 0 },
+    { r: at.r ?? rows - 1, c: at.c ?? cols - 1 },
+  ];
 
   const onMouseDown = (e, button = e.button) => {
     if (isInput(e)) return;
     const at = cellAt(e);
-    if (!at) return;
-    if (at.r !== null && at.c !== null && button === 0 && pickReference(e, at)) return;
+    const formula = editRef.current?.value.startsWith('=');
+    if (!at) {
+      if (formula) e.preventDefault(); // the scrollbar: go on typing
+      return;
+    }
+    const [a, b] = corners(at);
+    const axis = at.r === null ? 'c' : at.c === null ? 'r' : null;
+    const far = (to) => ({ r: axis === 'c' ? rows - 1 : to.r, c: axis === 'r' ? cols - 1 : to.c });
+    if (button === 0 && formula && pointAt(a, b, { extend: e.shiftKey, add: e.ctrlKey || e.metaKey })) {
+      e.preventDefault(); // keep the focus in the input
+      startDrag(e, axis, (to) => {
+        const cur = editRef.current;
+        if (cur?.pick) changeEdit({ ...cur, ...point(cur.value, cur.pick.start, cur.pick.end, cur.pick.a, far(to)) });
+      });
+      return;
+    }
     finish(true);
     const inside = (at.r === null || (at.r >= box.r1 && at.r <= box.r2))
       && (at.c === null || (at.c >= box.c1 && at.c <= box.c2));
     // Right-click keeps the selection. A finger on a header has not selected it yet.
-    const header = at.r === null || at.c === null;
-    if (button !== 0 && inside && !(header && isTouch())) return;
-    const start = e.shiftKey ? sel : { r: at.r ?? 0, c: at.c ?? 0 };
-    if (at.r === null) setSelection({ r: 0, c: start.c, r2: rows - 1, c2: at.c });
-    else if (at.c === null) setSelection({ r: start.r, c: 0, r2: at.r, c2: cols - 1 });
-    else {
-      setSelection({ ...start, r2: at.r, c2: at.c });
-      dragging.current = button === 0;
+    if (button !== 0 && inside && !(axis && isTouch())) return;
+    const start = e.shiftKey ? { r: axis === 'c' ? 0 : sel.r, c: axis === 'r' ? 0 : sel.c } : a;
+    setSelection({ ...start, r2: b.r, c2: b.c });
+    if (button === 0) {
+      startDrag(e, axis, (to) => {
+        const end = far(to);
+        setSelection({ ...start, r2: end.r, c2: end.c });
+      });
     }
   };
 
-  const onMouseOver = (e) => {
-    if (!(e.buttons & 1)) dragging.current = false;
-    if (!dragging.current) return;
-    const at = cellAt(e);
-    if (at && at.r !== null && at.c !== null) setSelection({ ...sel, r2: at.r, c2: at.c });
+  // The small square in the corner of the selection: drag it to go on with what is selected.
+  const onFillDown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    scrollRef.current.focus({ preventScroll: true });
+    let to = box;
+    startDrag(e, null, (at) => {
+      const dr = Math.max(at.r - box.r2, box.r1 - at.r, 0);
+      const dc = Math.max(at.c - box.c2, box.c1 - at.c, 0);
+      if (!dr && !dc) to = box;
+      else if (dr >= dc) to = { ...box, r1: Math.min(box.r1, at.r), r2: Math.max(box.r2, at.r) };
+      else to = { ...box, c1: Math.min(box.c1, at.c), c2: Math.max(box.c2, at.c) };
+      setFill(to);
+    }, () => {
+      setFill(null);
+      if (to !== box) fillTo(box, to);
+    });
   };
 
   // There is no F2 or typing over a cell without a keyboard: a second tap opens the editor.
@@ -349,11 +478,50 @@ export default function TableGrid({ tableId, embedded = false }) {
   const last = Math.min(rows, Math.ceil((view.top + view.height) / ROW_H) + 5);
   const message = limit || notice;
 
+  // A cell being typed in stays, or scrolling would close it.
+  const shownRows = Array.from({ length: last - first }, (_, i) => first + i);
+  if (edit && !edit.bar && edit.r < rows && edit.r < first) shownRows.unshift(edit.r);
+  if (edit && !edit.bar && edit.r < rows && edit.r >= last) shownRows.push(edit.r);
+  const gap = (from, to) => to > from && <tr key={`gap-${from}`} aria-hidden="true" style={{ height: (to - from) * ROW_H }} />;
+
+  // The cells the formula being typed refers to, each block in a colour of its own.
+  const refs = [];
+  for (const ref of edit ? refsIn(edit.value) : []) {
+    const same = refs.find((x) => x.r1 === ref.r1 && x.c1 === ref.c1 && x.r2 === ref.r2 && x.c2 === ref.c2);
+    if (!ref.table && !same) refs.push({ ...ref, color: REF_COLORS[refs.length % REF_COLORS.length] });
+  }
+  const refStyle = (r, c) => {
+    const ref = refs.find((x) => contains(x, r, c));
+    if (!ref) return null;
+    const edges = [[0, r === ref.r1 && 2], [0, r === ref.r2 && -2], [c === ref.c1 && 2, 0], [c === ref.c2 && -2, 0]];
+    return {
+      boxShadow: [
+        ...edges.filter(([x, y]) => x || y).map(([x, y]) => `inset ${x}px ${y}px ${ref.color}`),
+        `inset 0 0 0 999px ${ref.color}2E`,
+      ].join(', '),
+    };
+  };
+
+  // What the selected numbers add up to, as in Excel's status bar.
+  const numbers = [];
+  let look; // the format of the first number
+  if (!embedded && nRows * nCols > 1) {
+    for (let r = box.r1; r <= box.r2; r += 1) {
+      for (let c = box.c1; c <= box.c2; c += 1) {
+        if (typeof values[r][c] === 'number') {
+          if (!numbers.length) look = formatAt(data, r, c) ?? {};
+          numbers.push(values[r][c]);
+        }
+      }
+    }
+  }
+  const sum = numbers.reduce((x, y) => x + y, 0);
+
   const editorProps = {
     value: edit?.value ?? '',
     maxLength: MAX_CELL,
     spellCheck: false,
-    onChange: (e) => changeEdit({ r: sel.r, c: sel.c, bar: true, ...editRef.current, value: e.target.value, caret: undefined }),
+    onChange: (e) => changeEdit({ r: sel.r, c: sel.c, bar: true, ...editRef.current, value: e.target.value, caret: undefined, pick: undefined }),
     onKeyDown: onEditKey,
     onBlur: () => finish(true),
   };
@@ -372,7 +540,15 @@ export default function TableGrid({ tableId, embedded = false }) {
   return (
     <div className="tg">
       {!embedded && <ViewHeader phone>{actions}</ViewHeader>}
-      {!embedded && <StatusItems><span>{rows} {rows === 1 ? 'row' : 'rows'}, {cols} {cols === 1 ? 'column' : 'columns'}</span></StatusItems>}
+      {!embedded && <StatusItems><span>{rows} {rows === 1 ? 'row' : 'rows'}, {cols} {cols === 1 ? 'column' : 'columns'}</span>
+        {numbers.length > 1 && (
+          <>
+            <span>Sum {formatNumber(sum, look)}</span>
+            <span>Average {formatNumber(sum / numbers.length, look)}</span>
+            <span>Numbers {numbers.length}</span>
+          </>
+        )}
+      </StatusItems>}
       <div className="tg-bar">
         <span className="tg-name">{colName(sel.c)}{sel.r + 1}</span>
         <input
@@ -412,7 +588,6 @@ export default function TableGrid({ tableId, embedded = false }) {
         onPointerDown={onPointerDown}
         onMouseDown={(e) => onMouseDown(e)}
         onClick={(e) => { if (tapToEdit.current && !isInput(e)) startEdit(data.cells[sel.r][sel.c]); }}
-        onMouseOver={onMouseOver}
         onDoubleClick={(e) => { const at = cellAt(e); if (!isInput(e) && at && at.r !== null && at.c !== null) startEdit(data.cells[sel.r][sel.c]); }}
         onContextMenu={(e) => {
           if (isInput(e) || !cellAt(e)) return;
@@ -439,11 +614,10 @@ export default function TableGrid({ tableId, embedded = false }) {
             </tr>
           </thead>
           <tbody>
-            {first > 0 && <tr aria-hidden="true" style={{ height: first * ROW_H }} />}
-            {data.cells.slice(first, last).map((row, i) => {
-              const r = first + i;
+            {shownRows.flatMap((r, i) => {
+              const row = data.cells[r];
               const inRow = r >= box.r1 && r <= box.r2;
-              return (
+              return [gap(i ? shownRows[i - 1] + 1 : 0, r), (
                 <tr key={r} role="row" aria-rowindex={r + 1}>
                   <th role="rowheader" data-r={r} className={inRow ? 'in' : ''}>{r + 1}</th>
                   {row.map((_, c) => {
@@ -459,9 +633,10 @@ export default function TableGrid({ tableId, embedded = false }) {
                         data-c={c}
                         aria-selected={selected}
                         title={text}
-                        style={cellStyle(formatAt(data, r, c))}
+                        style={{ ...cellStyle(formatAt(data, r, c)), ...refStyle(r, c) }}
                         className={[
                           selected && 'in',
+                          fill && !selected && contains(fill, r, c) && 'fill',
                           r === sel.r && c === sel.c && 'active',
                           typeof v === 'number' && 'num',
                           v instanceof FormulaError && v !== LOADING && 'err',
@@ -470,13 +645,14 @@ export default function TableGrid({ tableId, embedded = false }) {
                         {edit && edit.r === r && edit.c === c && !edit.bar
                           ? <input {...editorProps} autoFocus className="tg-editor" aria-label={`${colName(c)}${r + 1}`} />
                           : edit && edit.r === r && edit.c === c ? edit.value : text}
+                        {!edit && r === box.r2 && c === box.c2 && <span className="tg-fill" title="Drag to fill" onMouseDown={onFillDown} />}
                       </td>
                     );
                   })}
                 </tr>
-              );
+              )];
             })}
-            {last < rows && <tr aria-hidden="true" style={{ height: (rows - last) * ROW_H }} />}
+            {gap(shownRows.at(-1) + 1, rows)}
           </tbody>
         </table>
       </div>

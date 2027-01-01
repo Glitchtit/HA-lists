@@ -30,6 +30,13 @@ export default function TabBar({ tabs, activeEntity, lists, notes, boards, table
           return (
             <div
               key={`${t.kind}-${t.id}`}
+              // The middle button closes; held down it would start the browser's own scrolling.
+              onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+              onAuxClick={(e) => {
+                if (e.button !== 1) return;
+                e.preventDefault();
+                onClose?.(t);
+              }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenu({ tab: t, x: e.clientX, y: e.clientY });

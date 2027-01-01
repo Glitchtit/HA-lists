@@ -121,6 +121,45 @@ export function pasteBlock(src, sel) {
     }));
 }
 
+// Filling: the cells of `box` continued over `to`, a larger block that contains it along one
+// axis. Formulas follow; two or more plain numbers in even steps go on counting; the rest repeats.
+export function fillBlock(data, box, to) {
+  const down = to.c1 === box.c1 && to.c2 === box.c2;
+  const n = down ? box.r2 - box.r1 + 1 : box.c2 - box.c1 + 1;
+  const line = (at) => Array.from({ length: n }, (_, i) => (down ? data.cells[box.r1 + i][at] : data.cells[at][box.c1 + i]));
+  const series = Array.from({ length: down ? data.col_widths.length : data.cells.length }, (_, at) => {
+    const inside = down ? at >= box.c1 && at <= box.c2 : at >= box.r1 && at <= box.r2;
+    return inside ? countOn(line(at)) : null;
+  });
+  const from = (r, c) => {
+    const k = down ? r - box.r1 : c - box.c1;
+    const i = ((k % n) + n) % n;
+    return { k, r: down ? box.r1 + i : r, c: down ? c : box.c1 + i };
+  };
+  const map = (fn) => Array.from({ length: to.r2 - to.r1 + 1 }, (_, i) =>
+    Array.from({ length: to.c2 - to.c1 + 1 }, (_x, j) => fn(to.r1 + i, to.c1 + j, from(to.r1 + i, to.c1 + j))));
+  return {
+    cells: map((r, c, src) => (src.r === r && src.c === c
+      ? data.cells[r][c]
+      : series[down ? c : r]?.(src.k) ?? shiftRefs(data.cells[src.r][src.c], r - src.r, c - src.c))),
+    formats: map((_r, _c, src) => formatAt(data, src.r, src.c)),
+  };
+}
+
+// The k-th number of an evenly spaced series, written like the ones given; null if they are not one.
+function countOn(texts) {
+  // Up to 15 digits are exact. Codes such as 00100 are not numbers to count with.
+  const parts = texts.map((x) => /^(-?(?:0|[1-9]\d*))(?:([.,])(\d+))?$/.exec(x));
+  if (texts.length < 2 || parts.some((m) => !m || m[0].replace(/\D/g, '').length > 15)) return null;
+  const places = Math.max(...parts.map((m) => m[3]?.length ?? 0));
+  const numbers = texts.map((x) => Number(x.replace(',', '.')));
+  const step = numbers[1] - numbers[0];
+  const near = (x, y) => Math.abs(x - y) < 10 ** -places / 2;
+  if (numbers.some((x, i) => !near(x, numbers[0] + step * i))) return null;
+  const point = parts.find((m) => m[2])?.[2] ?? '.';
+  return (k) => (numbers[0] + step * k).toFixed(places).replace(/^-(?=[0.]+$)/, '').replace('.', point);
+}
+
 // ── Clipboard text, as Excel and Google Sheets write it ───────────────────
 
 export function toTsv(rows) {
