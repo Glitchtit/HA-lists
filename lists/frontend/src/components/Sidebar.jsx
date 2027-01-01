@@ -38,7 +38,7 @@ function buildIconChildren(choices, apply) {
   ]
 }
 
-export default function Sidebar({ className, folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
+export default function Sidebar({ className, folders, lists, notes = [], boards = [], tables = [], activeEntity, onSelect, onRefresh, onNoteRenamed, onOpenSearch, onOpenDailyNote, chatOpen, onToggleChat, onOpenRandomNote, onOpenTemplatePicker, onOpenWorkspaces, onOpenCustomCSS, onOpenStats, onOpenCalendar, recent = [], showArchived = false, onToggleArchived }) {
   // Where the add form is and what it makes: { kind, at } with `at` 'top',
   // 'unfiled' or a folder id.
   const [adding, setAdding] = useState(null)
@@ -506,6 +506,15 @@ export default function Sidebar({ className, folders, lists, notes = [], boards 
       </div>
       {adding?.at === 'top' && <AddForm kind={adding.kind} onAdd={add} onCancel={() => setAdding(null)} />}
 
+      <button
+        onClick={onToggleChat}
+        aria-pressed={chatOpen}
+        className={`w-full flex items-center gap-2 px-2 py-1.5 touch:min-h-11 text-sm rounded-lg hover:bg-surface-3 hover:text-ink-1 ${chatOpen ? 'bg-surface-3 text-ink-1' : 'text-ink-2'}`}
+        title="Ask the AI to find, add or change things"
+      >
+        <span>✨</span>
+        <span>AI chat</span>
+      </button>
       <div className="flex gap-1 mb-3">
         <button
           onClick={() => onOpenDailyNote()}

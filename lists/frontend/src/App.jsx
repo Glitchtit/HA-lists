@@ -186,7 +186,7 @@ export default function App() {
 
   const activeDoc = () => noteDocsRef.current.get(activeRef.current?.kind === 'note' ? activeRef.current.id : null)
 
-  // A rename or Claude may have changed the open note on the server.
+  // A rename or the AI may have changed the open note on the server.
   async function reloadActiveNote() {
     if (activeDoc()) await activeDoc().sync()
     else if (activeRef.current?.kind === 'note') await loadNote(activeRef.current.id) // the first load failed
@@ -393,16 +393,14 @@ export default function App() {
     }
   }, [])
 
-  // Claude must read what is on screen, so save what is still being typed.
-  async function flushNote() { await activeDoc()?.flush() }
+  // The AI must read what is on screen, so save what is still being typed.
+  async function saveForChat() {
+    await activeDoc()?.flush() // tells when it can't
+    await api.history.settle()
+  }
 
   // On phones the chat and the side pane cover the note they open.
   const closeOnPhone = (setOpen) => { if (window.innerWidth < 768) setOpen(false) }
-
-  async function handleChatChangedNotes() {
-    await loadTopLevel()
-    await reloadActiveNote()
-  }
 
   async function openDailyNote(date) {
     try {
@@ -535,6 +533,16 @@ export default function App() {
 
   const openRow = { list: lists, note: notes, board: boards, table: tables }[activeEntity?.kind]?.find((r) => r.id === activeEntity.id)
 
+  const ICONS = { list: '📋', note: '📝', board: '🧩', table: '🧮' }
+  const openTask = activeEntity?.kind === 'list' && items.find((i) => i.id === activeItemId && i.list_id === activeEntity.id)
+  const chatContext = openRow ? {
+    kind: activeEntity.kind,
+    id: openRow.id,
+    label: `${openRow.icon || ICONS[activeEntity.kind]} ${openRow.name || openRow.title || 'Untitled'}${openTask ? ` › ${openTask.title}` : ''}`,
+    taskId: openTask?.id,
+  } : null
+  const toggleChat = () => { setChatOpen((v) => !v); setMenuOpen(false) }
+
   return (
     <div className="relative h-full flex flex-col md:flex-row">
       {/* Phones only: the sidebar opens below this bar. */}
@@ -550,8 +558,9 @@ export default function App() {
           </button>
         )}
         <div className={`flex-1 min-w-0 truncate font-semibold font-display tracking-tight ${activeEntity ? '' : 'pl-3'}`}>
-          {!activeEntity ? 'Lists' : activeEntity.kind === 'graph' ? '🕸️ Note graph' : openRow && `${openRow.icon || { list: '📋', note: '📝', board: '🧩', table: '🧮' }[activeEntity.kind]} ${openRow.name || openRow.title || 'Untitled'}`}
+          {!activeEntity ? 'Lists' : activeEntity.kind === 'graph' ? '🕸️ Note graph' : openRow && `${openRow.icon || ICONS[activeEntity.kind]} ${openRow.name || openRow.title || 'Untitled'}`}
         </div>
+        <button onClick={toggleChat} aria-label="AI chat" aria-pressed={!!chatOpen} className="shrink-0 w-11 h-11 text-lg rounded-lg">✨</button>
         <button onClick={() => setPaletteOpen(true)} aria-label="Search" className="shrink-0 w-11 h-11 text-lg rounded-lg">🔍</button>
       </header>
       {menuOpen && activeEntity && (
@@ -571,6 +580,8 @@ export default function App() {
         onNoteRenamed={reloadActiveNote}
         onOpenSearch={() => setPaletteOpen(true)}
         onOpenDailyNote={openDailyNote}
+        chatOpen={!!chatOpen}
+        onToggleChat={toggleChat}
         onOpenRandomNote={openRandomNote}
         onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
         onOpenWorkspaces={() => setWorkspacesOpen(true)}
@@ -613,7 +624,7 @@ export default function App() {
         <TableGrid key={activeEntity.id} tableId={activeEntity.id} />
       ) : activeEntity?.kind === 'note' ? (
         <div className="flex-1 min-w-0 flex flex-col">
-          <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={() => setChatOpen((v) => !v)} onOpenPane={() => setNotePaneOpen(true)} />
+          <NoteToolbar note={activeNote} chatOpen={!!chatOpen} onToggleChat={toggleChat} onOpenPane={() => setNotePaneOpen(true)} />
           <div className="flex-1 min-h-0" data-note-pane>
             {!activeNote ? <div className="p-4 text-sm text-ink-4">Loading…</div> : <NoteEditor
               key={activeNote.id}
@@ -660,7 +671,7 @@ export default function App() {
           onSelect={(id) => { closeOnPhone(setNotePaneOpen); setActiveEntity({ kind: 'note', id }) }}
           onTagRenamed={reloadActiveNote}
         />
-      ) : (
+      ) : chatOpen && !activeItemId ? null : ( // the chat takes the empty pane's place
         <ItemDetail
           itemId={activeItemId}
           persons={persons}
@@ -669,14 +680,13 @@ export default function App() {
           onClose={() => setActiveItemId(null)}
         />
       )}
-      {/* Stays mounted when hidden, so changes Claude makes still show up. */}
+      {/* Stays mounted when hidden, so changes the AI makes still show up. */}
       {chatOpen !== null && (
         <AiChatPanel
-          open={chatOpen && activeEntity?.kind === 'note'}
-          note={activeEntity?.kind === 'note' ? activeNote : null}
-          saveNow={flushNote}
-          onNotesChanged={handleChatChangedNotes}
-          onOpenNote={(id) => { closeOnPhone(setChatOpen); setActiveEntity({ kind: 'note', id }) }}
+          open={chatOpen}
+          context={chatContext}
+          saveNow={saveForChat}
+          onOpen={(target) => { closeOnPhone(setChatOpen); onSelect(target) }}
           onWikilinkClick={(title, anchor) => { closeOnPhone(setChatOpen); handleWikilinkClick(title, anchor) }}
           onEmbedFetch={handleEmbedFetch}
           onClose={() => setChatOpen(false)}

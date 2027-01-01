@@ -1,3 +1,12 @@
+## 1.12.0
+
+- The AI chat now works across the whole app, not only with notes. Open it with ✨ AI chat in the side menu (on phones also with ✨ at the top) and ask about, add or change tasks, subtasks, lists, folders, boards, tables and notes
+- The chat now runs on your own llama.cpp server instead of Claude, so what you write and what it reads stay in your network. Enter the server's address in the new `ai_chat_url` option, for example `http://192.168.1.10:8080`: the chat is off until you do. It uses the model the server has loaded
+- The chat can no longer look things up on the web, and `ai_claude_api_key` is now only used when `ai_provider` is `claude`
+- The chat knows what you have open, including the open task, who you are and what time it is, so "add this here", "my tasks" and "by Friday" work
+- Every change the AI makes is listed with an Undo button. Changes to notes and table cells can be undone as long as the chat is kept, others for 24 hours (the last 300 changes)
+- Asked to delete a list, board, table or folder, the AI archives it. Tasks, cards and links are deleted, and Undo brings them back
+
 ## 1.11.4
 
 - Notes: editing one property no longer rewrites the others: zip 00100, version 1.10, an empty 'status:' and block lists stay as you wrote them

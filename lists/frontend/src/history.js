@@ -100,7 +100,7 @@ export function createHistory(post) {
   }
 
   return {
-    newId, begin, end, within, action, offer,
+    newId, begin, end, within, action, offer, settle,
     current: () => (current === undefined ? newId() : current),
     // A change the server does not record; both functions make it, one each way.
     local(label, undo, redo) {

@@ -1,4 +1,4 @@
-"""HA-lists — the note chat's tools, and undo for what they change.
+"""HA-lists — the chat's tools for notes, and undo for what they change.
 
 Every change goes through the same functions as the notes API, so links and
 search stay in step. Nothing is deleted: "delete" archives the note.
@@ -11,30 +11,24 @@ from __future__ import annotations
 
 import difflib
 import hashlib
-import logging
 import secrets
 from typing import Any
 
-from fastapi import HTTPException
-
 from database import get_connection
 from models import NoteCreate, NoteUpdate
-from routers import notes, search
-
-logger = logging.getLogger(__name__)
+from routers import notes
 
 _MAX_DIFF_LINES = 400
 
 
 class ToolError(Exception):
-    """The message goes back to Claude, which can correct itself."""
+    """The message goes back to the AI, which can correct itself."""
 
 
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
     return {
         "name": name,
         "description": description,
-        "eager_input_streaming": True,
         "input_schema": {
             "type": "object",
             "properties": properties,
@@ -44,17 +38,10 @@ def _tool(name: str, description: str, properties: dict, required: list[str]) ->
     }
 
 
-_ID = {"type": "integer", "description": "Note id, as given by list_notes or search_notes."}
+_ID = {"type": "integer", "description": "Note id, as given by overview or search."}
 _FOLDER = {"type": "string", "description": 'Folder name. "" means no folder.'}
 
 TOOL_DEFS: list[dict] = [
-    _tool("list_notes", "List every folder and the notes in it, with note ids.", {}, []),
-    _tool(
-        "search_notes",
-        "Full-text search over note titles and bodies (prefix match, all words must occur). Best match first.",
-        {"query": {"type": "string"}},
-        ["query"],
-    ),
     _tool(
         "read_note",
         "Read a note's full text, folder and backlinks. Required before changing it.",
@@ -206,35 +193,6 @@ async def _set_body(note: dict, body: str, seen: dict[str, str]) -> dict:
 async def _run(name: str, a: dict, seen: dict[str, str]) -> dict:
     conn = get_connection()
 
-    if name == "list_notes":
-        folders = conn.execute(
-            "SELECT id, name, archived FROM folders ORDER BY sort_order, id"
-        ).fetchall()
-        rows = conn.execute(
-            "SELECT id, title, folder_id FROM notes WHERE archived = 0 ORDER BY title"
-        ).fetchall()
-        known = {f["id"] for f in folders}
-        lines = []
-        for fid, label, archived in [
-            *((f["id"], f["name"], f["archived"]) for f in folders), (None, "(no folder)", 0)
-        ]:
-            inside = [
-                r for r in rows
-                if (r["folder_id"] if r["folder_id"] in known else None) == fid
-            ]
-            if archived and not inside:
-                continue  # an archived folder with no active notes stays out
-            lines.append(f"{label}{' (archived)' if archived else ''}/")
-            lines += [f"  [{r['id']}] {r['title']}" for r in inside]
-        text = "\n".join(lines)
-        return {"content": text, "summary": f"Listed {len(rows)} notes", "detail": text}
-
-    if name == "search_notes":
-        found = await search.search(q=a["query"], limit=50, entity_type="note")
-        hits = [r for r in found["results"] if r["type"] == "note"]
-        text = "\n".join(f"[{h['id']}] {h['title']}: {h['snippet']}" for h in hits) or "No matches."
-        return {"content": text, "summary": f"Searched “{a['query']}” ({len(hits)} found)", "detail": text}
-
     if name == "read_note":
         note = _note(a["id"])
         seen[str(note["id"])] = _hash(note["body"])
@@ -261,7 +219,8 @@ async def _run(name: str, a: dict, seen: dict[str, str]) -> dict:
             "detail": diff["detail"],
             "change": _change(
                 "create", note["id"], title,
-                {"archived": True}, {"archived": False, "title": title, "body": a["body"]}, diff,
+                # Out of the folder too, or undoing the folder's creation finds it in use.
+                {"archived": True, "folder_id": None}, {"archived": False, "title": title, "body": a["body"]}, diff,
             ),
         }
 
@@ -315,39 +274,19 @@ async def _run(name: str, a: dict, seen: dict[str, str]) -> dict:
 
 
 async def run_tool(name: str, args: Any, seen: dict[str, str]) -> dict:
-    """Run one tool. ``seen`` maps note id → hash of the body Claude last saw."""
+    """Run one tool. ``seen`` maps note id → hash of the body the AI last saw."""
     try:
         return {"is_error": False, **await _run(name, _validate(name, args), seen)}
     except ToolError as exc:
         return {"is_error": True, "content": str(exc), "summary": f"{name}: {exc}"}
 
 
-async def undo(changes: list[dict], *, only: str | None, force: bool) -> list[dict]:
-    """Undo ``changes`` (or just the one with id ``only``), newest first.
-
-    A note that was changed since is reported as a conflict and left alone
-    unless ``force`` is set. One that cannot be undone is reported as failed
-    and does not stop the others. Undone changes are marked in place.
-    """
-    results = []
-    for c in reversed(changes):
-        if c["undone"] or (only and c["id"] != only):
-            continue
-        row = get_connection().execute("SELECT * FROM notes WHERE id = ?", (c["note_id"],)).fetchone()
-        if row is None:
-            results.append({"id": c["id"], "status": "failed", "message": "The note no longer exists"})
-            continue
-        if not force and any(row[k] != v for k, v in c["after"].items()):
-            results.append({"id": c["id"], "status": "conflict", "message": "The note was changed later. Undoing now also drops those later changes"})
-            continue
-        try:
-            await notes.update_note(c["note_id"], NoteUpdate(**c["before"]))
-        except Exception as exc:
-            get_connection().rollback()
-            logger.warning("Could not undo change %s: %s", c["id"], exc)
-            reason = exc.detail if isinstance(exc, HTTPException) else exc
-            results.append({"id": c["id"], "status": "failed", "message": f"Could not undo this change: {reason}"})
-            continue
-        c["undone"] = True
-        results.append({"id": c["id"], "status": "undone"})
-    return results
+async def undo_change(change: dict, force: bool) -> tuple[str, str | None]:
+    """Take one change back: (status, message), see app_tools.undo."""
+    row = get_connection().execute("SELECT * FROM notes WHERE id = ?", (change["note_id"],)).fetchone()
+    if row is None:
+        return "failed", "The note no longer exists"
+    if not force and any(row[k] != v for k, v in change["after"].items()):
+        return "conflict", "The note was changed later. Undoing now also drops those later changes"
+    await notes.update_note(change["note_id"], NoteUpdate(**change["before"]))
+    return "undone", None

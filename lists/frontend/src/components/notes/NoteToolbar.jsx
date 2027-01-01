@@ -43,7 +43,7 @@ export default function NoteToolbar({ note, chatOpen, onToggleChat, onOpenPane }
             ? 'border-brand-cobalt bg-brand-cobalt text-white'
             : 'border-line-1 bg-surface-2 text-ink-2 hover:bg-surface-3'
         }`}
-        title="Chat with Claude about your notes"
+        title="Chat with the AI"
       >
         ✨ AI chat
       </button>

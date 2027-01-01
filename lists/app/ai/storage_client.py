@@ -13,6 +13,7 @@ Supported keys in options.json:
     ai_claude_model      e.g. "claude-haiku-5-5"
     ai_ollama_url        Ollama base URL
     ai_ollama_model      e.g. "llama3"
+    ai_chat_url          llama.cpp server for the chat
 
 The file is read once and cached; call ``invalidate_cache()`` to force a fresh
 read (done automatically on 401/403 from a provider).
@@ -60,6 +61,7 @@ def _normalise(opts: dict[str, Any]) -> dict[str, Any]:
         "claude_model": opts.get("ai_claude_model") or "claude-haiku-5-5",
         "ollama_url": opts.get("ai_ollama_url") or "",
         "ollama_model": opts.get("ai_ollama_model") or "llama3",
+        "chat_url": (opts.get("ai_chat_url") or "").strip().rstrip("/").removesuffix("/v1"),
     }
 
 

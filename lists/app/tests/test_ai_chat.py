@@ -1,4 +1,4 @@
-"""HA-lists — note chat: agent loop, note tools, undo, stop and restart."""
+"""HA-lists — chat: agent loop, note tools, undo, stop and restart."""
 
 from __future__ import annotations
 
@@ -13,17 +13,22 @@ anthropic = pytest.importorskip("anthropic")
 
 
 class FakeClaude:
-    """Stands in for AsyncAnthropic; answers from a script of (stop_reason, content)."""
+    """Stands in for the llama.cpp client; answers from a script of (stop_reason, content)."""
 
     def __init__(self, script):
         self.script, self.requests = list(script), []
-        self.beta = self.messages = self
+        self.messages = self
 
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, *_):
         return False
+
+    async def get(self, path, **_):
+        return {"data": [
+            {"id": "asleep", "status": {"value": "unloaded"}}, {"id": "qwen", "status": {"value": "loaded"}},
+        ]}
 
     def stream(self, **params):
         self.requests.append(json.loads(json.dumps(params)))
@@ -51,9 +56,9 @@ class FakeStream:
                 yield NS(type="content_block_delta", delta=NS(type="text_delta", text=block["text"]))
 
     async def get_final_message(self):
-        from anthropic.types.beta import BetaMessage
-        return BetaMessage.model_validate({
-            "id": "msg", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+        from anthropic.types import Message
+        return Message.model_validate({
+            "id": "msg", "type": "message", "role": "assistant", "model": "qwen",
             "stop_reason": self.step[0], "stop_sequence": None, "content": self.step[1],
             "usage": {"input_tokens": 10, "output_tokens": 5},
         })
@@ -79,7 +84,7 @@ def claude(monkeypatch, tmp_db):
         return []
     monkeypatch.setattr("ha_client.get_persons", no_persons)
     monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {
-        "claude_api_key": "test-key", "claude_model": "claude-sonnet-5-5",
+        "chat_url": "http://ai",
     })
 
     def start(*script):
@@ -122,7 +127,7 @@ def test_edits_the_open_note_and_undoes_it(claude):
         tools(("edit_note", {"id": nid, "old_string": "milk", "new_string": "[[Oat milk]]"})),
         text("Done."),
     )
-    chat = wait(c, send(c, "Swap milk", note_id=nid, selection="Buy milk"))
+    chat = wait(c, send(c, "Swap milk", open_kind="note", open_id=nid, selection="Buy milk"))
     turn = chat["turns"][0]
     assert (turn["status"], turn["error"]) == ("done", None)
     assert body(c, nid) == "Buy [[Oat milk]]\nBuy eggs"
@@ -131,7 +136,7 @@ def test_edits_the_open_note_and_undoes_it(claude):
     first, last = fake.requests[0], fake.requests[-1]
     assert f"Open note: [{nid}] Trip" in first["messages"][0]["content"]
     assert "<selection>\nBuy milk" in first["messages"][0]["content"]
-    assert first["model"] == "claude-sonnet-5-5"
+    assert first["model"] == turn["model"] == "qwen"  # the one that is loaded
     assert last["messages"][: len(first["messages"])] == first["messages"]  # append-only
     assert [m["role"] for m in last["messages"]] == ["user", "assistant", "user", "assistant", "user"]
 
@@ -196,7 +201,7 @@ def test_tool_mistakes_go_back_to_claude_and_change_nothing(claude, calls, messa
     assert (turn["status"], turn["changes"], body(c, 1)) == ("done", [], "Buy milk\nBuy eggs")
 
 
-def test_search_notes_finds_the_note_despite_60_matching_cards(claude):
+def test_search_finds_the_note_despite_60_matching_cards(claude):
     """The 50 slots are the bug: the cards rank above the note and fill them all."""
     c, start = claude
     bid = c.post("/api/boards/", json={"name": "Groceries"}).json()["id"]
@@ -207,7 +212,7 @@ def test_search_notes_finds_the_note_despite_60_matching_cards(claude):
         )
     nid = note(c, title="Milk", body="Buy milk")
     fake = start(
-        tools(("search_notes", {"query": "milk"})),
+        tools(("search", {"query": "milk", "type": "note"})),
         text("ok"),
     )
     wait(c, send(c, "x"))
@@ -216,28 +221,27 @@ def test_search_notes_finds_the_note_despite_60_matching_cards(claude):
     assert f"[{nid}] Milk" in result["content"]
 
 
-def test_list_notes_shows_a_note_in_an_archived_folder_under_that_folder(claude):
-    """The folder query hides archived folders, so the note lands under (no folder)/."""
+def test_overview_shows_a_note_in_an_archived_folder_under_that_folder(claude):
+    """The folder query hides archived folders, so the note lands under (no folder)."""
     c, start = claude
     fid = c.post("/api/folders/", json={"name": "Old trips"}).json()["id"]
     nid = c.post("/api/notes/", json={"title": "Rome 2019", "body": "x", "folder_id": fid}).json()["id"]
     c.patch(f"/api/folders/{fid}", json={"archived": True})
-    fake = start(tools(("list_notes", {})), text("ok"))
+    fake = start(tools(("overview", {})), text("ok"))
     wait(c, send(c, "x"))
     result = fake.requests[1]["messages"][-1]["content"][-1]["content"]
-    assert f"Old trips (archived)/\n  [{nid}] Rome 2019" in result
-    assert f"(no folder)/\n  [{nid}] Rome 2019" not in result
+    assert f"folder [{fid}] Old trips (archived)\n  note [{nid}] Rome 2019" in result
+    assert f"(no folder)\n  note [{nid}] Rome 2019" not in result
     # archiving the folder leaves the note itself alone
     assert c.get(f"/api/notes/{nid}").json()["archived"] is False
 
 
-def test_cut_off_or_declined_answer_runs_no_tools(claude):
+def test_cut_off_answer_runs_no_tools(claude):
     c, start = claude
     nid = note(c)
-    for reason in ("max_tokens", "refusal"):
-        start((reason, tools(("delete_note", {"id": nid}))[1]))
-        turn = wait(c, send(c, "x"))["turns"][0]
-        assert turn["status"] == "error" and turn["changes"] == []
+    start(("max_tokens", tools(("delete_note", {"id": nid}))[1]))
+    turn = wait(c, send(c, "x"))["turns"][0]
+    assert turn["status"] == "error" and turn["changes"] == []
 
 
 def test_stop_then_continue_the_same_chat(claude):
@@ -266,7 +270,6 @@ def test_restart_mid_run_leaves_a_history_that_can_continue():
     from ai.chat import _repair
 
     call = {"type": "tool_use", "id": "t1", "name": "read_note", "input": {}}
-    web = {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}
     user = {"role": "user", "content": "x"}
 
     messages = [user, {"role": "assistant", "content": [call]}]
@@ -277,26 +280,53 @@ def test_restart_mid_run_leaves_a_history_that_can_continue():
     _repair(messages)
     assert messages == answered
 
-    messages = [user, {"role": "assistant", "content": [web]}]
-    _repair(messages)
-    assert messages == [user]
 
-
-def test_without_a_claude_key_the_chat_is_off(client, monkeypatch):
+def test_without_an_ai_server_the_chat_is_off(client, monkeypatch):
     from ai import storage_client
-    monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {"claude_api_key": "", "claude_model": ""})
+    monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {"chat_url": ""})
     assert client.get("/api/ai/chats/").json()["enabled"] is False
     assert client.post("/api/ai/chats/", json={"prompt": "x"}).status_code == 503
+
+
+@pytest.mark.parametrize("error, message", [
+    (anthropic.APIConnectionError(request=None), "Can't reach"),
+    (RuntimeError("odd"), "AI server error: odd"),
+])
+def test_server_trouble_is_told(claude, error, message):
+    c, start = claude
+    start(error)
+    turn = wait(c, send(c, "x"))["turns"][0]
+    assert turn["status"] == "error" and message in turn["error"]
+
+
+def test_no_model_loaded_is_told_and_none_is_asked_for(claude):
+    c, start = claude
+    fake = start(text("never"))
+
+    async def asleep(*_, **__):
+        return {"data": [{"id": "qwen", "status": {"value": "unloaded"}}]}
+    fake.get = asleep
+    turn = wait(c, send(c, "x"))["turns"][0]
+    assert "no model loaded" in turn["error"] and fake.requests == []
+
+
+def test_a_chat_once_held_with_claude_can_go_on():
+    from ai import chat
+
+    messages = [
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": [{"type": "server_tool_use", "id": "s", "name": "web_search", "input": {}}]},
+        {"role": "assistant", "content": [{"type": "compaction", "content": "…"}, {"type": "text", "text": "hi"}]},
+    ]
+    sent = chat._params({"messages": messages}, {"model": "qwen", "effort": "low"})["messages"]
+    assert sent == [messages[0], {"role": "assistant", "content": [{"type": "text", "text": "hi"}]}]
 
 
 def test_request_is_valid_for_the_sdk():
     """Every parameter is one the SDK's stream() takes."""
     import inspect
-    from anthropic.resources.beta.messages import AsyncMessages
-    from ai import chat, note_tools
+    from anthropic.resources.messages import AsyncMessages
+    from ai import chat
 
-    params = chat._params(
-        {"system": "s", "tools": note_tools.TOOL_DEFS, "messages": []}, {"model": "claude-opus-5-6", "effort": "low"},
-    )
+    params = chat._params({"messages": []}, {"model": "qwen", "effort": "low"})
     assert set(params) <= set(inspect.signature(AsyncMessages.stream).parameters)
-    assert params["fallbacks"] == "default"

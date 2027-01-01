@@ -138,7 +138,7 @@ app.add_middleware(
 async def record_undo(request: Request, call_next):
     """Record what a request changes if it asks for that; see undo.py."""
     step = request.headers.get(undo.HEADER)
-    # The note chat has an undo of its own.
+    # The chat has an undo of its own.
     if not step or request.method == "GET" or request.url.path.startswith(("/api/undo", "/api/ai/chats")):
         return await call_next(request)
     if not undo.VALID_ID.fullmatch(step):

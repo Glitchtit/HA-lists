@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../../api';
+import { announceChange } from '../../live';
 import NotePreview from './NotePreview';
 import { errorText } from './errorText.js';
 
 const POLL_MS = 700;
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORTS = { low: 'Quick', medium: 'Normal', xhigh: 'Thorough' };
 const TOOL_ICONS = {
   list_notes: '📁', read_note: '📖', search_notes: '🔍', create_note: '📝', edit_note: '✏️',
   rewrite_note: '✏️', move_note: '↪️', delete_note: '🗑️', web_search: '🌐', web_fetch: '🌐',
+  overview: '📁', search: '🔍', list_tasks: '📖', add_tasks: '📝', update_tasks: '✏️', delete_tasks: '🗑️',
+  edit_subtasks: '✏️', create_entry: '📝', change_entry: '✏️', read_board: '📖', edit_board: '✏️',
+  read_table: '📖', set_cells: '✏️',
 };
 const OP_ICONS = { create: '📝', edit: '✏️', move: '↪️', delete: '🗑️' };
 
@@ -57,7 +61,7 @@ function Item({ item, linkProps }) {
   );
 }
 
-function Changes({ turn, disabled, onUndo, onOpenNote }) {
+function Changes({ turn, disabled, onUndo, onOpen }) {
   const [problems, setProblems] = useState({});
   const left = turn.changes.filter((c) => !c.undone);
 
@@ -75,6 +79,7 @@ function Changes({ turn, disabled, onUndo, onOpenNote }) {
         )}
       </div>
       {turn.changes.map((c) => {
+        const target = c.note_id ? { kind: 'note', id: c.note_id } : c.open; // folders can't be opened
         const problem = !c.undone && problems[c.id]?.status !== 'undone' ? problems[c.id] : null;
         return (
           <div key={c.id}>
@@ -82,8 +87,10 @@ function Changes({ turn, disabled, onUndo, onOpenNote }) {
               <span>{OP_ICONS[c.op]}</span>
               <button
                 type="button"
-                className={`min-w-0 flex-1 truncate text-left hover:underline ${c.undone ? 'text-ink-3 line-through' : 'text-ink-1'}`}
-                onClick={() => onOpenNote(c.note_id)}
+                className={`min-w-0 flex-1 truncate text-left enabled:hover:underline ${c.undone ? 'text-ink-3 line-through' : 'text-ink-1'}`}
+                title={c.title}
+                disabled={!target}
+                onClick={() => onOpen({ kind: target.kind, id: target.id, itemId: target.task_id })}
               >
                 {c.title}
               </button>
@@ -122,14 +129,15 @@ function Changes({ turn, disabled, onUndo, onOpenNote }) {
   );
 }
 
-function Turn({ turn, modelLabel, disabled, onUndo, onOpenNote, linkProps }) {
+function Turn({ turn, disabled, onUndo, onOpen, linkProps }) {
+  const opened = turn.open_title || (turn.note_title && `📄 ${turn.note_title}`); // note_title: before 1.12.0
   return (
     <div className="space-y-2">
       <div className="rounded-xl bg-surface-3 px-3 py-2 text-sm text-ink-1">
         <div className="whitespace-pre-wrap break-words">{turn.prompt}</div>
-        {turn.note_title && (
+        {opened && (
           <div className="mt-1 truncate text-[11px] text-ink-3">
-            📄 {turn.note_title}{turn.has_selection ? ' · selected text' : ''}
+            {opened}{turn.has_selection ? ' · selected text' : ''}
           </div>
         )}
       </div>
@@ -138,36 +146,34 @@ function Turn({ turn, modelLabel, disabled, onUndo, onOpenNote, linkProps }) {
       {turn.status === 'stopped' && <div className="text-xs text-ink-3">{turn.error || 'Stopped'}</div>}
       {turn.status === 'error' && <div role="alert" className="break-words text-xs text-semantic-danger">{turn.error}</div>}
       {turn.changes.length > 0 && (
-        <Changes turn={turn} disabled={disabled} onUndo={onUndo} onOpenNote={onOpenNote} />
+        <Changes turn={turn} disabled={disabled} onUndo={onUndo} onOpen={onOpen} />
       )}
       {turn.status !== 'running' && turn.tokens_out > 0 && (
         <div className="text-[11px] text-ink-4">
-          {modelLabel(turn.model)} · {turn.effort} · {tokens(turn.tokens_in)} tokens in · {tokens(turn.tokens_out)} out
+          {turn.model} · {EFFORTS[turn.effort] || turn.effort} · {tokens(turn.tokens_in)} tokens in · {tokens(turn.tokens_out)} out
         </div>
       )}
     </div>
   );
 }
 
+// `context` is what is on screen: { kind, id, label, taskId }, or null.
 export default function AiChatPanel({
-  open, note, saveNow, onNotesChanged, onOpenNote, onWikilinkClick, onEmbedFetch, onClose,
+  open, context, saveNow, onOpen, onWikilinkClick, onEmbedFetch, onClose,
 }) {
-  const [info, setInfo] = useState(null); // {enabled, default_model, models, chats}
+  const [info, setInfo] = useState(null); // {enabled, chats}
   const [chatId, setChatId] = useState(() => stored('lists_chat_id'));
   const [chat, setChat] = useState(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [model, setModel] = useState(() => stored('lists_chat_model'));
-  const [effort, setEffort] = useState(() => stored('lists_chat_effort') || 'medium');
-  const [selection, clearSelection] = useNoteSelection(note?.id);
+  const [effort, setEffort] = useState(() => { const e = stored('lists_chat_effort'); return EFFORTS[e] ? e : 'medium'; });
+  const [selection, clearSelection] = useNoteSelection(context?.kind === 'note' ? context.id : null);
   const logRef = useRef(null);
   const stickRef = useRef(true);
   const seenChanges = useRef(null);
 
   const running = !!chat?.running;
-  const activeModel = info?.models.some((m) => m.id === model) ? model : info?.default_model;
-  const modelLabel = (id) => info?.models.find((m) => m.id === id)?.label || id;
 
   const refreshInfo = () => api.getAiChats().then(setInfo).catch((e) => setError(errorText(e)));
   // The options may have been changed since the panel was last open.
@@ -215,14 +221,14 @@ export default function AiChatPanel({
     return () => { cancelled = true; clearTimeout(timer); };
   }, [running, chat?.id]);
 
-  // Reload the notes on screen whenever a change was made or undone.
+  // Reload what is on screen whenever a change was made or undone.
   useEffect(() => {
     if (!chat) { seenChanges.current = null; return; }
     const changes = chat.turns.flatMap((t) => t.changes);
     const key = `${changes.length}:${changes.filter((c) => c.undone).length}`;
     const before = seenChanges.current;
     seenChanges.current = { id: chat.id, key };
-    if (before ? before.id === chat.id && before.key !== key : chat.running && changes.length > 0) onNotesChanged();
+    if (before ? before.id === chat.id && before.key !== key : chat.running && changes.length > 0) announceChange();
   }, [chat]);
 
   useEffect(() => {
@@ -250,7 +256,8 @@ export default function AiChatPanel({
     const sent = await act(async () => {
       await saveNow();
       const next = await api.sendAiMessage({
-        chat_id: chatId, prompt, note_id: note?.id, selection: note ? selection : '', model: activeModel, effort,
+        chat_id: chatId, prompt, open_kind: context?.kind, open_id: context?.id, task_id: context?.taskId,
+        selection, effort,
       });
       stickRef.current = true;
       store('lists_chat_id', next.id);
@@ -318,20 +325,19 @@ export default function AiChatPanel({
       >
         {info && !info.enabled ? (
           <p className="text-ink-3">
-            The chat needs a Claude API key. Add it as <code>ai_claude_api_key</code> on the app's Configuration tab
+            The chat needs a llama.cpp server. Add its address as <code>ai_chat_url</code> on the app's Configuration tab
             in Home Assistant, then restart Lists.
           </p>
         ) : !chatId && (
-          <p className="text-ink-3">Ask Claude to find, write or change your notes. You can undo every change it makes.</p>
+          <p className="text-ink-3">Ask the AI about your tasks, notes, boards and tables, or to add and change things. You can undo every change it makes.</p>
         )}
         {chat?.turns.map((t) => (
           <Turn
             key={t.id}
             turn={t}
-            modelLabel={modelLabel}
             disabled={busy || running}
             onUndo={undo}
-            onOpenNote={onOpenNote}
+            onOpen={onOpen}
             linkProps={linkProps}
           />
         ))}
@@ -340,16 +346,16 @@ export default function AiChatPanel({
       {error && <div role="alert" className="break-words border-t border-line-1 px-3 py-2 text-xs text-semantic-danger">{error}</div>}
 
       <form className="space-y-2 border-t border-line-1 bg-surface-2 p-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {note && (
+        {context && (
           <div className="truncate text-[11px] text-ink-3">
-            📄 {note.title}{selection ? ` · “${selection}”` : ''}
+            {context.label}{selection ? ` · “${selection}”` : ''}
           </div>
         )}
         <textarea
           rows={3}
           aria-label="Message"
           className="w-full resize-none rounded-lg border border-line-1 bg-surface-1 p-2 text-sm text-ink-1 outline-none focus:border-brand-cobalt-400"
-          placeholder="Ask Claude about your notes"
+          placeholder="Ask the AI to do something"
           value={message}
           disabled={!info?.enabled}
           onChange={(e) => setMessage(e.target.value)}
@@ -362,21 +368,13 @@ export default function AiChatPanel({
         />
         <div className="flex items-center gap-2">
           <select
-            aria-label="Model"
-            className={picker}
-            value={activeModel || ''}
-            onChange={(e) => { setModel(e.target.value); store('lists_chat_model', e.target.value); }}
-          >
-            {info?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-          <select
             aria-label="Effort"
-            title="How much Claude thinks. More effort is slower and costs more"
+            title="How much the AI thinks first"
             className={picker}
             value={effort}
             onChange={(e) => { setEffort(e.target.value); store('lists_chat_effort', e.target.value); }}
           >
-            {EFFORTS.map((level) => <option key={level} value={level}>{level}</option>)}
+            {Object.entries(EFFORTS).map(([level, label]) => <option key={level} value={level}>{label}</option>)}
           </select>
           <span className="flex-1" />
           {running ? (

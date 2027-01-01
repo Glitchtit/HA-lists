@@ -1,4 +1,4 @@
-"""HA-lists — endpoints of the note chat (see ai/chat.py).
+"""HA-lists — endpoints of the chat (see ai/chat.py).
 
 All handlers are async: runs live on the event loop.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ai import chat
@@ -18,9 +18,11 @@ router = APIRouter(prefix="/api/ai/chats", tags=["ai-chat"])
 class MessageBody(BaseModel):
     chat_id: str | None = None
     prompt: str = Field(min_length=1, max_length=100_000)
-    note_id: int | None = None
+    # What is on the user's screen.
+    open_kind: Literal["list", "note", "board", "table"] | None = None
+    open_id: int | None = None
+    task_id: int | None = None
     selection: str = Field("", max_length=100_000)
-    model: str | None = None
     effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
 
@@ -35,21 +37,19 @@ def _http(exc: chat.ChatError) -> HTTPException:
 
 @router.get("/")
 async def list_chats():
-    """Whether the chat is set up, the models on offer, and the saved chats."""
+    """Whether the chat is set up, and the saved chats."""
     return {**chat.status(), "chats": chat.list_chats()}
 
 
 @router.post("/", status_code=202)
-async def send_message(body: MessageBody):
+async def send_message(body: MessageBody, request: Request):
     prompt = body.prompt.strip()
     if not prompt:
         raise HTTPException(400, "prompt must not be empty")
-    if body.model and body.model not in {m["id"] for m in chat.status()["models"]}:
-        raise HTTPException(400, "Unknown model")
     try:
         return chat.start(
-            body.chat_id, prompt, note_id=body.note_id,
-            selection=body.selection, model=body.model, effort=body.effort,
+            body.chat_id, prompt, open_kind=body.open_kind, open_id=body.open_id, task_id=body.task_id,
+            selection=body.selection, user_id=request.headers.get("X-Remote-User-Id", ""), effort=body.effort,
         )
     except chat.ChatError as exc:
         raise _http(exc) from exc
