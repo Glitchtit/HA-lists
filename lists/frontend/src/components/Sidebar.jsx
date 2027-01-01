@@ -15,7 +15,7 @@ export const KINDS = {
   },
   note: {
     label: 'Note', create: api.createNote, update: api.updateNote, duplicate: api.duplicateNote, remove: api.deleteNote, canPin: true,
-    icons: [['📓', 'Notebook'], ['📒', 'Ledger'], ['📕', 'Red book'], ['📗', 'Green book'], ['📘', 'Blue book'], ['📙', 'Orange book'], ['🗒️', 'Notepad'], ['🧠', 'Brain'], ['💡', 'Idea'], ['⭐', 'Star']],
+    icons: [['📓', 'Notebook'], ['📒', 'Ledger'], ['📕', 'Book'], ['🗒️', 'Notepad'], ['🧠', 'Brain'], ['💡', 'Idea'], ['⭐', 'Star']],
     warning: 'Any wikilinks pointing at it will become unresolved.',
   },
   board: {
@@ -39,7 +39,7 @@ const nameField = (kind) => (kind === 'note' ? 'title' : 'name')
 function buildIconChildren(kind, choices, apply) {
   return [
     { label: 'Default', icon: <EntityIcon kind={kind} />, onClick: () => apply(DEFAULT_ICON[kind]) },
-    ...choices.map(([icon, label]) => ({ label, icon, onClick: () => apply(icon) })),
+    ...choices.map(([icon, label]) => ({ label, icon: <EntityIcon kind={kind} icon={icon} />, onClick: () => apply(icon) })),
     { separator: true },
     {
       label: 'Custom…', icon: 'edit',

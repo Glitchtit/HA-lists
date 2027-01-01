@@ -1,4 +1,5 @@
 import icons from './icons'
+import { entityIcon } from './entityIcon'
 
 export const isIcon = (name) => Object.hasOwn(icons, name)
 
@@ -21,18 +22,17 @@ export default function Icon({ name, size = 16, className = '' }) {
   )
 }
 
-// The emoji the backend gives new things. Any other one was chosen by somebody, so it is shown.
-const DEFAULTS = { folder: ['📁'], list: ['📋'], note: ['📝', '📄'], board: ['🧩', '🗂️'], table: ['🧮'] }
 const COLORS = { list: 'text-kind-list', note: 'text-kind-note', board: 'text-kind-board', table: 'text-kind-table' }
 
-/** The icon of a folder, list, note, board or table: its own emoji, or the icon of its kind. */
+/** The icon of a folder, list, note, board or table: the pictogram of its emoji, the emoji itself, or the icon of its kind. */
 export function EntityIcon({ kind, icon, size = 16, className = '' }) {
-  if (icon && !DEFAULTS[kind]?.includes(icon)) {
+  const name = entityIcon(kind, icon)
+  if (!name) {
     return (
       <span aria-hidden="true" className={`shrink-0 text-center leading-none ${className}`} style={{ width: size, fontSize: size - 2 }}>
         {icon}
       </span>
     )
   }
-  return <Icon name={kind} size={size} className={`${COLORS[kind] || ''} ${className}`} />
+  return <Icon name={name} size={size} className={`${COLORS[kind] || ''} ${className}`} />
 }

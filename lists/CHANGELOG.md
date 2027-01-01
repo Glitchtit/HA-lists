@@ -1,7 +1,7 @@
 ## 1.14.0
 
 - A new look for the whole app: calm dark panes, one header per view, a narrow bar of icons at the far left, a compact folder tree, and a status bar at the bottom. All your data and keyboard shortcuts stay as they were
-- The app has its own icons in place of emoji. An emoji you chose yourself still shows, and "Change icon > Default" brings back the app's own
+- The app has its own icons in place of emoji. About 130 common emoji you may have chosen for folders, lists, notes, boards and tables show as matching drawings too; your choice stays saved, and any other emoji shows as it is
 - Lists show spiciness, estimate, due date, tags and assignee in columns. Completed items fold away under the open ones, and the folder tree shows how many items are open
 - Tasks: priority can be set in the details, and tags show the colour you gave them
 - The details and the AI chat share the right side as two tabs. Both sides of the window can be hidden

@@ -12,7 +12,7 @@
 ## Look
 - Panes differ by tone, not lines: bg-0 ribbon, tab strip, status bar and board ground; bg-1 sidebars; bg-2 content and menus; bg-3 fields and hover.
 - Colour only with a meaning: cobalt = selected or active, orange = AI and due today, one colour per kind (list, note, board, table), a hue per tag, colourful board cards.
-- The app's own icon set (`components/ui/icons.js`). An emoji somebody chose for a folder, list, note, board or table is their data and still shows; the default ones are replaced by the icon of the kind.
+- The app's own icon set (`components/ui/icons.js`). The emoji of a folder, list, note, board or table is data and stays saved, but shows as a drawn icon in the colour of its kind when `components/ui/entityIcon.js` has one for it; any other emoji shows as it is.
 - Inter for everything, 13px on desktop, 15px and up with 44px targets on touch screens.
 - Shadows only on what floats: menus, dialogs, tools on the board.
 

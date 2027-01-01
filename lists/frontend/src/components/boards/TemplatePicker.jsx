@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getBoardTemplates } from '../../api';
-import Icon from '../ui/Icon';
+import Icon, { EntityIcon } from '../ui/Icon';
 import { cardFill } from './colors';
 
 export default function TemplatePicker({ open, anchor, onPick, onClose }) {
@@ -93,7 +93,7 @@ export default function TemplatePicker({ open, anchor, onPick, onClose }) {
           >
             {t.is_system || !t.icon || t.icon === '🗒️'
               ? <span style={{ color: cardFill(t.color) }}><Icon name="card" /></span>
-              : <span className="w-4 shrink-0 text-center">{t.icon}</span>}
+              : <EntityIcon kind="board" icon={t.icon} />}
             <div className="min-w-0 flex-1 text-left">
               <div className="board-template-name">{t.name}</div>
               <div className="board-template-cat">{t.category}</div>
