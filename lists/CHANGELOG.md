@@ -1,3 +1,8 @@
+## 1.13.0
+
+- The AI chat can search the web again, through your own SearXNG server. Enter its address in the new `searxng_url` option, for example `http://192.168.1.10:8888`. SearXNG must allow the `json` format in its settings. Without an address the chat stays offline
+- The AI sees the titles, addresses and excerpts SearXNG finds, not whole pages, and links its sources. Only the search words leave your network
+
 ## 1.12.0
 
 - The AI chat now works across the whole app, not only with notes. Open it with ✨ AI chat in the side menu (on phones also with ✨ at the top) and ask about, add or change tasks, subtasks, lists, folders, boards, tables and notes

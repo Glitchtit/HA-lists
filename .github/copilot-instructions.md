@@ -64,7 +64,8 @@ nginx waits for `/api/health` before starting (30 × 2s retry). nginx forwards `
   "ai_claude_model": "claude-haiku-5-5",
   "ai_ollama_url": "",
   "ai_ollama_model": "llama3",
-  "ai_chat_url": ""   // llama.cpp server for the AI chat; empty = off
+  "ai_chat_url": "",   // llama.cpp server for the AI chat; empty = off
+  "searxng_url": ""   // SearXNG server for the chat's web_search tool; empty = the tool is not offered
 }
 ```
 

@@ -4,7 +4,7 @@ Every change goes through the same functions as the API. A tool call is one
 step in the undo log (see undo.py), so it can be undone for as long as the log
 keeps it. Table cells are not in that log: their change holds the cells.
 
-As in note_tools.py nothing here waits, so a call can't interleave with a save.
+As in note_tools.py no change here waits, so a call can't interleave with a save.
 """
 
 from __future__ import annotations
@@ -16,7 +16,9 @@ import secrets
 import sqlite3
 from datetime import date
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -31,13 +33,14 @@ from models import (
 from routers import boards, folders, items, lists, search, subtasks, tables
 from routers import undo as undo_router
 
-from . import note_tools
+from . import note_tools, storage_client
 from .note_tools import ToolError
 
 logger = logging.getLogger(__name__)
 
 _MAX_TASKS = 300
 _MAX_TABLE_ROWS = 300
+_MAX_WEB_RESULTS = 10
 _COL_WIDTH = 110
 
 # ── Input ───────────────────────────────────────────────────────────────────
@@ -64,6 +67,11 @@ class Search(_Input):
     """Full-text search over names and contents (prefix match, all words must occur). Best match first."""
     query: str
     type: Literal["list", "item", "note", "board", "card", "table"] | None = Field(None, description='"item" is a task, "card" a card on a board.')
+
+
+class WebSearch(_Input):
+    """Search the web. Gives the title, address and a short excerpt of each result, not the whole page."""
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
 
 
 class ListTasks(_Input):
@@ -220,7 +228,7 @@ _INPUTS: dict[str, type[_Input]] = {
     "overview": Overview, "search": Search, "list_tasks": ListTasks, "add_tasks": AddTasks,
     "update_tasks": UpdateTasks, "delete_tasks": DeleteTasks, "edit_subtasks": EditSubtasks,
     "create_entry": CreateEntry, "change_entry": ChangeEntry, "read_board": ReadBoard,
-    "edit_board": EditBoard, "read_table": ReadTable, "set_cells": SetCells,
+    "edit_board": EditBoard, "read_table": ReadTable, "set_cells": SetCells, "web_search": WebSearch,
 }
 
 
@@ -341,6 +349,32 @@ async def _search(a: Search) -> dict:
         for h in hits
     ) or "No matches."
     return {"content": text, "summary": f"Searched “{a.query}” ({len(hits)} found)", "detail": text}
+
+
+async def _web_search(a: WebSearch) -> dict:
+    url = storage_client.get_ai_config()["searxng_url"]
+    if not url:
+        raise ToolError("Web search is not set up")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            resp = await client.get(f"{url}/search", params={"q": a.query, "format": "json"})
+        resp.raise_for_status()
+        answer = resp.json()
+        found = answer["results"]
+    except httpx.HTTPStatusError as exc:
+        # SearXNG answers 403 when its settings don't allow the json format.
+        raise ToolError(f"The search server answered with an error ({exc.response.status_code})") from exc
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        raise ToolError("The search server can't be reached or gave no usable answer") from exc
+    # Some engines give addresses without a host, such as "http:///url?q=…".
+    hits = [r for r in found if r.get("url") and urlsplit(r["url"]).hostname][:_MAX_WEB_RESULTS]
+    if not hits and answer.get("unresponsive_engines"):
+        # Engines block a server that asks too much, and more searches prolong it.
+        raise ToolError("The search engines refuse to answer right now, so this says nothing about what exists. Don't search again; tell the user to try later")
+    text = "\n\n".join(
+        f"{r.get('title') or ''}\n{r['url']}\n{r.get('content') or ''}".strip() for r in hits
+    ) or "No results."
+    return {"content": text, "summary": f"Searched the web for “{a.query}” ({len(hits)} found)", "detail": text}
 
 
 async def _list_tasks(a: ListTasks) -> dict:
@@ -605,7 +639,7 @@ async def _set_cells(a: SetCells, seen: dict) -> dict:
     }
 
 
-_READ = {"overview": _overview, "search": _search, "list_tasks": _list_tasks, "read_board": _read_board}
+_READ = {"overview": _overview, "search": _search, "list_tasks": _list_tasks, "read_board": _read_board, "web_search": _web_search}
 _TABLE = {"read_table": _read_table, "set_cells": _set_cells}
 _CHANGE = {
     "add_tasks": _add_tasks, "update_tasks": _update_tasks, "delete_tasks": _delete_tasks,

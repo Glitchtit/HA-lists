@@ -1,6 +1,6 @@
 {
   "name": "Lists",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "slug": "ha_lists",
   "description": "Goblin-Tools-style to-do add-on: ad-hoc lists, AI task breakdown, household assignment",
   "url": "https://github.com/Glitchtit/HA-lists",
@@ -30,7 +30,8 @@
     "ai_claude_model": "claude-haiku-5-5",
     "ai_ollama_url": "",
     "ai_ollama_model": "llama3",
-    "ai_chat_url": ""
+    "ai_chat_url": "",
+    "searxng_url": ""
   },
   "schema": {
     "debug": "bool?",
@@ -42,6 +43,7 @@
     "ai_claude_model": "str?",
     "ai_ollama_url": "str?",
     "ai_ollama_model": "str?",
-    "ai_chat_url": "str?"
+    "ai_chat_url": "str?",
+    "searxng_url": "str?"
   }
 }

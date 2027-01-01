@@ -230,3 +230,41 @@ def test_schemas_have_no_null_defaults():
         assert '"default"' not in json.dumps(t["input_schema"])
     patch = next(t for t in app_tools.TOOL_DEFS if t["name"] == "update_tasks")["input_schema"]["$defs"]["TaskPatch"]
     assert "title" in patch["properties"] and patch["required"] == ["id"]
+
+
+def test_web_search_is_offered_only_with_a_server(monkeypatch):
+    from ai import chat, storage_client
+    for url in ("http://search", ""):
+        monkeypatch.setattr(storage_client, "get_ai_config", lambda url=url: {"searxng_url": url})
+        params = chat._params({"messages": []}, {"model": "qwen", "effort": "low"})
+        assert ("web_search" in [t["name"] for t in params["tools"]]) == bool(url)
+        assert ("can't reach the internet" in params["system"]) == (not url) and "{web}" not in params["system"]
+
+
+@pytest.mark.parametrize("status, answer, expected, is_error", [
+    (200, {"results": [
+        {"url": "http:///url?q=broken", "title": "No host"},
+        {"url": "https://a.example/x", "title": "Pasta", "content": "With eggs"},
+        {"url": "https://b.example", "title": "Bare", "content": None},
+    ]}, "Pasta\nhttps://a.example/x\nWith eggs\n\nBare\nhttps://b.example", False),
+    (200, {"results": []}, "No results.", False),
+    (200, {"results": [], "unresponsive_engines": [["google", "Suspended"]]},
+     "The search engines refuse to answer right now, so this says nothing about what exists. Don't search again; tell the user to try later", True),
+    (403, {}, "The search server answered with an error (403)", True),
+    (200, "not what was asked", "The search server can't be reached or gave no usable answer", True),
+])
+def test_web_search(claude, monkeypatch, status, answer, expected, is_error):  # noqa: F811
+    import httpx
+    from ai import app_tools
+
+    asked = []
+
+    def answer_with(request):
+        asked.append(str(request.url))
+        return httpx.Response(status, json=answer if isinstance(answer, dict) else None, text=None if isinstance(answer, dict) else answer)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(app_tools.httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(answer_with), **k))
+    c, start = claude
+    turn, (result,), _ = run(c, start, ("web_search", {"query": "pasta & egg"}))
+    assert (result["content"], result["is_error"]) == (expected, is_error)
+    assert asked == ["http://search/search?q=pasta+%26+egg&format=json"] and turn["changes"] == []

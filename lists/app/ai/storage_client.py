@@ -14,6 +14,7 @@ Supported keys in options.json:
     ai_ollama_url        Ollama base URL
     ai_ollama_model      e.g. "llama3"
     ai_chat_url          llama.cpp server for the chat
+    searxng_url          SearXNG server the chat searches the web with
 
 The file is read once and cached; call ``invalidate_cache()`` to force a fresh
 read (done automatically on 401/403 from a provider).
@@ -62,6 +63,7 @@ def _normalise(opts: dict[str, Any]) -> dict[str, Any]:
         "ollama_url": opts.get("ai_ollama_url") or "",
         "ollama_model": opts.get("ai_ollama_model") or "llama3",
         "chat_url": (opts.get("ai_chat_url") or "").strip().rstrip("/").removesuffix("/v1"),
+        "searxng_url": (opts.get("searxng_url") or "").strip().rstrip("/"),
     }
 
 

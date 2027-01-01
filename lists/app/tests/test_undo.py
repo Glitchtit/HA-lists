@@ -271,7 +271,7 @@ def test_no_step_without_header_or_change(client, page, world, tmp_db):
 
 def test_note_chat_has_its_own_undo(page, monkeypatch, tmp_db):
     from ai import chat, note_tools, storage_client
-    monkeypatch.setattr(storage_client, "get_ai_config", lambda: {"chat_url": "http://ai"})
+    monkeypatch.setattr(storage_client, "get_ai_config", lambda: {"chat_url": "http://ai", "searxng_url": ""})
 
     async def run(_chat, turn, _key):
         await note_tools.run_tool("create_note", {"title": "By Claude", "body": "x"}, {})

@@ -84,7 +84,7 @@ def claude(monkeypatch, tmp_db):
         return []
     monkeypatch.setattr("ha_client.get_persons", no_persons)
     monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {
-        "chat_url": "http://ai",
+        "chat_url": "http://ai", "searxng_url": "http://search",
     })
 
     def start(*script):

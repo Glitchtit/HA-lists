@@ -54,6 +54,7 @@
 | `ai_claude_api_key` / `ai_claude_model` | `""` / `claude-haiku-5-5` | Anthropic API key and model |
 | `ai_ollama_url` / `ai_ollama_model` | `""` / `llama3` | Base URL and model of a local Ollama server |
 | `ai_chat_url` | `""` | Address of a llama.cpp server for the AI chat, e.g. `http://192.168.1.10:8080`. The chat uses whichever model it has loaded. Leave empty to turn the chat off |
+| `searxng_url` | `""` | Address of a SearXNG server the AI chat may search the web with, e.g. `http://192.168.1.10:8888`. It must allow the `json` format. Leave empty for no web search |
 
 ## 🏠 In Home Assistant
 
