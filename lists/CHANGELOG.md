@@ -1,3 +1,8 @@
+## 1.16.1
+
+- Tables: negative numbers written with the Finnish minus sign, such as "−1,5" or "−1 234,50 €" copied from Lists itself or from another program, are now read as numbers, so SUM counts them and =A1+A2 works
+- Tables: when an inserted or deleted row, or its undo or redo, does not reach the server, formulas in other tables no longer move anyway, and trying again moves them only once
+
 ## 1.16.0
 
 - Boards on touch: hold a card or group for a moment to move it. It grows slightly when you can drag it. A quick swipe over a card now moves the board instead
