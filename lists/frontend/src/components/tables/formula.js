@@ -19,7 +19,7 @@ const colIndex = (name) =>
 
 // "1 234,50", "3.5", "25%" and "12 €" are numbers; anything else is text.
 export function parseNumber(text) {
-  const m = /^(-?)\s*(?:€\s*)?(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)?(?:[.,](\d+))?\s*([%€])?$/.exec(text.trim());
+  const m = /^([-−]?)\s*(?:€\s*)?(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)?(?:[.,](\d+))?\s*([%€])?$/.exec(text.trim());
   if (!m || (m[2] === undefined && m[3] === undefined)) return null;
   const n = Number(`${(m[2] || '0').replace(/\D/g, '')}.${m[3] || 0}`) * (m[1] ? -1 : 1);
   return m[4] === '%' ? n / 100 : n;

@@ -21,6 +21,17 @@ test('numbers as people type them', () => {
   }
 });
 
+test('Finnish minus sign U+2212', () => {
+  assert.equal(parseNumber('−1,5'), -1.5);
+  assert.equal(parseNumber('−1\u00a0234,50\u00a0€'), -1234.5); // fi-FI groups with U+00a0
+  assert.equal(parseNumber('−12,5 %'), -0.125);
+  const fi = (o) => new Intl.NumberFormat('fi-FI', { useGrouping: true, ...o });
+  assert.equal(parseNumber(fi({ style: 'currency', currency: 'EUR' }).format(-1234.5)), -1234.5);
+  assert.equal(parseNumber(fi({ style: 'percent', minimumFractionDigits: 1 }).format(-0.125)), -0.125);
+  assert.equal(parseNumber('−'), null);
+  assert.equal(parseNumber('−1 234,50 €'), -1234.5); // ASCII space, not U+00a0
+});
+
 test('number formats', () => {
   const plain = (v, f) => formatNumber(v, f).replace(/[^\d.,%€-]/g, '').replace(',', '.');
   assert.equal(formatNumber(2.5), format(2.5));
