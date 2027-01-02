@@ -244,6 +244,7 @@ def test_web_search_is_offered_only_with_a_server(monkeypatch):
 @pytest.mark.parametrize("status, answer, expected, is_error", [
     (200, {"results": [
         {"url": "http:///url?q=broken", "title": "No host"},
+        {"url": "http://[broken/page", "title": "Bad address"},
         {"url": "https://a.example/x", "title": "Pasta", "content": "With eggs"},
         {"url": "https://b.example", "title": "Bare", "content": None},
     ]}, "Pasta\nhttps://a.example/x\nWith eggs\n\nBare\nhttps://b.example", False),

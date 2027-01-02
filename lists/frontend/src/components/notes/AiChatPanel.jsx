@@ -42,7 +42,7 @@ function useNoteSelection(noteId) {
 const SUMMARY = 'flex gap-1.5 cursor-pointer touch:min-h-11 touch:items-center hover:text-ink-1';
 
 function Item({ item, linkProps }) {
-  if (item.kind === 'text') return <NotePreview body={item.text} isEmbed {...linkProps} />;
+  if (item.kind === 'text') return <NotePreview body={item.text} isEmbed remoteImagesAsLinks {...linkProps} />;
   if (item.kind === 'thinking') {
     return (
       <details className="text-xs touch:text-[15px] text-ink-3">

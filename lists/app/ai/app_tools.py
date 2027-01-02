@@ -351,6 +351,14 @@ async def _search(a: Search) -> dict:
     return {"content": text, "summary": f"Searched “{a.query}” ({len(hits)} found)", "detail": text}
 
 
+def _host(url: str) -> str | None:
+    """The address's host, or None when it has none or can't be read."""
+    try:
+        return urlsplit(url).hostname
+    except ValueError:
+        return None
+
+
 async def _web_search(a: WebSearch) -> dict:
     url = storage_client.get_ai_config()["searxng_url"]
     if not url:
@@ -366,8 +374,9 @@ async def _web_search(a: WebSearch) -> dict:
         raise ToolError(f"The search server answered with an error ({exc.response.status_code})") from exc
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         raise ToolError("The search server can't be reached or gave no usable answer") from exc
-    # Some engines give addresses without a host, such as "http:///url?q=…".
-    hits = [r for r in found if r.get("url") and urlsplit(r["url"]).hostname][:_MAX_WEB_RESULTS]
+    # Some engines give addresses without a host, such as "http:///url?q=…", or a
+    # malformed one such as "http://[broken/page".
+    hits = [r for r in found if r.get("url") and _host(r["url"])][:_MAX_WEB_RESULTS]
     if not hits and answer.get("unresponsive_engines"):
         # Engines block a server that asks too much, and more searches prolong it.
         raise ToolError("The search engines refuse to answer right now, so this says nothing about what exists. Don't search again; tell the user to try later")

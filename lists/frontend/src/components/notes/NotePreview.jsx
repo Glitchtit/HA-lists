@@ -20,6 +20,7 @@ import { parseFrontmatter, frontmatterIsEditable } from './frontmatter';
 import { TagChip } from '../ItemList';
 import Icon, { EntityIcon } from '../ui/Icon';
 import { AppendBlock, EditableBlock, EditableCell, EditContext, rehypeEditable } from './editable';
+import { loadsLocally } from './imageSrc';
 
 function findCheckboxInput(el) {
   const isCheckbox = (n) =>
@@ -200,6 +201,7 @@ export default function NotePreview({
   isEmbed = false,
   simplified = false,
   lightBg = false, // on a light board card
+  remoteImagesAsLinks = false, // text we did not write: a remote image could carry data off
 }) {
   const [editing, setEditing] = useState(null);
   // Fields find their text by position, so the note stands still while one is
@@ -331,6 +333,16 @@ export default function NotePreview({
         </div>
       );
     },
+    img({ node, src, alt, ...props }) {
+      if (remoteImagesAsLinks && !loadsLocally(src, window.location.href)) {
+        return (
+          <a href={src} target="_blank" rel="noreferrer noopener" title={src}>
+            <Icon name="link" size={14} className="inline align-middle" /> {alt || src}
+          </a>
+        );
+      }
+      return <img src={src} alt={alt} {...props} />;
+    },
     'note-tag': ({ children }) => <TagChip name={flattenText(children).slice(1)} className="align-middle" />,
     td: makeCell('td'),
     th: makeCell('th'),
@@ -340,7 +352,7 @@ export default function NotePreview({
     h4: makeHeading('h4'),
     h5: makeHeading('h5'),
     h6: makeHeading('h6'),
-  }), [simplified]);
+  }), [simplified, remoteImagesAsLinks]);
 
   return (
     <div className="note-preview text-ink-1">
