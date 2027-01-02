@@ -52,7 +52,7 @@ import { followers, holdsContent, regroup, stackGroups } from './selection';
 import { describe } from './clipboard';
 import useBoardKeys, { LOCKED_KEPT, isBusyElsewhere } from './useBoardKeys';
 import ConfirmDialog from '../ConfirmDialog';
-import { isTouch, keepOnScreen } from '../../touch';
+import { isTouch, isTyping, keepOnScreen } from '../../touch';
 import useBoardLive, { BoardPeople } from './useBoardLive';
 import './boards.css';
 
@@ -77,6 +77,7 @@ const TABLE_DEFAULT_SIZE = { width: 520, height: 320 };
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 2;
+const HOLD_MS = 250; // well before the press and hold menu
 const PHONE_FIT = { maxZoom: 1 }; // or one card would fill the screen
 
 function toFlowNode(bn, handlers) {
@@ -502,6 +503,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   };
 
   const onNodeDrag = useCallback((_e, _node, dragged) => {
+    setCtxMenu(null); // holding on opened it
     const positions = followerPositions(dragged);
     if (!positions.size) return;
     setNodes((ns) => ns.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id) } : n)));
@@ -553,6 +555,8 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   // ─ Pinch ─────────────────────────────────────────────────
   // ReactFlow only zooms with both fingers beside the cards, and a phone has little room there.
   const pinchRef = useRef(null); // what was between the fingers at the start; kept until all are up
+  // A thumb resting on the header is in `touches` too.
+  const onBoard = (e) => [...e.touches].filter((t) => wrapperRef.current.contains(t.target));
   const fingers = ([a, b]) => {
     const { left, top } = wrapperRef.current.getBoundingClientRect();
     return {
@@ -561,22 +565,78 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
       distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
     };
   };
-  const onPinchStart = (e) => {
-    if (e.touches.length === 1) pinchRef.current = null;
-    if (e.touches.length !== 2) return;
+  const moveView = (vp) => {
+    rf.setViewport(vp);
+    onMove(null, vp); // ReactFlow only reports moves it made itself
+  };
+
+  // ─ Hold to move ──────────────────────────────────────────
+  // A finger has to rest on a card or group before it drags it. Until then it moves the board.
+  const pressRef = useRef(null);
+  const endPress = () => {
+    clearTimeout(pressRef.current?.timer);
+    pressRef.current?.card?.removeAttribute('data-held');
+    pressRef.current = null;
+  };
+  const startPress = (e, { target, clientX, clientY }) => {
+    const card = target.closest('.react-flow__node.nopan'); // the ones ReactFlow would drag
+    const alone = e.touches.length === 1;
+    if ((!card && alone) || target.closest('.bn-table-body, .react-flow__handle, .react-flow__resize-control')) return;
+    if (!card) e.stopPropagation(); // ReactFlow would zoom, as it counts fingers beside the board
+    const press = { card, clientX, clientY, vp: rf.getViewport(), typing: isTyping(target), held: false };
+    pressRef.current = press;
+    if (!card || press.typing || target.closest('.nodrag')) return;
+    press.timer = setTimeout(() => {
+      press.held = true;
+      card.setAttribute('data-held', ''); // also read by touch.js
+      navigator.vibrate?.(10);
+    }, HOLD_MS);
+  };
+  const movePress = (e) => {
+    const press = pressRef.current;
+    if (!press) return;
+    if (press.held) {
+      if (e.touches.length > 1) e.stopPropagation(); // ReactFlow would break off and never end the drag
+      return;
+    }
+    clearTimeout(press.timer);
     e.stopPropagation();
+    if (press.typing) return; // the finger moves the text cursor
+    const [{ clientX, clientY }] = onBoard(e);
+    const { x, y, zoom } = press.vp;
+    moveView({ x: x + clientX - press.clientX, y: y + clientY - press.clientY, zoom });
+  };
+
+  const startPinch = (touches) => {
     const vp = rf.getViewport();
-    const f = fingers(e.touches);
+    const f = fingers(touches.slice(-2)); // the last two, so a resting palm does not count
     pinchRef.current = { x: (f.x - vp.x) / vp.zoom, y: (f.y - vp.y) / vp.zoom, perPixel: vp.zoom / f.distance };
   };
-  const onPinchMove = (e) => {
+  const onTouchStart = (e) => {
+    endPress();
+    const touches = onBoard(e);
+    if (touches.length === 1) {
+      pinchRef.current = null;
+      startPress(e, touches[0]);
+    } else if (touches.length > 1) {
+      e.stopPropagation();
+      startPinch(touches);
+    }
+  };
+  const onTouchMove = (e) => {
     const start = pinchRef.current;
-    if (!start) return;
+    if (!start) { movePress(e); return; }
     e.stopPropagation();
-    if (e.touches.length !== 2) return;
-    const f = fingers(e.touches);
+    const touches = onBoard(e);
+    if (touches.length < 2) return;
+    const f = fingers(touches.slice(-2));
     const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, start.perPixel * f.distance));
-    rf.setViewport({ x: f.x - start.x * zoom, y: f.y - start.y * zoom, zoom });
+    moveView({ x: f.x - start.x * zoom, y: f.y - start.y * zoom, zoom });
+  };
+  const onTouchEnd = (e) => {
+    endPress();
+    const touches = onBoard(e);
+    if (pinchRef.current && touches.length > 1) startPinch(touches); // one of three was lifted
   };
 
   // ─ Node creation helpers ─────────────────────────────────
@@ -956,6 +1016,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
   const onNodeContextMenu = useCallback((e, node) => {
     e.preventDefault();
     setCtxMenu({ type: 'node', x: e.clientX, y: e.clientY, target: node });
+    // The menu of a touched card is about that card, also for Group selection.
+    if (isTouch() && !node.selected && !node.data.locked) {
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === node.id })));
+    }
   }, []);
   const onEdgeContextMenu = useCallback((e, edge) => {
     e.preventDefault();
@@ -1078,8 +1142,10 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
         <div
           ref={wrapperRef}
           className="board-canvas"
-          onTouchStartCapture={onPinchStart}
-          onTouchMoveCapture={onPinchMove}
+          onTouchStartCapture={onTouchStart}
+          onTouchMoveCapture={onTouchMove}
+          onTouchEndCapture={onTouchEnd}
+          onTouchCancelCapture={onTouchEnd}
           onDragOver={onCanvasDragOver}
           onDrop={onCanvasDrop}
           onMouseMove={(e) => { cursorRef.current = { clientX: e.clientX, clientY: e.clientY }; }}
@@ -1091,6 +1157,7 @@ function BoardCanvas({ boardId, onOpenEntity, onToast, onTableCreated }) {
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            nodeDragThreshold={isTouch() ? 1 : 0} // 0 selects a card as soon as a finger lands on it
             onNodeDragStart={onNodeDragStart}
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}

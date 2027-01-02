@@ -36,7 +36,7 @@ function TableNode({ data, selected }) {
         )}
       </div>
       {summary && (
-        <div className="bn-table-body nodrag nowheel nopan">
+        <div className="bn-table-body nodrag nowheel nopan" onClick={(e) => e.stopPropagation() /* or a tap on a cell selects the card */}>
           <TableGrid tableId={data.ref_id} embedded />
         </div>
       )}

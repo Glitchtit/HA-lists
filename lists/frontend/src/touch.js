@@ -16,7 +16,7 @@ const HOLD_MS = 500
 const SLOP = 10 // px a resting finger may move
 
 // A field being typed in keeps the browser's own menu (paste, select).
-const isTyping = (el) => el.isContentEditable
+export const isTyping = (el) => el.isContentEditable
   || (el === document.activeElement && el.matches('input:not([type=checkbox]), textarea'))
 
 // A long press opens whatever a right-click opens. Android sends `contextmenu`
@@ -25,6 +25,7 @@ const isTyping = (el) => el.isContentEditable
 export function installLongPress() {
   let timer = null
   let held = false // the menu is open and the finger still down
+  let dragging = false // moved on from there, with a card of a board
   let start = null
   const cancel = () => { clearTimeout(timer); timer = null }
   const on = (type, fn, passive = true) => window.addEventListener(type, fn, { capture: true, passive })
@@ -32,6 +33,7 @@ export function installLongPress() {
   on('touchstart', (e) => {
     cancel()
     held = false
+    dragging = false
     if (e.touches.length > 1 || isTyping(e.target)) return
     const { clientX, clientY } = e.touches[0]
     start = { clientX, clientY }
@@ -42,8 +44,10 @@ export function installLongPress() {
   })
   on('touchmove', (e) => {
     const { clientX, clientY } = e.touches[0]
-    if (timer && Math.hypot(clientX - start.clientX, clientY - start.clientY) > SLOP) cancel()
-    if (timer || held) e.stopPropagation() // else the board would start dragging
+    const moved = start && Math.hypot(clientX - start.clientX, clientY - start.clientY) > SLOP
+    if (timer && moved) cancel()
+    if (held && moved && e.target.closest('[data-held]')) dragging = true
+    if (timer || (held && !dragging)) e.stopPropagation() // else the board would start dragging
   })
   on('touchend', (e) => {
     cancel()

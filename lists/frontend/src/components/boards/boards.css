@@ -162,6 +162,8 @@
   flex-direction: column;
   padding: 5px 14px 14px;
 }
+/* A swipe moves the board; it must not scroll the text as well. */
+.bn-card > .bn-body, .react-flow__node .note-preview * { touch-action: none; }
 .bn-card-untitled > .bn-body { padding-top: 12px; }
 .bn-card ::placeholder { color: var(--fg-3); }
 /* No title: its field floats above the card, and only while it is in use */
@@ -514,6 +516,10 @@ label.board-swatch:has(:focus-visible) { outline: 2px solid var(--brand-cobalt-3
   .board-canvas .react-flow__node:not(.selected) .react-flow__handle { pointer-events: none; }
   .board-canvas .react-flow__node.selected .react-flow__handle { animation: handle-wait 0.4s; }
   @keyframes handle-wait { 0%, 99% { pointer-events: none; } }
+  /* Held long enough: it can be dragged now. */
+  .board-canvas .react-flow__node > * { transition: scale 0.12s; }
+  .board-canvas .react-flow__node[data-held] > * { scale: 1.03; }
+  .board-canvas .react-flow__node[data-held] > .bn { box-shadow: var(--shadow-lg); }
   /* Two fingers zoom the board, not the page. */
   .board-canvas .react-flow { touch-action: none; }
   .board-canvas .tg-scroll { touch-action: pan-x pan-y; }

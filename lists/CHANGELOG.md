@@ -1,3 +1,10 @@
+## 1.16.0
+
+- Boards on touch: hold a card or group for a moment to move it. It grows slightly when you can drag it. A quick swipe over a card now moves the board instead
+- Boards on touch: the press and hold menu still opens if you keep holding, and closes again when you start dragging
+- Boards on touch: a thumb resting on the header or a palm on the board no longer breaks pinching, which made one finger zoom and two fingers do nothing
+- Boards on tablets: the position and zoom are now saved after pinching too
+
 ## 1.15.1
 
 - Tables: double-clicking a cell while typing a formula no longer throws the formula away
