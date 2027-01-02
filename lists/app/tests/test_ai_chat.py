@@ -281,6 +281,64 @@ def test_restart_mid_run_leaves_a_history_that_can_continue():
     assert messages == answered
 
 
+@pytest.fixture
+def slow_search(monkeypatch):
+    """web_search fails or hangs as told; every other tool runs as usual."""
+    from ai import app_tools
+
+    real, how = app_tools.run_tool, {}
+
+    async def run_tool(name, args, seen):
+        if name != "web_search":
+            return await real(name, args, seen)
+        if how["search"] == "hang":
+            await asyncio.sleep(60)
+        raise how["search"]
+
+    monkeypatch.setattr(app_tools, "run_tool", run_tool)
+    return how
+
+
+def _stored(chat_id):
+    from ai import chat
+    return chat._load(chat_id)["messages"]
+
+
+@pytest.mark.parametrize("search", [RuntimeError("search broke"), "hang"])
+def test_a_later_call_failing_keeps_the_result_of_the_one_that_ran(claude, slow_search, search):
+    c, start = claude
+    slow_search["search"] = search
+    start(tools(("create_note", {"title": "Milk", "body": "Buy milk"}), ("web_search", {"query": "milk"})))
+    chat_id = send(c, "x")
+    if search == "hang":
+        for _ in range(200):  # the note is made, the search is waiting
+            if c.get("/api/notes/").json():
+                break
+            time.sleep(0.01)
+        c.post(f"/api/ai/chats/{chat_id}/stop")
+    turn = wait(c, chat_id)["turns"][0]
+    assert turn["status"] == ("stopped" if search == "hang" else "error")
+    assert [n["title"] for n in c.get("/api/notes/").json()] == ["Milk"] and len(turn["changes"]) == 1
+
+    messages = _stored(chat_id)
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+    t0, t1 = messages[-1]["content"]
+    assert (t0["tool_use_id"], t0["is_error"]) == ("toolu_0", False) and t0["content"] != "Interrupted"
+    assert (t1["tool_use_id"], t1["content"], t1["is_error"]) == ("toolu_1", "Interrupted", True)
+
+
+def test_repair_answers_only_the_calls_without_a_result():
+    from ai.chat import _repair
+
+    calls = [{"type": "tool_use", "id": f"t{i}", "name": "read_note", "input": {}} for i in range(2)]
+    done = {"type": "tool_result", "tool_use_id": "t0", "content": "Made it", "is_error": False}
+    messages = [{"role": "user", "content": "x"}, {"role": "assistant", "content": calls},
+                {"role": "user", "content": [done]}]
+    _repair(messages)
+    assert len(messages) == 3
+    assert [(b["tool_use_id"], b["content"]) for b in messages[-1]["content"]] == [("t0", "Made it"), ("t1", "Interrupted")]
+
+
 def test_without_an_ai_server_the_chat_is_off(client, monkeypatch):
     from ai import storage_client
     monkeypatch.setattr(storage_client, "get_ai_config", lambda *a, **k: {"chat_url": ""})

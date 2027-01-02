@@ -126,11 +126,19 @@ def _repair(messages: list[dict]) -> None:
     if index is None:
         return
     pending = [b["id"] for b in messages[index]["content"] if b["type"] == "tool_use"]
-    if pending and index == len(messages) - 1:
-        messages.append({"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": i, "content": "Interrupted", "is_error": True}
-            for i in pending
-        ]})
+    if not pending:
+        return
+    if index == len(messages) - 1:
+        messages.append({"role": "user", "content": []})
+    elif index != len(messages) - 2 or isinstance(messages[-1]["content"], str):
+        return
+    # The calls that finished keep their real result; they may have changed things.
+    results = messages[-1]["content"]
+    answered = {b["tool_use_id"] for b in results if b["type"] == "tool_result"}
+    results.extend(
+        {"type": "tool_result", "tool_use_id": i, "content": "Interrupted", "is_error": True}
+        for i in pending if i not in answered
+    )
 
 
 def public(chat: dict) -> dict:
@@ -401,20 +409,22 @@ async def _loop(client: Any, chat: dict, turn: dict) -> None:
                 raise ChatError(200, "The answer hit the length limit. Send a message to continue.")
             return
 
+        # Filled as each call finishes, so a failure or Stop later in the batch
+        # keeps the results of the calls that already ran (see _repair).
         results = []
+        messages.append({"role": "user", "content": results})
         for call in calls:
             out = await app_tools.run_tool(call["name"], call["input"], chat["seen"])
             turn["items"].append({
                 "kind": "tool", "name": call["name"], "summary": out["summary"],
                 "detail": out.get("detail"), "is_error": out["is_error"],
             })
-            if out.get("change"):
-                turn["changes"].append(out["change"])
-                _save(chat)  # a crash must not lose the way back
             results.append({
                 "type": "tool_result", "tool_use_id": call["id"],
                 "content": out["content"], "is_error": out["is_error"],
             })
-        messages.append({"role": "user", "content": results})
+            if out.get("change"):
+                turn["changes"].append(out["change"])
+                _save(chat)  # a crash must not lose the way back
 
     raise ChatError(200, f"Stopped after {_MAX_ROUNDS} steps. Send a message to continue.")
