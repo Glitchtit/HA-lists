@@ -56,7 +56,9 @@ export function createTableStore(id, api) {
           rev = (await api.saveTableData(id, { rev, ...data })).rev;
           shape = shapeOf(data);
           shown = asked;
+          const saved = pending.slice(0, count);
           pending = pending.slice(count);
+          saved.forEach((op) => op.after?.()); // only for edits the server took
         } catch (e) {
           if (e?.response?.status !== 409) throw e;
           await merge();
@@ -70,9 +72,10 @@ export function createTableStore(id, api) {
     }
   }
 
-  function change(op) {
+  // after: runs once the server has this edit, and never when the edit is dropped.
+  function change(op, after) {
     set({ data: op(state.data), notice: null });
-    pending.push(op);
+    pending.push(after ? Object.assign((data) => op(data), { wholeTable: op.wholeTable, after }) : op);
     flush();
   }
 
@@ -81,8 +84,7 @@ export function createTableStore(id, api) {
     const entry = from.pop();
     if (!entry) return;
     to.push({ data: state.data, after: entry.after });
-    change(Object.assign(() => entry.data, { wholeTable: true }));
-    entry.after?.(sign);
+    change(Object.assign(() => entry.data, { wholeTable: true }), entry.after && (() => entry.after(sign)));
   }
 
   return {
@@ -108,14 +110,13 @@ export function createTableStore(id, api) {
       }
     },
     // op: data → new data. Returning the same object means nothing changed.
-    // after(1) runs now and on redo, after(-1) on undo.
+    // after(1) runs once the server has it and on redo, after(-1) on undo (also once saved).
     apply(op, after) {
       const prev = state.data;
       if (op(prev) === prev) return;
       undoStack = [...undoStack, { data: prev, after }].slice(-UNDO_LIMIT);
       redoStack = [];
-      change(op);
-      after?.(1);
+      change(op, after && (() => after(1)));
     },
     // A change this table gets because another one changed: no undo step of its own, and
     // the undo steps get it too, so undoing an earlier edit does not take it back.

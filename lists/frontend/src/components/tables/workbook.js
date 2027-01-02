@@ -84,6 +84,9 @@ export function createWorkbook(api) {
     store,
     pointsTo,
     followSplice,
+    // Resolves once the table names are known (or could not be fetched), so pointsTo can
+    // tell which named references point to a table.
+    ready: () => (ids ? Promise.resolve() : loadNames().catch(() => { /* only unnamed references move */ })),
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
